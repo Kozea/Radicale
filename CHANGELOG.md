@@ -12,6 +12,7 @@
 * Fix: the check for recurrence rules that never match matches `BYWEEKNO` as dateutil does, so it accepts a negative week (e.g. `BYWEEKNO=-1` for the last week of the year)
 * Fix: [server] type = hypercorn: a response without a body (`HEAD`, `OPTIONS`, and the `201` and `204` of a create or an update) answers `500`. Hypercorn's WSGI wrapper sends the response head with the first chunk of the body, and Radicale returned no chunk at all for those responses
 * Adjust: contrib/systemd: harden default radicale.service unit
+* Fix: a base prefix from `X-Script-Name` or `SCRIPT_NAME` that contains `//`, a backslash or a control character is rejected (`400` for the header, `500` for `SCRIPT_NAME`). It was copied into the `Location` of the redirects from `/`, `/.web` and its subpaths, `/.well-known/caldav` and `/.well-known/carddav`, where browsers resolve a value starting with `//` or `/\` as another host. The `[server] script_name` option is not checked
 
 ## 3.9.3
 * Fix: [rights] from_file: the rights file is read as UTF-8, with or without a BOM, like configuration files. It used to be read with the locale encoding, so on Windows with a legacy code page, or another non-UTF-8 locale, a non-ASCII rule failed to load or silently did not match. A rights file saved in a legacy encoding has to be converted to UTF-8
