@@ -56,7 +56,7 @@ def start_radicale_server(
     with open(user_path, "w") as f:
         f.write(f"{username}:{password}\n")
 
-    with open(config_path, "w") as f:
+    with open(config_path, "w", encoding="utf-8") as f:
         f.write(
             f"""[server]
 hosts = 127.0.0.1:{port}

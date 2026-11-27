@@ -268,7 +268,7 @@ class TestBaseServerRequests(BaseTest):
         config_path = os.path.join(self.colpath, "config")
         parser = RawConfigParser()
         parser.read_dict(configuration_to_dict(self.configuration))
-        with open(config_path, "w") as f:
+        with open(config_path, "w", encoding="utf-8") as f:
             parser.write(f)
         env = os.environ.copy()
         env["PYTHONPATH"] = os.pathsep.join(sys.path)

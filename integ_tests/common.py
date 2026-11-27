@@ -128,7 +128,7 @@ def start_radicale_server(
 
     extra_config = config.extra_config.replace("{group_path}", str(group_path))
 
-    with open(config_path, "w") as f:
+    with open(config_path, "w", encoding="utf-8") as f:
         f.write(
             f"""[server]
 hosts = 127.0.0.1:{port}

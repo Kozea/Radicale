@@ -104,7 +104,7 @@ class TestWsgiAndHooks(BaseTest):
         path_b = os.path.join(self.colpath, "b.cfg")
         config_text = "[storage]\nfilesystem_folder = %s\n" % self.colpath
         for path in (path_a, path_b):
-            with open(path, "w") as handle:
+            with open(path, "w", encoding="utf-8") as handle:
                 handle.write(config_text)
 
         recorded = {"status": 0}

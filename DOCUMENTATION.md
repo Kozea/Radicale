@@ -770,6 +770,7 @@ command line arguments.
 
 Configuration files have INI-style syntax comprising key-value pairs
 grouped into sections with section headers enclosed in brackets.
+They are read as UTF-8 (a leading BOM is ignored).
 
 An example configuration file looks like:
 
