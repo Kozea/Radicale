@@ -12,6 +12,7 @@
 * Fix: the check for recurrence rules that never match matches `BYWEEKNO` as dateutil does, so it accepts a negative week (e.g. `BYWEEKNO=-1` for the last week of the year)
 * Fix: [server] type = hypercorn: a response without a body (`HEAD`, `OPTIONS`, and the `201` and `204` of a create or an update) answers `500`. Hypercorn's WSGI wrapper sends the response head with the first chunk of the body, and Radicale returned no chunk at all for those responses
 * Adjust: contrib/systemd: harden default radicale.service unit
+* Fix: [group] htgroup: look up the groups of the authenticated user. The login as sent was used, so with `lc_username`, `uc_username`, `urldecode_username` or `strip_domain` a login that only becomes the user name through that option (e.g. `USER` or `user@domain` for `user`) was looked up in its sent form and did not get the groups of the user. An htgroup file has to list the user name after authentication. This also applies when the authentication backend renames the login (e.g. ldap `ldap_user_attribute`): list the resulting user name, not the login. A user name that contains a space cannot be listed, as members are separated by spaces
 
 ## 3.9.3
 * Fix: [rights] from_file: the rights file is read as UTF-8, with or without a BOM, like configuration files. It used to be read with the locale encoding, so on Windows with a legacy code page, or another non-UTF-8 locale, a non-ASCII rule failed to load or silently did not match. A rights file saved in a legacy encoding has to be converted to UTF-8
