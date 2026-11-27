@@ -47,9 +47,10 @@ Authentication backend that checks credentials with a LDAP server.
                           Ignore modifyTimestamp and createTimestamp attributes. Needed for Authentik LDAP server
 
 """
+import math
 import ssl
 import urllib.parse
-from typing import Tuple
+from typing import Optional, Tuple
 
 from radicale import auth, config
 from radicale.log import logger
@@ -88,6 +89,11 @@ class Auth(auth.BaseAuth):
 
         self._ldap_ignore_attribute_create_modify_timestamp = configuration.get("auth", "ldap_ignore_attribute_create_modify_timestamp")
         self._ldap_uri = configuration.get("auth", "ldap_uri")
+        # ldap3 needs an integer here (it packs the value into a socket option
+        # on non-Windows systems): whole seconds, rounded up
+        self._ldap3_receive_timeout: Optional[int] = None
+        if self._server_timeout is not None:
+            self._ldap3_receive_timeout = math.ceil(self._server_timeout)
         self._ldap_base = configuration.get("auth", "ldap_base")
         self._ldap_reader_dn = configuration.get("auth", "ldap_reader_dn")
         self._ldap_secret = configuration.get("auth", "ldap_secret")
@@ -122,6 +128,7 @@ class Auth(auth.BaseAuth):
             logger.warning("Config setting 'ldap_ssl_ca_file' useless without encrypted LDAP connection")
 
         logger.info("auth.ldap_uri               : %r", self._ldap_uri)
+        logger.info("auth.server_timeout         : %s", self._server_timeout)
         logger.info("auth.ldap_base              : %r", self._ldap_base)
         logger.info("auth.ldap_reader_dn         : %r", self._ldap_reader_dn)
         logger.info("auth.ldap_filter            : %r", self._ldap_filter)
@@ -179,6 +186,9 @@ class Auth(auth.BaseAuth):
             conn = self.ldap.initialize(self._ldap_uri)
             conn.protocol_version = self.ldap.VERSION3
             conn.set_option(self.ldap.OPT_REFERRALS, 0)
+            if self._server_timeout is not None:
+                conn.set_option(self.ldap.OPT_NETWORK_TIMEOUT, self._server_timeout)
+                conn.set_option(self.ldap.OPT_TIMEOUT, self._server_timeout)
 
             if self._ldap_security in ("tls", "starttls"):
                 """certificate validation mode"""
@@ -236,6 +246,9 @@ class Auth(auth.BaseAuth):
                     for dn, entry in res:
                         groupDNs.append(dn)
 
+        except self.ldap.TIMEOUT as e:
+            """python-ldap reports a timeout without any text"""
+            raise RuntimeError("No answer from LDAP server within server_timeout") from e
         except Exception as e:
             raise RuntimeError(f"Invalid LDAP configuration:{e}")
 
@@ -265,6 +278,10 @@ class Auth(auth.BaseAuth):
             conn.unbind()
             logger.debug("_login2 %s successfully authenticated", login)
             return login, ldap_groups
+        except self.ldap.TIMEOUT:
+            """python-ldap reports a timeout without any text"""
+            logger.error("_login2 LDAP bind for %s failed: no answer from LDAP server within server_timeout", login)
+            return auth.NO_LOGIN_NO_GROUPS
         except Exception as e:
             logger.error("_login2 LDAP bind for %s failed: %s", login, e)
             return auth.NO_LOGIN_NO_GROUPS
@@ -289,13 +306,13 @@ class Auth(auth.BaseAuth):
                     tls = self.ldap3.Tls(validate=verifyMode[self._ldap_ssl_verify_mode], ca_certs_file=self._ldap_ssl_ca_file, sni=sni)
                 if self._ldap_security == "tls":
                     logger.debug("_login3 using ssl (reader)")
-                    server = self.ldap3.Server(self._ldap_uri, use_ssl=True, tls=tls)
+                    server = self.ldap3.Server(self._ldap_uri, use_ssl=True, tls=tls, connect_timeout=self._server_timeout)
                 else:
-                    server = self.ldap3.Server(self._ldap_uri, use_ssl=False, tls=tls)
+                    server = self.ldap3.Server(self._ldap_uri, use_ssl=False, tls=tls, connect_timeout=self._server_timeout)
             else:
                 logger.debug("_login3 not using encryption (reader)")
-                server = self.ldap3.Server(self._ldap_uri)
-            conn = self.ldap3.Connection(server, self._ldap_reader_dn, password=self._ldap_secret, auto_bind=False, raise_exceptions=True)
+                server = self.ldap3.Server(self._ldap_uri, connect_timeout=self._server_timeout)
+            conn = self.ldap3.Connection(server, self._ldap_reader_dn, password=self._ldap_secret, auto_bind=False, raise_exceptions=True, receive_timeout=self._ldap3_receive_timeout)
             if self._ldap_security == "starttls":
                 logger.debug("_login3 using starttls (reader)")
                 try:
@@ -365,6 +382,9 @@ class Auth(auth.BaseAuth):
                     search_scope=self.ldap3.SUBTREE,
                     attributes=['1.1']
                 )
+            except self.ldap3.core.exceptions.LDAPCommunicationError:
+                """No usable answer from the server (e.g. timeout, lost connection): the groups are unknown, not empty"""
+                raise
             except Exception as e:
                 """LDAP search failed: consider it as non-fatal - only groups missing"""
                 logger.debug("_ldap3: LDAP group search failed: %s", e)
@@ -380,13 +400,15 @@ class Auth(auth.BaseAuth):
         try:
             """Try to bind as the user itself"""
             try:
-                conn = self.ldap3.Connection(server, user_dn, password=password, auto_bind=False)
+                conn = self.ldap3.Connection(server, user_dn, password=password, auto_bind=False, receive_timeout=self._ldap3_receive_timeout)
                 if self._ldap_security == "starttls":
                     logger.debug("_login3 using starttls (user)")
                     if not conn.start_tls():
                         raise RuntimeError("_login3 StartTLS Error: TLS not started")
             except self.ldap3.core.exceptions.LDAPStartTLSError as e:
-                raise RuntimeError(f"_login3 StartTLS Error: {e}")
+                """TLS could not be established (e.g. timeout in the handshake): not a wrong password, tell the operator"""
+                logger.error("_login3 LDAP StartTLS for %s failed: %s", login, e)
+                return auth.NO_LOGIN_NO_GROUPS
             if not conn.bind(read_server_info=False):
                 logger.debug("_login3 user '%s' cannot be found", login)
                 return auth.NO_LOGIN_NO_GROUPS
@@ -412,6 +434,9 @@ class Auth(auth.BaseAuth):
             conn.unbind()
             logger.debug("_login3 %s successfully authenticated", login)
             return login, groups
+        except self.ldap3.core.exceptions.LDAPCommunicationError as e:
+            """No usable answer from the server (e.g. timeout, lost connection): not a wrong password, tell the operator"""
+            logger.error("_login3 LDAP bind for %s failed: %s", login, e)
         except Exception as e:
             logger.debug("_login3 error 2 %s", e)
             pass

@@ -46,6 +46,7 @@ class Auth(auth.BaseAuth):
             logger.error("auth.oauth2_token_endpoint URL missing")
             raise RuntimeError("OAuth2 token endpoint URL is required")
         logger.info("auth OAuth2 token endpoint: %s", self._endpoint)
+        logger.info("auth OAuth2 server timeout: %s", self._server_timeout)
 
     def _login(self, login: str, password: str) -> str:
         """Validate credentials.
@@ -71,7 +72,8 @@ class Auth(auth.BaseAuth):
 
             req_headers = {"Content-Type": "application/x-www-form-urlencoded"}
             response = requests.post(
-                self._endpoint, data=req_params, headers=req_headers
+                self._endpoint, data=req_params, headers=req_headers,
+                timeout=self._server_timeout
             )
             if (
                 response.status_code == requests.codes.ok

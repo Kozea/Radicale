@@ -24,8 +24,11 @@ import contextlib
 import imaplib
 import logging
 import os
+import socket
 import ssl
 import sys
+import threading
+import time
 import types
 from functools import partial
 from typing import Any, Iterator, Optional, Union
@@ -57,6 +60,25 @@ else:
         ldap3.core.exceptions.LDAPUnavailableCriticalExtensionResult(
             result=12, description="unavailableCriticalExtension"),
         OSError("connection reset during handshake"),
+    ]
+
+if skip_ldap3:
+    communication_errors = []
+else:
+    communication_errors = [
+        ldap3.core.exceptions.LDAPSocketReceiveError("error receiving data: timed out"),
+        ldap3.core.exceptions.LDAPSocketSendError("socket sending error"),
+        ldap3.core.exceptions.LDAPSessionTerminatedByServerError("session terminated by server"),
+        ldap3.core.exceptions.LDAPSocketOpenError("unable to open socket"),
+    ]
+
+if skip_ldap3:
+    answered_errors = []
+else:
+    answered_errors = [
+        ldap3.core.exceptions.LDAPNoSuchObjectResult(
+            result=32, description="noSuchObject"),
+        ldap3.core.exceptions.LDAPInvalidFilterError("malformed filter"),
     ]
 
 # Presence check for test_ldap2_login. That test skips when python-ldap
@@ -168,6 +190,8 @@ class _Ldap2State:
         self.duplicate = False
         self.search_error = False
         self.group_search_error = False
+        # "reader bind", "search", "group search" or "user bind"
+        self.timeout_at = ""
         self.connections: list = []
 
 
@@ -186,6 +210,9 @@ def _install_ldap2(state: _Ldap2State) -> types.ModuleType:
         return [str(dn).split(",")[0].split("=", 1)[1]]
 
     class InvalidCredentials(Exception):
+        pass
+
+    class Timeout(Exception):
         pass
 
     class Conn:
@@ -207,6 +234,9 @@ def _install_ldap2(state: _Ldap2State) -> types.ModuleType:
             if (ldap_mod.OPT_X_TLS_REQUIRE_CERT in self.options and
                     ldap_mod.OPT_X_TLS_NEWCTX not in self.options):
                 raise RuntimeError("TLS context was not created")
+            if state.timeout_at == ("reader bind" if dn == state.reader_dn else "user bind"):
+                # python-ldap raises it without any text
+                raise Timeout()
             if dn == state.reader_dn:
                 if secret != state.reader_password:
                     raise Exception("reader bind failed")
@@ -216,9 +246,13 @@ def _install_ldap2(state: _Ldap2State) -> types.ModuleType:
 
         def search_s(self, base: str, scope: int, filterstr: str = "", attrlist: Optional[list] = None) -> list:
             if state.group_members_attr and ("(%s=" % state.group_members_attr) in filterstr:
+                if state.timeout_at == "group search":
+                    raise Timeout()
                 if state.group_search_error:
                     raise Exception("group search failed")
                 return list(state.group_results)
+            if state.timeout_at == "search":
+                raise Timeout()
             if state.search_error:
                 raise Exception("search failed")
             results = []
@@ -239,6 +273,8 @@ def _install_ldap2(state: _Ldap2State) -> types.ModuleType:
     ldap_mod.dn = dn_mod
     ldap_mod.VERSION3 = 3
     ldap_mod.OPT_REFERRALS = 0
+    ldap_mod.OPT_NETWORK_TIMEOUT = 20
+    ldap_mod.OPT_TIMEOUT = 21
     ldap_mod.SCOPE_SUBTREE = 2
     ldap_mod.OPT_X_TLS_NEVER = 0
     ldap_mod.OPT_X_TLS_ALLOW = 1
@@ -248,6 +284,7 @@ def _install_ldap2(state: _Ldap2State) -> types.ModuleType:
     ldap_mod.OPT_X_TLS_NEWCTX = 12
     ldap_mod.OPT_ON = 1
     ldap_mod.INVALID_CREDENTIALS = InvalidCredentials
+    ldap_mod.TIMEOUT = Timeout
     ldap_mod.initialize = lambda uri: Conn()
     return ldap_mod
 
@@ -268,13 +305,15 @@ class _FakeIMAP:
     # The plugin catches imaplib.IMAP4.error. Patching IMAP4 must keep that class.
     error = imaplib.IMAP4.error
 
-    def __init__(self, host: str, port: int, ssl_context: object = None) -> None:
+    def __init__(self, host: str, port: int, ssl_context: object = None,
+                 timeout: Optional[float] = None) -> None:
         box = _ImapBox.current
         assert box is not None
         if box.connect_error is not None:
             raise box.connect_error
         self.host = host
         self.port = port
+        self.timeout = timeout
         self.ssl_context = ssl_context
         self.capabilities = box.capabilities
         self.auth_calls: list = []
@@ -385,7 +424,7 @@ class TestAuthServers(BaseTest):
             user, user_groups = auth_any._login_ext_with_groups("owner", "secret", None)
             assert "staff" in user_groups
             assert "family" in user_groups
-            assert directory.servers[0] == {}
+            assert directory.servers[0] == {"connect_timeout": 10.0}
             assert _principal(self, "a(b):secret") == quote("/a(b)/")
             assert _principal(self, "a*:secret", check=401) == ""
 
@@ -483,7 +522,7 @@ class TestAuthServers(BaseTest):
             with storage.acquire_lock("r"):
                 assert next(iter(storage.discover("/OwnerAlias/")), None) is None
 
-            assert directory.servers[0] == {}
+            assert directory.servers[0] == {"connect_timeout": 10.0}
 
             # Retain the original LDAP filter-escaping checks.
             assert _principal(self, "a(b):secret") == quote("/a(b)/")
@@ -749,6 +788,8 @@ class TestAuthServers(BaseTest):
         assert conn.started_tls is False
         assert conn.options[ldap_mod.OPT_X_TLS_REQUIRE_CERT] == ldap_mod.OPT_X_TLS_ALLOW
         assert conn.options[ldap_mod.OPT_X_TLS_CACERTFILE] == os.path.join(self.colpath, "ca.pem")
+        assert conn.options[ldap_mod.OPT_NETWORK_TIMEOUT] == 10.0
+        assert conn.options[ldap_mod.OPT_TIMEOUT] == 10.0
         assert conn.unbound is True
 
         state.connections.clear()
@@ -925,8 +966,8 @@ class TestAuthServers(BaseTest):
 
         calls: list = []
 
-        def fake_post(url, data=None, headers=None):
-            calls.append((url, dict(data), dict(headers)))
+        def fake_post(url, data=None, headers=None, timeout=None):
+            calls.append((url, dict(data), dict(headers), timeout))
             mode = calls[-1][1]["username"]
             if mode == "down":
                 raise OSError("unreachable")
@@ -952,8 +993,9 @@ class TestAuthServers(BaseTest):
             self.configure({"auth": {"oauth2_client_secret": ""}})
             assert _principal(self, "owner:secret") == "/owner/"
 
-        url, data, headers = calls[0]
+        url, data, headers, timeout = calls[0]
         assert url == endpoint
+        assert timeout == 10.0
         assert data["username"] == "owner"
         assert data["password"] == "secret"
         assert data["grant_type"] == "password"
@@ -961,6 +1003,312 @@ class TestAuthServers(BaseTest):
         assert data["client_secret"] == "secret"
         assert headers["Content-Type"] == "application/x-www-form-urlencoded"
         assert "client_secret" not in calls[-1][1]
+
+    def test_imap_server_timeout_config(self) -> None:
+        """``server_timeout`` reaches the IMAP client, ``0`` means no timeout."""
+        box = _ImapBox()
+        with patch("radicale.auth.imap.imaplib.IMAP4_SSL", _FakeIMAP), \
+                patch("radicale.auth.imap.imaplib.IMAP4", _FakeIMAP):
+            for security in ("tls", "starttls", "none"):
+                self._configure_imap(box, imap_security=security, server_timeout="2.5")
+                assert _principal(self, "owner:secret") == "/owner/"
+                assert box.connections[-1].timeout == 2.5
+                self._configure_imap(box, imap_security=security, server_timeout="0")
+                assert _principal(self, "owner:secret") == "/owner/"
+                assert box.connections[-1].timeout is None
+
+    @pytest.mark.skipif(has_requests is False, reason="No 'requests' module installed")
+    def test_oauth2_server_timeout_config(self) -> None:
+        """``server_timeout`` reaches the OAuth2 request, ``0`` means no timeout."""
+        timeouts: list = []
+
+        def fake_post(url, data=None, headers=None, timeout=None):
+            timeouts.append(timeout)
+            return _OauthResponse(200, {"access_token": "tok"})
+
+        with patch("radicale.auth.oauth2.requests.post", fake_post):
+            for value in ("2.5", "0"):
+                self.configure({"auth": {"type": "oauth2", "delay": "0.001",
+                                         "oauth2_token_endpoint": "https://auth.example/token",
+                                         "server_timeout": value}})
+                assert _principal(self, "owner:secret") == "/owner/"
+        assert timeouts == [2.5, None]
+
+    def _directory_with_failing_group_search(self, error: BaseException) -> Any:
+        directory = _MockLdap(ldap3.OFFLINE_SLAPD_2_4)
+        directory.add(OWNER_DN, objectClass="inetOrgPerson", uid="owner", cn="owner", sn="owner",
+                      userPassword="secret")
+        search = directory.connection.search
+
+        def failing_group_search(conn: Any, **kwargs: Any) -> Any:
+            if "(member=" in kwargs["search_filter"]:
+                raise error
+            return search(conn, **kwargs)
+
+        self._configure_ldap3(ldap_group_members_attribute="member",
+                              ldap_group_filter="(objectClass=groupOfNames)")
+        self.configure({"server": {"delay_on_error": "0"}})
+        return directory, directory.patch_method("search", failing_group_search)
+
+    @pytest.mark.skipif(skip_ldap3 is True, reason="No LDAP module 'ldap3' found")
+    @pytest.mark.parametrize("error", communication_errors)
+    def test_ldap3_group_search_without_answer_is_not_a_login_without_groups(self, caplog, error) -> None:
+        """A group search that gets no answer (timeout, lost connection) fails
+        the request instead of dropping the groups."""
+        caplog.set_level(logging.ERROR)
+        directory, failing_search = self._directory_with_failing_group_search(error)
+        with directory.patch(), failing_search:
+            assert _principal(self, "owner:secret", check=500) == ""
+        assert str(error) in caplog.text
+
+    @pytest.mark.skipif(skip_ldap3 is True, reason="No LDAP module 'ldap3' found")
+    @pytest.mark.parametrize("error", answered_errors)
+    def test_ldap3_group_search_other_error_keeps_login(self, error) -> None:
+        """A group search error that is not a communication error still only costs the groups."""
+        directory, failing_search = self._directory_with_failing_group_search(error)
+        with directory.patch(), failing_search:
+            assert _principal(self, "owner:secret") == "/owner/"
+
+    @pytest.mark.skipif(skip_ldap3 is True, reason="No LDAP module 'ldap3' found")
+    def test_ldap3_user_search_timeout_is_a_failed_login(self, caplog) -> None:
+        """A timeout at the user search stays a failed login (401) and names
+        the reason in an error line."""
+        caplog.set_level(logging.ERROR)
+        timeout = ldap3.core.exceptions.LDAPSocketReceiveError("error receiving data: timed out")
+        directory = _MockLdap()
+        directory.add(OWNER_DN, uid="owner", cn="owner", userPassword="secret")
+
+        def silent_search(conn: Any, **kwargs: Any) -> Any:
+            raise timeout
+
+        self._configure_ldap3()
+        with directory.patch(), directory.patch_method("search", silent_search):
+            assert _principal(self, "owner:secret", check=401) == ""
+        assert caplog.messages.count(
+            "_login3 LDAP search for owner failed: error receiving data: timed out") == 1
+
+    def _user_bind_raises(self, directory: Any, error: BaseException) -> Any:
+        bind = directory.connection.bind
+
+        def failing_user_bind(conn: Any, **kwargs: Any) -> Any:
+            if conn.user != _MockLdap.reader_dn:
+                raise error
+            return bind(conn, **kwargs)
+
+        return directory.patch_method("bind", failing_user_bind)
+
+    @pytest.mark.skipif(skip_ldap3 is True, reason="No LDAP module 'ldap3' found")
+    @pytest.mark.parametrize("error", communication_errors)
+    def test_ldap3_user_bind_without_answer_is_a_failed_login(self, caplog, error) -> None:
+        """No answer at the user's own bind (timeout, lost connection) stays a
+        failed login (401) and names the reason in an error line."""
+        caplog.set_level(logging.ERROR)
+        directory = _MockLdap()
+        directory.add(OWNER_DN, uid="owner", cn="owner", userPassword="secret")
+        self._configure_ldap3()
+        with directory.patch(), self._user_bind_raises(directory, error):
+            assert _principal(self, "owner:secret", check=401) == ""
+        assert caplog.messages.count("_login3 LDAP bind for owner failed: %s" % error) == 1
+
+    @pytest.mark.skipif(skip_ldap3 is True, reason="No LDAP module 'ldap3' found")
+    def test_ldap3_user_bind_other_failures_are_no_error_line(self, caplog) -> None:
+        """A wrong password, or an error at the user's bind that is not a
+        communication error, is a failed login without an error line."""
+        caplog.set_level(logging.ERROR)
+        directory = _MockLdap()
+        directory.add(OWNER_DN, uid="owner", cn="owner", userPassword="secret")
+        self._configure_ldap3()
+        with directory.patch():
+            assert _principal(self, "owner:wrong", check=401) == ""
+        error = ldap3.core.exceptions.LDAPInvalidDnError("malformed dn")
+        with directory.patch(), self._user_bind_raises(directory, error):
+            assert _principal(self, "owner:secret", check=401) == ""
+        assert not [message for message in caplog.messages if "_login3" in message]
+
+    @pytest.mark.skipif(skip_ldap3 is True, reason="No LDAP module 'ldap3' found")
+    def test_ldap3_user_starttls_failure_is_a_failed_login_with_error_line(self, caplog) -> None:
+        """A failed TLS setup of the user's connection (e.g. a timeout in the
+        handshake) stays a failed login (401) and names the reason in an error line."""
+        caplog.set_level(logging.ERROR)
+        directory = _MockLdap()
+        directory.add(OWNER_DN, uid="owner", cn="owner", userPassword="secret")
+        self._configure_ldap3(ldap_security="starttls")
+        error = ldap3.core.exceptions.LDAPStartTLSError("The handshake operation timed out")
+        with directory.patch() as start_tls:
+            start_tls.side_effect = _raise_for_user(error)
+            assert _principal(self, "owner:secret", check=401) == ""
+        assert caplog.messages.count(
+            "_login3 LDAP StartTLS for owner failed: The handshake operation timed out") == 1
+
+    @pytest.mark.skipif(skip_ldap3 is True, reason="No LDAP module 'ldap3' found")
+    def test_ldap3_server_timeout_config(self) -> None:
+        """``server_timeout`` reaches the ldap3 server and both connections."""
+        directory = _MockLdap()
+        directory.add(OWNER_DN, uid="owner", cn="owner", userPassword="secret")
+        receive_timeouts: list = []
+        connection_init = directory.connection.__init__
+
+        def record(connection: Any, *args: Any, **kwargs: Any) -> None:
+            receive_timeouts.append(kwargs.get("receive_timeout"))
+            connection_init(connection, *args, **kwargs)
+
+        # ldap3 takes the receive timeout in whole seconds only
+        for security in ("none", "tls", "starttls"):
+            for value, connect, receive in (("2.5", 2.5, 3), ("3", 3.0, 3), ("0", None, None)):
+                self._configure_ldap3(server_timeout=value, ldap_security=security,
+                                      ldap_ssl_verify_mode="NONE")
+                with directory.patch(), patch.object(directory.connection, "__init__", record):
+                    assert _principal(self, "owner:secret") == "/owner/"
+                assert directory.servers[-1]["connect_timeout"] == connect
+                assert ("tls" in directory.servers[-1]) is (security != "none")
+                # reader connection and user connection
+                assert receive_timeouts[-2:] == [receive, receive]
+                assert all(type(value) is type(receive) for value in receive_timeouts[-2:])
+
+    def _silent_server(self) -> socket.socket:
+        """A server that accepts connections and never answers."""
+        server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        server.bind(("127.0.0.1", 0))
+        server.listen(5)
+        return server
+
+    def _request_ends(self, login: str, check: int, caplog: Any, reason: str,
+                      seconds: float = 0.5) -> None:
+        """The request has to end with ``check`` after waiting ``seconds`` for the
+        server, with ``reason`` logged once.
+
+        A request that hangs fails the test, and so do one that fails
+        without waiting for the server and one that waits much longer than
+        ``seconds`` (the default of ``server_timeout`` is 10 seconds).
+
+        """
+        caplog.set_level(logging.ERROR)
+        result: list = []
+
+        def run() -> None:
+            try:
+                result.append(_principal(self, login, check=check))
+            except BaseException as e:
+                result.append(e)
+
+        thread = threading.Thread(target=run, daemon=True)
+        begin = time.monotonic()
+        thread.start()
+        thread.join(30)
+        elapsed = time.monotonic() - begin
+        assert not thread.is_alive(), "request is still waiting for the authentication server"
+        assert result == [""]
+        # time.monotonic() and the socket timeout use different clocks on some platforms
+        assert elapsed >= seconds * 0.9
+        assert elapsed < seconds + 8
+        assert len([message for message in caplog.messages if reason in message]) == 1
+
+    @pytest.mark.parametrize("security", ["none", "tls", "starttls"])
+    def test_imap_server_timeout_silent_server(self, caplog, security) -> None:
+        """A silent IMAP server ends the login after ``server_timeout``."""
+        with self._silent_server() as server:
+            self.configure({"auth": {"type": "imap", "delay": "0.001",
+                                     "imap_host": "127.0.0.1:%d" % server.getsockname()[1],
+                                     "imap_security": security,
+                                     # no padding: the time has to come from the wait
+                                     "failed_auth_delay_min": "0",
+                                     "server_timeout": "0.5"}})
+            self._request_ends("owner:secret", 401, caplog, "Failed to communicate with IMAP server")
+        assert "timed out" in caplog.text
+
+    @pytest.mark.skipif(has_requests is False, reason="No 'requests' module installed")
+    def test_oauth2_server_timeout_silent_server(self, caplog, monkeypatch) -> None:
+        """A silent OAuth2 server ends the login after ``server_timeout``."""
+        # requests has to connect to the silent server itself, not to a proxy
+        monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+        monkeypatch.setenv("no_proxy", "127.0.0.1")
+        with self._silent_server() as server:
+            self.configure({"auth": {"type": "oauth2", "delay": "0.001",
+                                     "oauth2_token_endpoint": "http://127.0.0.1:%d/token" % server.getsockname()[1],
+                                     # no padding: the time has to come from the wait
+                                     "failed_auth_delay_min": "0",
+                                     "server_timeout": "0.5"}})
+            self._request_ends("owner:secret", 401, caplog, "Failed to authenticate against OAuth2 server")
+        assert "timed out" in caplog.text
+
+    @pytest.mark.skipif(skip_ldap3 is True, reason="No LDAP module 'ldap3' found")
+    @pytest.mark.parametrize("security", ["none", "tls", "starttls"])
+    def test_ldap3_server_timeout_silent_server(self, caplog, security) -> None:
+        """A silent LDAP server ends the request after ``server_timeout`` (ldap3)."""
+        with self._silent_server() as server:
+            self._configure_ldap3(ldap_uri="ldap://127.0.0.1:%d" % server.getsockname()[1],
+                                  ldap_security=security, server_timeout="0.5")
+            self.configure({"server": {"delay_on_error": "0"}})
+            # 0.5 is rounded up to one second
+            self._request_ends("owner:secret", 500, caplog,
+                               "auth/login permanent error of backend 'ldap'", seconds=1)
+        assert "timed out" in caplog.text
+
+    @pytest.mark.skipif(skip_ldap is True, reason="Cannot import LDAP module 'ldap'")
+    def test_ldap2_server_timeout_silent_server(self, caplog) -> None:
+        """A silent LDAP server ends the request after ``server_timeout`` (python-ldap)."""
+        with self._silent_server() as server:
+            ldap_auth.Auth._ldap_attributes = []
+            with patch.dict(sys.modules, {"ldap3": None}):
+                self.configure({"auth": {
+                    "type": "ldap",
+                    "delay": "0.001",
+                    "ldap_uri": "ldap://127.0.0.1:%d" % server.getsockname()[1],
+                    "ldap_base": "ou=people,dc=example,dc=com",
+                    "ldap_reader_dn": _MockLdap.reader_dn,
+                    "ldap_secret": _MockLdap.reader_password,
+                    "server_timeout": "0.5"},
+                    "server": {"delay_on_error": "0"}})
+            self._request_ends("owner:secret", 500, caplog,
+                               "No answer from LDAP server within server_timeout")
+
+    def test_ldap2_server_timeout_config(self, caplog) -> None:
+        """``server_timeout`` reaches python-ldap, ``0`` sets no timeout, and a
+        timeout is reported as one."""
+        caplog.set_level(logging.ERROR)
+        state = _Ldap2State()
+        user_dn = "uid=owner,ou=people,dc=example,dc=com"
+        state.passwords[user_dn] = "secret"
+        state.user_results = [("owner", (user_dn, {"cn": [b"owner"]}))]
+        state.group_members_attr = "member"
+        ldap_mod = _install_ldap2(state)
+        ldap_auth.Auth._ldap_attributes = []
+        modules = {"ldap3": None, "ldap": ldap_mod, "ldap.filter": ldap_mod.filter, "ldap.dn": ldap_mod.dn}
+
+        def configure(server_timeout: str) -> None:
+            with patch.dict(sys.modules, modules):
+                self.configure({"auth": {
+                    "type": "ldap",
+                    "delay": "0.001",
+                    "ldap_uri": "ldap://ldap.example",
+                    "ldap_base": "ou=people,dc=example,dc=com",
+                    "ldap_reader_dn": state.reader_dn,
+                    "ldap_secret": state.reader_password,
+                    "ldap_group_members_attribute": "member",
+                    "ldap_group_filter": "(objectClass=groupOfNames)",
+                    "server_timeout": server_timeout},
+                    "server": {"delay_on_error": "0"}})
+
+        configure("0")
+        assert _principal(self, "owner:secret") == "/owner/"
+        assert ldap_mod.OPT_NETWORK_TIMEOUT not in state.connections[-1].options
+        assert ldap_mod.OPT_TIMEOUT not in state.connections[-1].options
+        configure("2.5")
+        assert _principal(self, "owner:secret") == "/owner/"
+        assert state.connections[-1].options[ldap_mod.OPT_NETWORK_TIMEOUT] == 2.5
+        assert state.connections[-1].options[ldap_mod.OPT_TIMEOUT] == 2.5
+
+        for state.timeout_at in ("reader bind", "search", "group search"):
+            caplog.clear()
+            assert _principal(self, "owner:secret", check=500) == ""
+            assert len([message for message in caplog.messages
+                        if "No answer from LDAP server within server_timeout" in message]) == 1
+            assert "Invalid LDAP configuration" not in caplog.text
+        state.timeout_at = "user bind"
+        caplog.clear()
+        assert _principal(self, "owner:secret", check=401) == ""
+        assert caplog.messages.count(
+            "_login2 LDAP bind for owner failed: no answer from LDAP server within server_timeout") == 1
 
     @pytest.mark.skipif(sys.platform == "win32", reason="Not supported on Windows")
     @pytest.mark.skipif(skip_pam is True, reason="No PAM module found")

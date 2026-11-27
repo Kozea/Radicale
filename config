@@ -236,6 +236,9 @@
 # Message displayed in the client when a password is needed
 #realm = Radicale - Password Required
 
+# Timeout for connecting to the ldap, imap or oauth2 server and for each wait for its answer (seconds, 0: no timeout)
+#server_timeout = 10
+
 # Convert username to lowercase, must be true for case-insensitive auth providers
 #lc_username = False
 

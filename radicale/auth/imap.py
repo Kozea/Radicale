@@ -53,6 +53,7 @@ class Auth(auth.BaseAuth):
             logger.info("auth imap append domain not used")
         else:
             logger.info("auth imap append domain: %s", self._append_domain)
+        logger.info("auth imap server timeout: %s", self._server_timeout)
 
     def _login(self, login: str, password: str) -> str:
         if not login:
@@ -70,9 +71,11 @@ class Auth(auth.BaseAuth):
             if self._security == "tls":
                 connection = imaplib.IMAP4_SSL(
                     host=self._host, port=self._port,
-                    ssl_context=ssl.create_default_context())
+                    ssl_context=ssl.create_default_context(),
+                    timeout=self._server_timeout)
             else:
-                connection = imaplib.IMAP4(host=self._host, port=self._port)
+                connection = imaplib.IMAP4(host=self._host, port=self._port,
+                                           timeout=self._server_timeout)
                 if self._security == "starttls":
                     connection.starttls(ssl.create_default_context())
             if self._append_domain is None or len(self._append_domain) == 0:

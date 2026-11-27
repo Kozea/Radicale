@@ -12,6 +12,7 @@
 * Fix: the check for recurrence rules that never match matches `BYWEEKNO` as dateutil does, so it accepts a negative week (e.g. `BYWEEKNO=-1` for the last week of the year)
 * Fix: [server] type = hypercorn: a response without a body (`HEAD`, `OPTIONS`, and the `201` and `204` of a create or an update) answers `500`. Hypercorn's WSGI wrapper sends the response head with the first chunk of the body, and Radicale returned no chunk at all for those responses
 * Adjust: contrib/systemd: harden default radicale.service unit
+* Add: [auth] `server_timeout`: timeout for connecting to the ldap, imap or oauth2 server and for each wait for its answer, default 10 seconds. These backends used to wait without limit, so a server that accepted the connection and never answered blocked one request thread per login until none was left. A login against a server that needs longer than that for one answer now fails: raise the value, or set `0` for the old behaviour. With ldap3, a group search that gets no answer or loses the connection fails the request instead of logging the user in without the groups from that search
 
 ## 3.9.3
 * Fix: [rights] from_file: the rights file is read as UTF-8, with or without a BOM, like configuration files. It used to be read with the locale encoding, so on Windows with a legacy code page, or another non-UTF-8 locale, a non-ASCII rule failed to load or silently did not match. A rights file saved in a legacy encoding has to be converted to UTF-8

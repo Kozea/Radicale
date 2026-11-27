@@ -296,6 +296,7 @@ class BaseAuth:
     _limiter: Optional[_AuthLimiter]
     _limiter_max_wait: float
     _lock: threading.Lock
+    _server_timeout: Optional[float]  # None: no timeout
 
     def __init__(self, configuration: "config.Configuration") -> None:
         """Initialize BaseAuth.
@@ -326,6 +327,8 @@ class BaseAuth:
         logger.info("auth.failed_auth_delay_max: %.3f seconds", self._failed_auth_delay_max)
         logger.info("auth.failed_auth_delay_learn_from_outliers: %s", self._failed_auth_delay_learn_from_outliers)
         self._lock = threading.Lock()
+        # timeout for backends connecting to an authentication server
+        self._server_timeout = configuration.get("auth", "server_timeout") or None
 
         # cache_successful_logins
         self._cache_logins = configuration.get("auth", "cache_logins")
