@@ -48,8 +48,8 @@ class ApplicationPartMkcol(ApplicationBase):
             logger.debug("Client timed out", exc_info=True)
             return httputils.REQUEST_TIMEOUT
         # Prepare before locking
-        props_with_remove = xmlutils.props_from_request(xml_content)
         try:
+            props_with_remove = xmlutils.props_from_request(xml_content)
             props = radicale_item.check_and_sanitize_props(props_with_remove)
         except ValueError as e:
             logger.warning(

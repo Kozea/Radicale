@@ -845,6 +845,91 @@ permissions: RrWw""")
         assert "BEGIN:VCALENDAR" in answer
         assert "END:VCALENDAR" in answer
 
+    @pytest.mark.parametrize("method, nested", [
+        ("MKCALENDAR", True), ("MKCOL", True), ("MKCOL", False),
+    ])
+    def test_create_webcal_subscription(self, method: str, nested: bool) -> None:
+        self.mkcol("/fixture/")
+        path = "/fixture/subscription/"
+        namespaces = (
+            'xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav" '
+            'xmlns:CS="http://calendarserver.org/ns/"')
+        feed = "https://example.invalid/holidays.ics?a=a%2Bb&amp;b=2"
+        root = "C:mkcalendar" if method == "MKCALENDAR" else "D:mkcol"
+        source = f"<D:href>{feed}</D:href>" if nested else feed
+        self.request(method, path, f"""\
+<{root} {namespaces}><D:set><D:prop>
+  <D:resourcetype><D:collection/><CS:subscribed/></D:resourcetype>
+  <D:displayname>Holidays</D:displayname>
+  <CS:source>{source}</CS:source>
+</D:prop></D:set></{root}>""", check=201)
+        propfind = f"""\
+<D:propfind {namespaces}><D:prop>
+  <D:resourcetype/><D:displayname/><CS:source/>
+</D:prop></D:propfind>"""
+        _, responses = self.propfind("/fixture/", propfind, HTTP_DEPTH="1")
+        response = responses[path]
+        assert isinstance(response, dict)
+        status, resource_type = response["D:resourcetype"]
+        assert status == 200
+        assert {element.tag for element in resource_type} == {
+            xmlutils.make_clark("D:collection"),
+            xmlutils.make_clark("CS:subscribed")}
+        status, display_name = response["D:displayname"]
+        assert status == 200 and display_name.text == "Holidays"
+        status, source_property = response["CS:source"]
+        assert status == 200
+        assert source_property.findtext(xmlutils.make_clark("D:href")) == (
+            "https://example.invalid/holidays.ics?a=a%2Bb&b=2")
+
+    def test_proppatch_webcal_subscription_source(self) -> None:
+        path = "/subscription/"
+        namespaces = 'xmlns:D="DAV:" xmlns:CS="http://calendarserver.org/ns/"'
+        self.mkcol(path, f"""\
+<D:mkcol {namespaces}><D:set><D:prop>
+  <D:resourcetype><D:collection/><CS:subscribed/></D:resourcetype>
+  <CS:source>https://example.invalid/old.ics</CS:source>
+</D:prop></D:set></D:mkcol>""")
+        feed = "https://example.invalid/new.ics"
+        _, responses = self.proppatch(path, f"""\
+<D:propertyupdate {namespaces}><D:set><D:prop>
+  <CS:source><D:href>{feed}</D:href></CS:source>
+</D:prop></D:set></D:propertyupdate>""")
+        response = responses[path]
+        assert isinstance(response, dict) and response["CS:source"][0] == 200
+        _, responses = self.propfind(path, f"""\
+<D:propfind {namespaces}><D:prop><CS:source/></D:prop></D:propfind>""")
+        response = responses[path]
+        assert isinstance(response, dict)
+        status, source_property = response["CS:source"]
+        assert status == 200 and source_property.findtext(xmlutils.make_clark("D:href")) == feed
+
+    @pytest.mark.parametrize("source", [
+        "",
+        "<CS:source><D:href/></CS:source>",
+        "<CS:source><D:href>https://example.invalid/</D:href><D:href/></CS:source>",
+    ])
+    def test_mkcalendar_rejects_missing_or_malformed_webcal_source(self, source: str) -> None:
+        self.mkcalendar("/subscription/", f"""\
+<C:mkcalendar xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"
+              xmlns:CS="http://calendarserver.org/ns/">
+  <D:set><D:prop>
+    <D:resourcetype><D:collection/><CS:subscribed/></D:resourcetype>
+    {source}
+  </D:prop></D:set>
+</C:mkcalendar>""", check=400)
+        self.get("/subscription/", check=404)
+
+    def test_mkcol_rejects_malformed_nested_webcal_source(self) -> None:
+        self.mkcol("/subscription/", """\
+<D:mkcol xmlns:D="DAV:" xmlns:CS="http://calendarserver.org/ns/">
+  <D:set><D:prop>
+    <D:resourcetype><D:collection/><CS:subscribed/></D:resourcetype>
+    <CS:source><D:href/></CS:source>
+  </D:prop></D:set>
+</D:mkcol>""", check=400)
+        self.get("/subscription/", check=404)
+
     def test_mkcalendar_overwrite(self) -> None:
         """Try to overwrite an existing calendar."""
         self.mkcalendar("/calendar.ics/")
@@ -1071,7 +1156,7 @@ permissions: RrWw""")
 
     def test_options(self) -> None:
         _, headers, _ = self.request("OPTIONS", "/", check=200)
-        assert "DAV" in headers
+        assert "calendarserver-subscribed" in {token.strip() for token in headers["DAV"].split(",")}
 
     def test_server_error_delay_basic(self) -> None:
         """Trigger a server error and check delay."""

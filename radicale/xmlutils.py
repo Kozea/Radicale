@@ -152,6 +152,20 @@ def get_content_type(item: "item.Item", encoding: str) -> str:
     return content_type
 
 
+def _subscription_source(prop: ET.Element) -> str:
+    """Read a subscription URL given as text or as one DAV:href."""
+    if not len(prop):
+        return prop.text or ""
+    href = prop[0]
+    if (len(prop) != 1 or href.tag != make_clark("D:href") or len(href) or
+            (prop.text or "").strip() or (href.tail or "").strip()):
+        raise ValueError("Invalid subscription source property")
+    source = (href.text or "").strip()
+    if not source:
+        raise ValueError("Empty subscription source href")
+    return source
+
+
 def props_from_request(xml_request: Optional[ET.Element]
                        ) -> Dict[str, Optional[str]]:
     """Return a list of properties as a dictionary.
@@ -193,6 +207,8 @@ def props_from_request(xml_request: Optional[ET.Element]
                 value = ",".join(
                     supported_comp.attrib["name"] for supported_comp in prop
                     if supported_comp.tag == make_clark("C:comp"))
+        elif is_set and prop.tag == make_clark("CS:source"):
+            value = _subscription_source(prop)
         elif is_set:
             value = prop.text or ""
         result[key] = value
