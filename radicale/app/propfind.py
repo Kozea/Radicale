@@ -44,6 +44,7 @@ def xml_propfind(
         user: str, encoding: str,
         max_resource_size: int,
         shares: dict = {},
+        me_card_href: Optional[str] = None,
         ) -> Optional[ET.Element]:
     """Read and answer PROPFIND requests.
 
@@ -99,6 +100,7 @@ def xml_propfind(
                 conversion=conversion,
                 raw_permissions=raw_permissions,
                 freebusy_only=("f" in permission and "r" not in permission),
+                me_card_href=me_card_href,
             )
         )
 
@@ -121,6 +123,7 @@ def xml_propfind_response(
     conversion: Union[str, None] = None,
     raw_permissions: str = "",
     freebusy_only: bool = False,
+    me_card_href: Optional[str] = None,
 ) -> ET.Element:
     """Build and return a PROPFIND response."""
     if propname and allprop or (props and (propname or allprop)):
@@ -173,6 +176,8 @@ def xml_propfind_response(
     href.text = xmlutils.make_href(base_prefix, uri)
     response.append(href)
 
+    me_card_available = (me_card_href is not None and is_collection and not share and
+                         collection.path == user and not collection.tag)
     if propname or allprop:
         props = []
         # Should list all properties that can be retrieved by the code below
@@ -221,11 +226,16 @@ def xml_propfind_response(
 
             meta = collection.get_meta()
             for tag in meta:
-                if tag == "tag":
+                if tag in ("tag", xmlutils.ME_CARD_PROPERTY):
                     continue
                 clark_tag = xmlutils.make_clark(tag)
+                if clark_tag == xmlutils.ME_CARD_STORAGE:
+                    continue
                 if clark_tag not in props:
                     props.append(clark_tag)
+
+    if propname and me_card_available:
+        props = [*props, xmlutils.make_clark(xmlutils.ME_CARD_PROPERTY)]
 
     responses: Dict[int, List[ET.Element]] = collections.defaultdict(list)
     if propname:
@@ -287,6 +297,13 @@ def xml_propfind_response(
                 if share_bday_automap and child_element.text.endswith(".vcf"):
                     child_element.text = child_element.text.removesuffix(".vcf") + ".ics"
             element.append(child_element)
+        elif tag == xmlutils.make_clark(xmlutils.ME_CARD_PROPERTY):
+            if me_card_available:
+                ET.SubElement(element, xmlutils.make_clark("D:href")).text = me_card_href
+            else:
+                is404 = True
+        elif tag == xmlutils.ME_CARD_STORAGE:
+            is404 = True
         elif tag == xmlutils.make_clark("C:supported-calendar-component-set"):
             human_tag = xmlutils.make_human_tag(tag)
             if is_collection and is_leaf:
@@ -661,8 +678,10 @@ class ApplicationPartPropfind(ApplicationBase):
     def do_PROPFIND(self, environ: types.WSGIEnviron, base_prefix: str,
                     path: str, user: str, user_groups: set, request_info: dict) -> types.WSGIResponse:
         """Manage PROPFIND request."""
+        actor = user
         http_depth = environ.get("HTTP_DEPTH", "0")
         permissions_filter = None
+        share = None
         shares: dict = {}
         allowed_items: list = []
         if self._sharing._enabled:
@@ -697,6 +716,13 @@ class ApplicationPartPropfind(ApplicationBase):
             logger.debug("Client timed out", exc_info=True)
             return httputils.REQUEST_TIMEOUT
         collection_uris: dict = {}
+        me_card_href = None
+        me_card_prop = "./%s/%s" % (
+            xmlutils.make_clark("D:prop"), xmlutils.make_clark(xmlutils.ME_CARD_PROPERTY))
+        me_card_requested = (
+            actor and not share and xml_content is not None and (
+                xml_content.find(me_card_prop) is not None or
+                xml_content.find(xmlutils.make_clark("D:propname")) is not None))
         with self._storage.acquire_lock("r", user):
             if logger.isEnabledFor(logging.DEBUG):
                 logger.trace("PROPFIND: discover path=%r depth=%s", path, http_depth)
@@ -736,6 +762,13 @@ class ApplicationPartPropfind(ApplicationBase):
                     filtered_items)
             len_item_list = len(item_list)
             for item, permission, raw_permissions in item_list:
+                if (me_card_requested and isinstance(item, storage.BaseCollection) and
+                        item.path == actor and not item.tag and "R" in raw_permissions):
+                    value = item.get_meta(xmlutils.ME_CARD_STORAGE)
+                    if value:
+                        card_path, _, uid = value.partition("\n")
+                        if uid and uid == self._readable_me_card_uid(actor, user_groups, card_path):
+                            me_card_href = xmlutils.make_href(base_prefix, card_path)
                 if self._sharing._enabled and share:
                     if share['Conversion'] == "bday" and not isinstance(item, storage.BaseCollection):
                         if not item.convert_vcf_to_ics(ShareActions=share['Actions']):
@@ -817,7 +850,8 @@ class ApplicationPartPropfind(ApplicationBase):
         headers = {"DAV": httputils.DAV_HEADERS,
                    "Content-Type": "text/xml; charset=%s" % self._encoding}
         xml_answer = xml_propfind(self, base_prefix, path, xml_content,
-                                  allowed_items, user, self._encoding, max_resource_size=self._max_resource_size, shares=shares)
+                                  allowed_items, user, self._encoding, max_resource_size=self._max_resource_size,
+                                  shares=shares, me_card_href=me_card_href)
         if xml_answer is None:
             return httputils.NOT_ALLOWED
         request_info["status"] = client.MULTI_STATUS
