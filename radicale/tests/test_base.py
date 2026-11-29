@@ -866,6 +866,7 @@ permissions: RrWw""")
         propfind = f"""\
 <D:propfind {namespaces}><D:prop>
   <D:resourcetype/><D:displayname/><CS:source/>
+  <C:supported-calendar-component-set/>
 </D:prop></D:propfind>"""
         _, responses = self.propfind("/fixture/", propfind, HTTP_DEPTH="1")
         response = responses[path]
@@ -875,6 +876,12 @@ permissions: RrWw""")
         assert {element.tag for element in resource_type} == {
             xmlutils.make_clark("D:collection"),
             xmlutils.make_clark("CS:subscribed")}
+        status, components = response["C:supported-calendar-component-set"]
+        assert status == 200
+        assert [(element.tag, element.get("name")) for element in components] == [
+            (xmlutils.make_clark("C:comp"), "VEVENT")]
+        _, properties = self.propfind(path, '<propfind xmlns="DAV:"><propname/></propfind>')
+        assert "C:supported-calendar-component-set" in properties[path]
         status, display_name = response["D:displayname"]
         assert status == 200 and display_name.text == "Holidays"
         status, source_property = response["CS:source"]
@@ -884,30 +891,48 @@ permissions: RrWw""")
 
     def test_proppatch_webcal_subscription_source(self) -> None:
         path = "/subscription/"
-        namespaces = 'xmlns:D="DAV:" xmlns:CS="http://calendarserver.org/ns/"'
+        namespaces = ('xmlns:D="DAV:" xmlns:CS="http://calendarserver.org/ns/" '
+                      'xmlns:I="http://apple.com/ns/ical/"')
         self.mkcol(path, f"""\
 <D:mkcol {namespaces}><D:set><D:prop>
   <D:resourcetype><D:collection/><CS:subscribed/></D:resourcetype>
   <CS:source>https://example.invalid/old.ics</CS:source>
 </D:prop></D:set></D:mkcol>""")
-        feed = "https://example.invalid/new.ics"
+        feed = "webcals://example.invalid/new.ics?filter=a%2Bb"
         _, responses = self.proppatch(path, f"""\
 <D:propertyupdate {namespaces}><D:set><D:prop>
   <CS:source><D:href>{feed}</D:href></CS:source>
+  <I:refreshrate>PT1H</I:refreshrate>
 </D:prop></D:set></D:propertyupdate>""")
         response = responses[path]
         assert isinstance(response, dict) and response["CS:source"][0] == 200
+        assert response["ICAL:refreshrate"][0] == 200
+        self.proppatch(path, f"""\
+<D:propertyupdate {namespaces}><D:set><D:prop>
+  <CS:source><D:href>relative.ics</D:href></CS:source>
+  <I:refreshrate>PT5M</I:refreshrate>
+</D:prop></D:set></D:propertyupdate>""", check=400)
         _, responses = self.propfind(path, f"""\
-<D:propfind {namespaces}><D:prop><CS:source/></D:prop></D:propfind>""")
+<D:propfind {namespaces}><D:prop>
+  <CS:source/><I:refreshrate/>
+</D:prop></D:propfind>""")
         response = responses[path]
         assert isinstance(response, dict)
         status, source_property = response["CS:source"]
         assert status == 200 and source_property.findtext(xmlutils.make_clark("D:href")) == feed
+        status, refresh = response["ICAL:refreshrate"]
+        assert status == 200 and refresh.text == "PT1H"
 
     @pytest.mark.parametrize("source", [
         "",
         "<CS:source><D:href/></CS:source>",
         "<CS:source><D:href>https://example.invalid/</D:href><D:href/></CS:source>",
+        "<CS:source><D:href>relative.ics</D:href></CS:source>",
+        "<CS:source><D:href>//example.invalid/feed.ics</D:href></CS:source>",
+        "<CS:source><D:href>https:///feed.ics</D:href></CS:source>",
+        "<CS:source><D:href>https://example.invalid:bad/feed.ics</D:href></CS:source>",
+        "<CS:source><D:href>https://example.invalid/my feed.ics</D:href></CS:source>",
+        "<CS:source><D:href>file:///tmp/feed.ics</D:href></CS:source>",
     ])
     def test_mkcalendar_rejects_missing_or_malformed_webcal_source(self, source: str) -> None:
         self.mkcalendar("/subscription/", f"""\

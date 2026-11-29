@@ -28,7 +28,7 @@ import xml.etree.ElementTree as ET
 from collections import OrderedDict
 from http import client
 from typing import Dict, Mapping, Optional, Union
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from radicale import item, pathutils
 
@@ -161,8 +161,17 @@ def _subscription_source(prop: ET.Element) -> str:
             (prop.text or "").strip() or (href.tail or "").strip()):
         raise ValueError("Invalid subscription source property")
     source = (href.text or "").strip()
-    if not source:
-        raise ValueError("Empty subscription source href")
+    if any(character.isspace() or ord(character) < 32 or ord(character) == 127
+           for character in source):
+        raise ValueError("Invalid subscription source href")
+    try:
+        url = urlsplit(source)
+        port = url.port
+    except ValueError:
+        raise ValueError("Invalid subscription source href") from None
+    if (url.scheme not in ("http", "https", "webcal", "webcals") or
+            not url.hostname or port == 0):
+        raise ValueError("Expected an absolute Webcal subscription source href")
     return source
 
 
