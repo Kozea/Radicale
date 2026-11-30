@@ -38,7 +38,7 @@ from radicale.log import logger
 
 
 def xml_proppatch(base_prefix: str, path: str,
-                  xml_request: Optional[ET.Element],
+                  props_with_remove: Dict[str, Optional[str]],
                   collection: Union[storage.BaseCollection, None], share: Union[dict, None] = None, share_overlay: bool = False, _sharing: Union[sharing.BaseSharing, None] = None) -> ET.Element:
     """Read and answer PROPPATCH requests.
 
@@ -63,7 +63,6 @@ def xml_proppatch(base_prefix: str, path: str,
     propstat.append(status)
     response.append(propstat)
 
-    props_with_remove = xmlutils.props_from_request(xml_request)
     if share and share_overlay:
         # PROPPATCH overlay adjustment
         if logger.isEnabledFor(logging.DEBUG):
@@ -80,7 +79,11 @@ def xml_proppatch(base_prefix: str, path: str,
         if collection is not None:
             # always the case, but makes mypy happy
             all_props_with_remove = cast(Dict[str, Optional[str]], dict(collection.get_meta()))
-    all_props_with_remove.update(props_with_remove)
+    for key, value in props_with_remove.items():
+        if key == xmlutils.ME_CARD_PROPERTY:
+            all_props_with_remove.pop(key, None)
+            key = xmlutils.ME_CARD_STORAGE
+        all_props_with_remove[key] = value
     all_props = radicale_item.check_and_sanitize_props(all_props_with_remove)
     if share and share_overlay and _sharing is not None:
         # _sharing is not None: always the case, but makes mypy happy
@@ -183,8 +186,8 @@ class ApplicationPartProppatch(ApplicationBase):
                         share_overlay = True
         try:
             xml_content = self._read_xml_request_body(environ, request_info)
-
-        except RuntimeError as e:
+            props_with_remove = xmlutils.props_from_request(xml_content, allow_me_card=True)
+        except (RuntimeError, ValueError) as e:
             logger.warning(
                 "Bad PROPPATCH request on %r: %s", path, e, exc_info=True)
             return httputils.BAD_REQUEST
@@ -192,12 +195,16 @@ class ApplicationPartProppatch(ApplicationBase):
             logger.debug("Client timed out", exc_info=True)
             return httputils.REQUEST_TIMEOUT
 
+        if xmlutils.ME_CARD_PROPERTY in props_with_remove and (
+                share or not actor or path.rstrip("/") != f"/{actor}"):
+            return httputils.NOT_ALLOWED
+
         if share_overlay:
             # call API function internally and no not trigger any hook
             headers = {"DAV": httputils.DAV_HEADERS,
                        "Content-Type": "text/xml; charset=%s" % self._encoding}
             try:
-                xml_answer = xml_proppatch(base_prefix, path, xml_content,
+                xml_answer = xml_proppatch(base_prefix, path, props_with_remove,
                                            None, share, share_overlay, self._sharing)
                 if xml_content is not None:
                     content = DefusedET.tostring(
@@ -235,7 +242,19 @@ class ApplicationPartProppatch(ApplicationBase):
             headers = {"DAV": httputils.DAV_HEADERS,
                        "Content-Type": "text/xml; charset=%s" % self._encoding}
             try:
-                xml_answer = xml_proppatch(base_prefix, path, xml_content,
+                if xmlutils.ME_CARD_PROPERTY in props_with_remove:
+                    if not item.is_principal or item.tag or item.path != actor:
+                        return httputils.NOT_ALLOWED
+                    href = props_with_remove[xmlutils.ME_CARD_PROPERTY]
+                    if href is not None:
+                        card_path = xmlutils.me_card_path(base_prefix, href)
+                        uid = self._readable_me_card_uid(actor, user_groups, card_path)
+                        if props_with_remove.get("tag") or not uid:
+                            return httputils.NOT_ALLOWED
+                        # Keep the UID so a replacement at the same URL is not selected.
+                        props_with_remove[xmlutils.ME_CARD_PROPERTY] = (
+                            f"{card_path}\n{uid}")
+                xml_answer = xml_proppatch(base_prefix, path, props_with_remove,
                                            item, share)
                 if xml_content is not None:
                     content = DefusedET.tostring(
