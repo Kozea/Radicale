@@ -87,7 +87,9 @@ INTERNAL_SERVER_ERROR: types.WSGIResponse = (
     client.INTERNAL_SERVER_ERROR, (("Content-Type", "text/plain"),),
     "A server error occurred.  Please contact the administrator.", None)
 
-DAV_HEADERS: str = "1, 2, 3, calendar-access, addressbook, extended-mkcol"
+DAV_HEADERS: str = (
+    "1, 2, 3, calendar-access, addressbook, extended-mkcol, "
+    "calendarserver-subscribed")
 
 MIMETYPES: Mapping[str, str] = {
     ".css": "text/css",

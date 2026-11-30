@@ -211,6 +211,7 @@ def xml_propfind_response(
                     props.append(xmlutils.make_clark("D:sync-token"))
             if collection.tag == "VCALENDAR" or share_bday_automap:
                 props.append(xmlutils.make_clark("CS:getctag"))
+            if collection.tag in ("VCALENDAR", "VSUBSCRIBED") or share_bday_automap:
                 props.append(
                     xmlutils.make_clark("C:supported-calendar-component-set"))
             if collection.tag == "VADDRESSBOOK" and not share_bday_automap:
@@ -296,6 +297,8 @@ def xml_propfind_response(
                         components = components_text.split(",")
                     else:
                         components = ["VTODO", "VEVENT", "VJOURNAL"]
+                elif collection.tag == "VSUBSCRIBED":
+                    components = ["VEVENT"]
                 elif collection.tag == "VADDRESSBOOK" and share_bday_automap:
                     # enforce VEVENT-only
                     components = ["VEVENT"]
