@@ -31,7 +31,7 @@ urls = {Homepage = "https://radicale.org/"}
 requires-python = ">=3.9.0"
 dependencies = [
     "defusedxml",
-    "passlib>=1.9.3",
+    "passlib>=1.9.5",
     "vobject>=0.9.6",
 ]
 
