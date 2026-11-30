@@ -881,7 +881,9 @@ permissions: RrWw""")
         assert [(element.tag, element.get("name")) for element in components] == [
             (xmlutils.make_clark("C:comp"), "VEVENT")]
         _, properties = self.propfind(path, '<propfind xmlns="DAV:"><propname/></propfind>')
-        assert "C:supported-calendar-component-set" in properties[path]
+        property_names = properties[path]
+        assert isinstance(property_names, dict)
+        assert "C:supported-calendar-component-set" in property_names
         status, display_name = response["D:displayname"]
         assert status == 200 and display_name.text == "Holidays"
         status, source_property = response["CS:source"]
