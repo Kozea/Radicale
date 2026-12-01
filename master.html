@@ -1066,6 +1066,8 @@ permanent)</li>
 <h5>max_connections <a class="headerlink" href="#max_connections">&para;</a></h5>
 <p>The maximum number of parallel connections. Set to <code>0</code> to
 disable the limit.</p>
+<p>See also concurrency limiter settings in the <code>[auth]</code>
+section.</p>
 <p>Default: <code>8</code></p>
 </section>
 <section class="level5" id="delay_on_error">
@@ -1262,9 +1264,32 @@ reverse proxy (e.g. header-based auth, OIDC redirects), set <a href="#prefer_bro
 <section class="level5" id="cache_logins">
 <h5>cache_logins <a class="headerlink" href="#cache_logins">&para;</a></h5>
 <p><em>(&gt;= 3.4.0)</em></p>
-<p>Cache successful/failed logins until expiration time. Enable this to
-avoid overload of authentication backends.</p>
+<p>Cache successful/failed logins to reduce repeated requests to
+authentication backends. Once expired, an entry can no longer be reused.
+However, expired entries may remain in memory until a later request
+triggers cleanup.</p>
+<p>To more effectively reduce backend load, set
+<code>concurrency_limit_enabled</code> to <code>True</code> (see below).
+Without the limiter, requests with the same credentials can call the
+backend independently if they arrive before a result is cached.</p>
+<p>When both <code>cache_logins</code> and
+<code>concurrency_limit_enabled</code> are <code>True</code>, only one
+backend verification per credential set will run at a time. Subsequent
+requests will wait until the first request finishes. If the first
+request successfully populated the cache, the later requests will then
+use the cached result. Requests that find a cache hit on arrival will
+bypass the limiter. For this to work, none of the cache expiries or
+capacities should be set to <code>0</code>. Furthermore,
+<code>concurrency_wait_timeout</code> should be longer than the maximum
+expected duration of a backend authentication, so requests have enough
+time to wait for cache population without timing out and receiving a
+temporary authentication error.</p>
 <p>Default: <code>False</code></p>
+<p>Note that certain options (e.g. setting expiry and/or capacity for
+both caches to <code>0</code> or using a backend that does not require
+caching, e.g., <code>remote_user</code>) will automatically disable the
+cache even when <code>cache_logins</code> is set to
+<code>True</code>.</p>
 </section>
 <section class="level5" id="cache_successful_logins_expiry">
 <h5>cache_successful_logins_expiry <a class="headerlink" href="#cache_successful_logins_expiry">&para;</a></h5>
@@ -1278,6 +1303,75 @@ avoid overload of authentication backends.</p>
 <p>Expiration time of caching failed logins in seconds</p>
 <p>Default: <code>90</code></p>
 </section>
+<section class="level5" id="cache_successful_logins_max_count">
+<h5>cache_successful_logins_max_count <a class="headerlink" href="#cache_successful_logins_max_count">&para;</a></h5>
+<p><em>(&gt;= 3.9.3)</em></p>
+<p>Maximum number of successful logins that can be stored in the cache
+at the same time. When the cache reaches capacity and a new item needs
+to be stored, the oldest item will be evicted even if it is not yet
+expired. Setting this option to zero will deactivate caching of
+successful logins.</p>
+<p>Note that this option limits the number of cache entries, not
+directly the amount of memory. A size of &lt;1kB per entry can usually
+be expected, but long usernames and membership in several groups can
+lead to higher memory consumption per entry.</p>
+<p>Default: <code>1000</code></p>
+</section>
+<section class="level5" id="cache_failed_logins_max_count">
+<h5>cache_failed_logins_max_count <a class="headerlink" href="#cache_failed_logins_max_count">&para;</a></h5>
+<p><em>(&gt;= 3.9.3)</em></p>
+<p>Maximum number of failed logins that can be stored in the cache at
+the same time. When the cache reaches capacity and a new item needs to
+be stored, the oldest item will be evicted even if it is not yet
+expired. Setting this option to zero will deactivate caching of failed
+logins.</p>
+<p>Default: <code>1000</code></p>
+</section>
+<section class="level5" id="concurrency_limit_enabled">
+<h5>concurrency_limit_enabled <a class="headerlink" href="#concurrency_limit_enabled">&para;</a></h5>
+<p>Limit the number of requests that can check passwords concurrently.
+Each authentication instance has its own limits.</p>
+<p>Default: <code>False</code></p>
+</section>
+<section class="level5" id="concurrency_total_limit">
+<h5>concurrency_total_limit <a class="headerlink" href="#concurrency_total_limit">&para;</a></h5>
+<p>Maximum number of requests that can be waiting for or performing a
+backend authentication check at the same time. When this limit is
+reached, a new request that needs a backend check receives a temporary
+authentication error, which bypasses execution-time padding, so the
+server stays responsive. Login cache (see <code>cache_logins</code>)
+hits bypass this limit.</p>
+<p>Set this below <code>[server] max_connections</code>, so there is
+capacity to actually reject additional requests in this manner and to
+process requests with cached credentials.</p>
+<p>Default: <code>6</code></p>
+</section>
+<section class="level5" id="concurrency_active_limit">
+<h5>concurrency_active_limit <a class="headerlink" href="#concurrency_active_limit">&para;</a></h5>
+<p>Maximum number of requests that can be performing a backend
+authentication check at the same time. When this limit is reached but
+<code>concurrency_total_limit</code> is not, further requests will wait
+until a previous authentication backend call returns.</p>
+<p>Default: <code>4</code></p>
+</section>
+<section class="level5" id="concurrency_per_user_limit">
+<h5>concurrency_per_user_limit <a class="headerlink" href="#concurrency_per_user_limit">&para;</a></h5>
+<p>Maximum number of simultaneous backend password checks for one
+normalized login name (regardless of the password supplied).</p>
+<p>Default: <code>2</code></p>
+</section>
+<section class="level5" id="concurrency_wait_timeout">
+<h5>concurrency_wait_timeout <a class="headerlink" href="#concurrency_wait_timeout">&para;</a></h5>
+<p>Maximum time in seconds a request may wait for permission to start a
+backend check. A request that has already called the backend can
+continue past this timeout. A request that times out while waiting will
+receive a temporary authentication error.</p>
+<p>Set to <code>0</code> to allow only immediate admission. When
+<code>cache_logins</code> is enabled, it is recommended to set a timeout
+that is longer than the maximum expected duration of a backend
+authentication call.</p>
+<p>Default: <code>5.0</code></p>
+</section>
 <section class="level5" id="htpasswd_filename">
 <h5>htpasswd_filename <a class="headerlink" href="#htpasswd_filename">&para;</a></h5>
 <p>Path to the htpasswd file.</p>
@@ -1290,7 +1384,7 @@ or similar to generate this file.</p>
 <p>Available methods:</p>
 <ul>
 <li><p><code>plain</code><br>
-Passwords are stored in plaintext. This is not recommended. as it is
+Passwords are stored in plaintext. This is not recommended as it is
 obviously <strong>insecure!</strong> The htpasswd file for this can be
 created by hand and looks like:</p>
 <pre class="htpasswd"><code>user1:password1
@@ -1390,6 +1484,10 @@ mail addresses as an alternative to cn, simply set</p>
 to get usernames exactly as they are stored in LDAP and to avoid
 inconsistencies in the upper-/lower-case spelling of the login
 names.</p>
+<p>Since 3.9.3, cached logins use the username returned by LDAP. In
+earlier versions, only backend authentication would return the mapped
+username while cached authentications would use the cached login name as
+provided by the client.</p>
 <p>Default: (unset, in which case the login name is directly used as the
 username)</p>
 </section>
