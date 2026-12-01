@@ -9,6 +9,8 @@
 * Change: [auth] use process-lifetime random constant secrets.token_urlsafe() instead of time to salt cache digest
 * Fix: [auth] cache now honors user name set by LDAP if ldap_user_attribute is set
 * Fix: [auth] uses time.monotonic_ns instead of time.time_ns
+* Add: create Webcal subscriptions from CalDAV clients such as Apple Calendar
+* Add: Apple Contacts can sync its My Card designation over CardDAV
 * Fix: Docker images include the `oauth2` and `rabbitmq` extras again (`requests` and `pika` are no longer core dependencies since 3.9.1)
 * Fix: sharing update rejects a JSON `null` path with `400` and treats JSON `null` properties or actions as a clear. Those values used to crash the request with HTTP 500
 * Fix: sharing hide, unhide, enable, and disable report a failed update as `400 Internal Error`. The same failure on update and delete was already `400`, and these actions used to answer `200`
@@ -38,6 +40,7 @@
 * Fix: hook: a whole-collection PUT reports a replaced item's previous body as old_content and the uploaded body as content. The filename written for each item was discarded, so every item was reported as new
 * Fix: log an HTTP 4xx response at error, except the statuses and methods already logged at notice
 * Fix: sharing resolver-by-map skip for existing path
+* Improve: storage/hook: escape all placeholder values with same method
 
 ## 3.9.2
 * Fix: [server] report an inactive SSL protocol before assigning version 0

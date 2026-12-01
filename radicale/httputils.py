@@ -90,7 +90,9 @@ SERVICE_UNAVAILABLE: types.WSGIResponse = (
     client.SERVICE_UNAVAILABLE, (("Content-Type", "text/plain"),),
     "Service is currently not available.  Please try later.", None)
 
-DAV_HEADERS: str = "1, 2, 3, calendar-access, addressbook, extended-mkcol"
+DAV_HEADERS: str = (
+    "1, 2, 3, calendar-access, addressbook, extended-mkcol, "
+    "calendarserver-subscribed")
 
 MIMETYPES: Mapping[str, str] = {
     ".css": "text/css",
