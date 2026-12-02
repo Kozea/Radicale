@@ -1477,9 +1477,10 @@ must contain '{0}' as placeholder for the login name.</p>
 successful authentication.</p>
 <p>If set, you can use flexible logins in <code>ldap_filter</code> and
 still have consolidated usernames, e.g. to allow users to login using
-mail addresses as an alternative to cn, simply set</p>
-<div class="sourceCode" id="cb47"><pre class="sourceCode ini"><code class="sourceCode ini"><span id="cb47-1"><a aria-hidden="true" href="#cb47-1" tabindex="-1"></a><span class="dt">ldap_filter </span><span class="ot">=</span><span class="st"> (&(objectclass=inetOrgPerson)(|(cn={0})(mail={0})))</span></span>
-<span id="cb47-2"><a aria-hidden="true" href="#cb47-2" tabindex="-1"></a><span class="dt">ldap_user_attribute </span><span class="ot">=</span><span class="st"> cn</span></span></code></pre></div>
+mail addresses as an alternative to <em>cn</em> and finally map to
+<em>uid</em>, simply set (example):</p>
+<div class="sourceCode" id="cb47"><pre class="sourceCode ini"><code class="sourceCode ini"><span id="cb47-1"><a aria-hidden="true" href="#cb47-1" tabindex="-1"></a><span class="dt">ldap_filter </span><span class="ot">=</span><span class="st"> (&(objectClass=inetOrgPerson)(uidNumber&gt;=1000)(|(cn={0})(*mail*={0})))</span></span>
+<span id="cb47-2"><a aria-hidden="true" href="#cb47-2" tabindex="-1"></a><span class="dt">ldap_user_attribute </span><span class="ot">=</span><span class="st"> uid</span></span></code></pre></div>
 <p>Even for simple filter setups, it is recommended to set it in order
 to get usernames exactly as they are stored in LDAP and to avoid
 inconsistencies in the upper-/lower-case spelling of the login
@@ -1490,6 +1491,13 @@ username while cached authentications would use the cached login name as
 provided by the client.</p>
 <p>Default: (unset, in which case the login name is directly used as the
 username)</p>
+<div class="caution">
+<div class="title">
+<p>Caution</p>
+</div>
+<p>Never define an attribute which is able to be changed by user,
+otherwise user can map itself to another user</p>
+</div>
 </section>
 <section class="level5" id="ldap_security">
 <h5>ldap_security <a class="headerlink" href="#ldap_security">&para;</a></h5>
