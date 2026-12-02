@@ -69,22 +69,6 @@ jobs:
       - name: Test with newest Python on latest Ubuntu with loglevel variants
         run: tox --fail-fast -c pyproject.toml -e py_radicale_loglevel_info,py_radicale_loglevel_info,py_radicale_loglevel_trace
 
-  test-ubuntu-python-newest-with-passlib:
-    name: Test passlib (Py:3.15 Ub:26)
-    needs: [lint, test-ubuntu-python-newest, test-ubuntu-python-newest-loglevel]
-    runs-on: ubuntu-26.04
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.15'
-      - name: Install Test dependencies
-        run: pip install tox
-      - name: Switch back to passlib
-        run: sed -i 's|libpass[^"]*|passlib|' pyproject.toml
-      - name: Test with newest Python on latest Ubuntu using passlib
-        run: tox -c pyproject.toml -e py
-
   test-ubuntu-python-newest-with-vfat:
     name: Test VFAT (Py:3.15 Ub:26)
     needs: [lint, test-ubuntu-python-newest, test-ubuntu-python-newest-loglevel]

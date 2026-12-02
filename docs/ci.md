@@ -32,7 +32,6 @@ The pins are flake8 7.1.0, isort 5.13.2, and mypy 1.11.0. See [AGENTS.md](../AGE
 | Job | Where | Command |
 | --- | --- | --- |
 | Newest CPython | Ubuntu 26.04, Python 3.15 | `tox -c pyproject.toml -e py` |
-| passlib instead of libpass | same, after `sed` replaces `libpass` with `passlib` in `pyproject.toml` | `tox -c pyproject.toml -e py` |
 | VFAT, VFAT+UTF-8, NTFS | Ubuntu 26.04, Python 3.15 | `tox -c pyproject.toml -e py_filesystem_vfat`, and the same with `py_filesystem_vfat_utf8` and `py_filesystem_ntfs` |
 | 32-bit | `i386/python:3.11` | `tox -c /__w/Radicale/Radicale/pyproject.toml -e py` |
 | macOS and Windows, newest | `macos-latest`, `windows-latest`, Python 3.15 | `tox -c pyproject.toml -e py` |
