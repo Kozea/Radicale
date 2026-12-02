@@ -1365,10 +1365,11 @@ _(>= 3.4.0)_
 LDAP attribute whose value shall be used as the username after successful authentication.
 
 If set, you can use flexible logins in `ldap_filter` and still have consolidated usernames,
-e.g. to allow users to login using mail addresses as an alternative to cn, simply set
+e.g. to allow users to login using mail addresses as an alternative to _cn_ and finally map
+to _uid_, simply set (example):
 ```ini
-ldap_filter = (&(objectclass=inetOrgPerson)(|(cn={0})(mail={0})))
-ldap_user_attribute = cn
+ldap_filter = (&(objectClass=inetOrgPerson)(uidNumber>=1000)(|(cn={0})(*mail*={0})))
+ldap_user_attribute = uid
 ```
 Even for simple filter setups, it is recommended to set it in order to get usernames exactly
 as they are stored in LDAP and to avoid inconsistencies in the upper-/lower-case spelling of the
@@ -1379,6 +1380,9 @@ authentication would return the mapped username while cached authentications wou
 login name as provided by the client.
 
 Default: (unset, in which case the login name is directly used as the username)
+
+> [!CAUTION]
+> Never define an attribute which is able to be changed by user, otherwise user can map itself to another user
 
 ##### ldap_security
 
