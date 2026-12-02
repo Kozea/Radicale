@@ -19,6 +19,7 @@ Radicale tests with simple requests and authentication with caching.
 
 """
 
+import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
@@ -26,6 +27,7 @@ from types import SimpleNamespace
 import pytest
 
 from radicale import auth, config
+from radicale.tests import BaseTest
 
 NS = 10**9
 
@@ -473,29 +475,29 @@ def test_failed_cache_expires_and_allows_new_verification(clock):
     assert len(backend.calls) == 2
 
 
-def test_cached_failure_does_not_pass_through_failure_padding(clock):
+@pytest.mark.parametrize("password, identity, first_sleeps", [
+    ("wrong", ("", set()), [0.5]),
+    ("correct", ("mapped-user", {"readers"}), []),
+])
+def test_cached_login_does_not_pad_or_train(clock, password, identity, first_sleeps):
     backend = _backend()
     context = auth.AuthContext()
-    padding_calls = []
 
-    def record_padding(monotonic_ns_begin, admission_wait_ns=0):
-        padding_calls.append((monotonic_ns_begin, admission_wait_ns))
-    backend._sleep_for_constant_exec_time = record_padding
+    assert backend.login("alias", password, context) == (*identity, "htpasswd")
+    assert clock.sleeps == pytest.approx(first_sleeps)
+    clock.sleeps.clear()
 
-    assert backend.login("alias", "wrong", context)[0] == ""
-    assert backend.login("alias", "wrong", context)[0] == ""
-    assert backend.login("alias", "wrong", context)[0] == ""
-
-    assert len(backend.calls) == 1
-    assert len(padding_calls) == 1
+    for _ in range(2):
+        assert backend.login("alias", password, context) == (*identity, "htpasswd/cached")
+        assert backend._failed_auth_delay == pytest.approx(0.5)
+        assert clock.sleeps == []
+    assert backend.calls == [("alias", password)]
 
 
 @pytest.mark.parametrize("wall_adjustment", [-3600, 0, 3600])
 def test_failure_timing_uses_monotonic_elapsed_time(
         clock, wall_adjustment):
-    backend = object.__new__(auth.BaseAuth)
-    backend._lock = threading.Lock()
-    backend._failed_auth_delay = 0.25
+    backend = _backend(failed_auth_delay_min="0.25", failed_auth_delay_max="3")
 
     started_ns = clock.monotonic_ns()
     clock.ns += NS // 10  # 100 ms of actual elapsed time.
@@ -571,8 +573,7 @@ def test_cache_ttl_starts_after_backend_verification(
 @pytest.mark.parametrize("wall_adjustment", [-3600, 3600])
 def test_login_failure_timing_ignores_wall_clock_changes(
         clock, monkeypatch, wall_adjustment):
-    backend = _backend()
-    backend._failed_auth_delay = 0.25
+    backend = _backend(failed_auth_delay_min="0.25", failed_auth_delay_max="3")
     context = auth.AuthContext()
 
     def failed_verification(login_name, password, context):
@@ -825,9 +826,7 @@ def test_get_retains_snapshot_after_concurrent_change(clock, operation):
 )
 def test_failure_padding_accounts_for_admission_time(
         clock, admission_ms, processing_ms, expected_target, expected_sleeps):
-    backend = object.__new__(auth.BaseAuth)
-    backend._lock = threading.Lock()
-    backend._failed_auth_delay = 0.100
+    backend = _backend(failed_auth_delay_min="0.100", failed_auth_delay_max="3")
     started_ns = clock.monotonic_ns()
     clock.ns += (admission_ms + processing_ms) * 1_000_000
 
@@ -846,8 +845,9 @@ def test_login_excludes_all_admission_waits_from_learned_padding(clock, monkeypa
         concurrency_active_limit="2",
         concurrency_per_user_limit="1",
         concurrency_wait_timeout="5.0",
+        failed_auth_delay_min="0.100",
+        failed_auth_delay_max="3",
     )
-    backend._failed_auth_delay = 0.100
     limiter = backend._limiter
     assert limiter is not None
 
@@ -886,3 +886,231 @@ def test_login_excludes_all_admission_waits_from_learned_padding(clock, monkeypa
     assert backend.calls == [("alias", "wrong")]
     assert backend._failed_auth_delay == pytest.approx(0.100)
     assert clock.sleeps == []
+
+
+def test_failure_padding_defaults(clock):
+    configuration = config.load()
+    assert configuration.get("auth", "failed_auth_delay_min") == 0.5
+    assert configuration.get("auth", "failed_auth_delay_max") == 3.0
+    assert configuration.get("auth", "failed_auth_delay_learn_from_outliers") is True
+    assert _backend()._failed_auth_delay == pytest.approx(0.5)
+
+
+@pytest.mark.parametrize("minimum, maximum", [
+    ("-0.1", "3"), ("0", "-1"), ("2", "1"), ("nan", "3"),
+    ("0", "nan"), ("inf", "inf"), ("0", "inf"), ("-inf", "3"),
+])
+def test_failure_padding_rejects_invalid_bounds(minimum, maximum):
+    # Confirm the options exist before asserting that their values are rejected.
+    configuration = config.load()
+    configuration.get("auth", "failed_auth_delay_min")
+    configuration.get("auth", "failed_auth_delay_max")
+    with pytest.raises((ValueError, RuntimeError)):
+        _backend(failed_auth_delay_min=minimum, failed_auth_delay_max=maximum)
+
+
+@pytest.mark.parametrize("backend_type", ["htpasswd", "ldap", "imap", "oauth2", "pam", "dovecot"])
+@pytest.mark.parametrize("cache_logins", ["false", "true"])
+def test_first_fresh_failure_uses_minimum_padding(clock, monkeypatch, backend_type, cache_logins):
+    backend = _backend(type=backend_type, cache_logins=cache_logins, delay="0")
+    verify = backend._login_ext_with_groups
+
+    def reject(login, password, context):
+        clock.ns += 100_000_000
+        return verify(login, password, context)
+
+    monkeypatch.setattr(backend, "_login_ext_with_groups", reject)
+    assert backend.login("unknown", "wrong", auth.AuthContext()) == ("", set(), backend_type)
+    assert backend.calls == [("unknown", "wrong")]
+    assert backend._failed_auth_delay == pytest.approx(0.5)
+    assert clock.sleeps == pytest.approx([0.4])
+
+
+@pytest.mark.parametrize("minimum, maximum, outliers, samples", [
+    ("0.5", "3", "true", [(1.0, 1.0, []), (4.0, 3.0, []), (0.25, 3.0, [2.75])]),
+    ("0.5", "3", "false", [(1.0, 1.0, []), (4.0, 1.0, []), (0.25, 1.0, [0.75]),
+                           (3.0, 3.0, []), (0.25, 3.0, [2.75])]),
+    ("0.5", "0.5", "true", [(0.75, 0.5, []), (0.25, 0.5, [0.25])]),
+    ("0", "0", "true", [(4.0, 0.0, []), (0.25, 0.0, [])]),
+], ids=["learn-outlier", "ignore-outlier", "fixed", "disabled"])
+def test_failure_padding_learning_bounds(
+        clock, monkeypatch, minimum, maximum, outliers, samples):
+    backend = _backend(
+        cache_logins="false", delay="1", failed_auth_delay_min=minimum,
+        failed_auth_delay_max=maximum, failed_auth_delay_learn_from_outliers=outliers,
+    )
+    durations = iter(duration for duration, _, _ in samples)
+
+    def reject(login, password, context):
+        clock.ns += round(next(durations) * NS)
+        return "", set()
+
+    monkeypatch.setattr(backend, "_login_ext_with_groups", reject)
+    for _, target, sleeps in samples:
+        clock.sleeps.clear()
+        assert backend.login("alias", "wrong", auth.AuthContext())[:2] == ("", set())
+        assert backend._failed_auth_delay == pytest.approx(target)
+        assert clock.sleeps == pytest.approx(sleeps)
+
+
+@pytest.mark.parametrize("login, duration, target, sleeps", [
+    ("", 0.125, 0.5, []),
+    ("", 1.0, 0.5, []),
+    ("@domain", 0.125, 0.5, [0.375]),
+    ("@domain", 1.0, 1.0, []),
+])
+def test_empty_login_padding(clock, monkeypatch, login, duration, target, sleeps):
+    backend = _backend(
+        strip_domain="true", failed_auth_delay_min="0.5", failed_auth_delay_max="3",
+    )
+    # Supply elapsed time for the early-return path, which never calls a backend.
+    start = clock.monotonic_ns()
+    times = iter((start,))
+    clock.ns += round(duration * NS)
+
+    def monotonic_ns():
+        return next(times, clock.ns)
+
+    monkeypatch.setattr(auth.time, "monotonic_ns", monotonic_ns)
+    assert backend.login(login, "wrong", auth.AuthContext())[:2] == ("", set())
+    assert backend.calls == []
+    assert clock.sleeps == pytest.approx(sleeps)
+
+
+@pytest.mark.parametrize("outcome", ["exception", "success"])
+@pytest.mark.parametrize("cache_logins", ["false", "true"])
+def test_nonrejections_do_not_pad_or_train(clock, monkeypatch, outcome, cache_logins):
+    backend = _backend(cache_logins=cache_logins)
+    durations = iter((0.125, 1.0))
+
+    def verify(login, password, context):
+        clock.ns += round(next(durations) * NS)
+        if outcome == "exception":
+            raise RuntimeError("controlled backend error")
+        return "mapped-user", {"readers"}
+
+    monkeypatch.setattr(backend, "_login_ext_with_groups", verify)
+    for login in ("first", "second"):
+        result = backend.login(login, "password", auth.AuthContext())
+        expected = (("", set(), "htpasswd/error:perm:backend") if outcome == "exception"
+                    else ("mapped-user", {"readers"}, "htpasswd"))
+        assert result == expected
+        assert backend._failed_auth_delay == pytest.approx(0.5)
+        assert clock.sleeps == []
+
+
+@pytest.mark.parametrize("outcome", ["full", "timeout", "cached-during-admission", "reject"])
+def test_admission_outcomes_and_padding(clock, monkeypatch, outcome):
+    backend = _backend(
+        concurrency_limit_enabled="true", concurrency_total_limit="2",
+        concurrency_active_limit="1", concurrency_per_user_limit="1",
+        concurrency_wait_timeout="1",
+    )
+    limiter = backend._limiter
+    assert limiter is not None
+    reason, holder = limiter.try_to_acquire("other", "held")
+    assert reason == 0
+    held = [holder]
+    if outcome == "full":
+        _, waiting = limiter.try_to_acquire("other", "waiting")
+        assert len(waiting) == 2
+        held.append(waiting)
+
+    real_wait = limiter.wait_to_acquire
+    waits = []
+
+    def wait(token, timeout):
+        waits.append(timeout)
+        if outcome == "timeout":
+            clock.ns += round(timeout * NS)
+            return real_wait(token, 0)
+        clock.ns += 250_000_000
+        if outcome == "cached-during-admission":
+            digest = "alias:" + backend._cache_digest("alias", "wrong", backend._secret_salt)
+            backend._cache_failed.set_or_refresh(digest, "alias")
+        limiter.release(held.pop())
+        return real_wait(token, 0)
+
+    verify = backend._login_ext_with_groups
+
+    def reject(login, password, context):
+        clock.ns += 125_000_000
+        return verify(login, password, context)
+
+    def sleep(duration):
+        assert limiter._curr_total == limiter._curr_active == 0
+        clock.sleeps.append(duration)
+
+    monkeypatch.setattr(limiter, "wait_to_acquire", wait)
+    monkeypatch.setattr(backend, "_login_ext_with_groups", reject)
+    monkeypatch.setattr(auth.time, "sleep", sleep)
+    try:
+        result = backend.login("alias", "wrong", auth.AuthContext())
+    finally:
+        for token in held:
+            limiter.release(token)
+
+    expected_source = {
+        "full": "htpasswd/error:temp:concurrent-session-limit",
+        "timeout": "htpasswd/error:temp:concurrent-session-limit",
+        "cached-during-admission": "htpasswd/cached",
+        "reject": "htpasswd",
+    }[outcome]
+    assert result == ("", set(), expected_source)
+    assert len(waits) == (0 if outcome == "full" else 1)
+    assert backend.calls == ([("alias", "wrong")] if outcome == "reject" else [])
+    assert backend._failed_auth_delay == pytest.approx(0.5)
+    assert clock.sleeps == pytest.approx([0.125] if outcome == "reject" else [])
+    assert limiter._curr_total == limiter._curr_active == 0
+
+
+@pytest.mark.skipif(
+    os.environ.get("RADICALE_COMPARE_CUSTOM_PADDING") != "1",
+    reason="opt-in comparison of mutually exclusive custom-plugin policies",
+)
+@pytest.mark.parametrize("expected_sleeps", [[], [0.5]], ids=["bypass", "pad"])
+def test_custom_plugin_failure_padding_policy(clock, expected_sleeps):
+    configuration = config.load()
+    configuration.update({"auth": {
+        "type": "radicale.tests.custom.auth",
+        "failed_auth_delay_min": "0.5", "failed_auth_delay_max": "3",
+    }}, "test", privileged=True)
+    backend = auth.load(configuration)
+
+    assert backend.login("unknown", "wrong", auth.AuthContext())[:2] == ("", set())
+    assert clock.sleeps == pytest.approx(expected_sleeps)
+    assert backend._failed_auth_delay == pytest.approx(0.5)
+
+
+class TestAuthPaddingHTTP(BaseTest):
+    @pytest.mark.parametrize("credentials", [None, ":password"])
+    @pytest.mark.parametrize("permitted", [False, True])
+    def test_anonymous_basic_request_skips_auth_padding(
+            self, credentials, permitted, monkeypatch, tmp_path):
+        rights = tmp_path / "rights"
+        permission = "R" if permitted else ""
+        rights.write_text(
+            f"[root]\nuser: .*\ncollection: \npermissions: {permission}\n",
+            encoding="utf-8",
+        )
+        self.configure({
+            "auth": {"delay": "0.25"},
+            "rights": {"type": "from_file", "file": str(rights)},
+        })
+        sleeps = []
+        monkeypatch.setenv("PYTEST_VERSION", pytest.__version__)
+        monkeypatch.setattr("radicale.app.time", SimpleNamespace(sleep=sleeps.append))
+
+        def unexpected_login(*args):
+            pytest.fail("Anonymous request called BaseAuth.login()")
+
+        monkeypatch.setattr(self.application._auth, "login", unexpected_login)
+        _, headers, _ = self.request(
+            "PROPFIND", "/", login=credentials, check=207 if permitted else 401,
+        )
+        if permitted:
+            assert "WWW-Authenticate" not in headers
+            assert sleeps == []
+        else:
+            assert headers["WWW-Authenticate"].startswith("Basic ")
+            assert sleeps == [0.25]

@@ -224,6 +224,15 @@
 # Incorrect or missing authentication or denied access average delay (seconds)
 #delay = 1
 
+# Minimum to which to pad the execution time of failed authentications
+#failed_auth_delay_min = 0.5
+
+# Maximum to which to pad the execution time of failed authentications
+#failed_auth_delay_max = 3.0
+
+# Whether padding should learn from attempts taking longer than failed_auth_delay_max
+#failed_auth_delay_learn_from_outliers = true
+
 # Message displayed in the client when a password is needed
 #realm = Radicale - Password Required
 

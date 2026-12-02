@@ -287,6 +287,8 @@ class BaseAuth:
     _strip_domain: bool
     _auth_delay: float
     _failed_auth_delay: float
+    _failed_auth_delay_max: float
+    _failed_padding_learn_from_outliers: bool
     _type: str
     _secret_salt: str                 # persistent over runtime
     _cache_logins: bool
@@ -317,8 +319,17 @@ class BaseAuth:
             raise RuntimeError("auth.lc_username and auth.uc_username cannot be enabled together")
         self._auth_delay = configuration.get("auth", "delay")
         logger.info("auth.delay: %f seconds", self._auth_delay)
-        self._failed_auth_delay = 0
+
+        self._failed_auth_delay = configuration.get("auth", "failed_auth_delay_min")
+        self._failed_auth_delay_max = configuration.get("auth", "failed_auth_delay_max")
+        if self._failed_auth_delay_max < self._failed_auth_delay:
+            raise RuntimeError("failed_auth_delay_max < failed_auth_delay_min is not allowed")
+        self._failed_auth_delay_learn_from_outliers = configuration.get("auth", "failed_auth_delay_learn_from_outliers")
+        logger.info("auth.failed_auth_delay_min: %.3f seconds", self._failed_auth_delay)
+        logger.info("auth.failed_auth_delay_max: %.3f seconds", self._failed_auth_delay_max)
+        logger.info("auth.failed_auth_delay_learn_from_outliers: %s", self._failed_auth_delay_learn_from_outliers)
         self._lock = threading.Lock()
+
         # cache_successful_logins
         self._cache_logins = configuration.get("auth", "cache_logins")
         self._type = configuration.get("auth", "type")
@@ -461,11 +472,15 @@ class BaseAuth:
             failed_auth_delay_old = failed_auth_delay
             if time_delta > failed_auth_delay:
                 # set new
-                failed_auth_delay = time_delta
+                if time_delta <= self._failed_auth_delay_max:
+                    failed_auth_delay = time_delta
+                elif self._failed_auth_delay_learn_from_outliers:
+                    failed_auth_delay = self._failed_auth_delay_max
                 # store globally
                 self._failed_auth_delay = failed_auth_delay
         if (failed_auth_delay_old != failed_auth_delay):
-            logger.debug("Failed login constant execution time need increase of failed_auth_delay: %.9f -> %.9f sec", failed_auth_delay_old, failed_auth_delay)
+            logger.debug("Failed login constant execution time need increase of failed_auth_delay: %.9f -> %.9f sec (subject to max: %.9f)",
+                         failed_auth_delay_old, failed_auth_delay, self._failed_auth_delay_max)
             # sleep == 0
         else:
             sleep = failed_auth_delay - total_delta_ns / 10**9
@@ -502,9 +517,9 @@ class BaseAuth:
         if len(login) == 0:
             if len(login_orig) > 0:
                 logger.warning("Login verification impossible as turned empty: %r -> %r", login_orig, login)
+                self._sleep_for_constant_exec_time(monotonic_ns_begin)
             else:
                 logger.warning("Login verification impossible as is empty: %r", login)
-            self._sleep_for_constant_exec_time(monotonic_ns_begin)
             if self._cache_logins is True:
                 self._cache_successful.cleanup()
                 self._cache_failed.cleanup()
@@ -526,6 +541,7 @@ class BaseAuth:
         if self._cache_logins is True:
             cache_result = self._try_login_from_cache(login_digest)
 
+        backend_exception = False
         try:
             # subject backend call to concurrency limiter if no cache result was found
             admission_wait_ns = 0
@@ -566,6 +582,7 @@ class BaseAuth:
                 except Exception as e:
                     logger.error("auth/login permanent error of backend %r: %r %r", _type, login, e)
                     _type = _type + "/error:perm:backend"
+                    backend_exception = True
                 else:
                     if result != "":
                         logger.debug("Login successful for user+password via backend %r: %r -> %r; groups: %r", _type, login, result, groups)
@@ -582,6 +599,6 @@ class BaseAuth:
         finally:
             if self._limiter and limiter_token:
                 self._limiter.release(limiter_token)
-        if result == "" and (cache_result is None):
+        if (result == "") and (cache_result is None) and (backend_exception is False) and (len(login_orig) > 0):
             self._sleep_for_constant_exec_time(monotonic_ns_begin, admission_wait_ns)
         return (result, groups, _type)

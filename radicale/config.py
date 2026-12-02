@@ -442,6 +442,18 @@ DEFAULT_CONFIG_SCHEMA: types.CONFIG_SCHEMA = OrderedDict([
             "value": "1",
             "help": "incorrect authentication delay",
             "type": positive_float}),
+        ("failed_auth_delay_min", {
+            "value": "0.5",
+            "help": "minimum padding for failed authentications",
+            "type": positive_float}),
+        ("failed_auth_delay_max", {
+            "value": "3.0",
+            "help": "maximum padding for failed authentications",
+            "type": positive_float}),
+        ("failed_auth_delay_learn_from_outliers", {
+            "value": "True",
+            "help": "raise padding to failed_max_padding upon failed authentication taking longer than this value",
+            "type": bool}),
         ("ldap_uri", {
             "value": "ldap://localhost",
             "help": "URI to the LDAP server",
