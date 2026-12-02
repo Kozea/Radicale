@@ -151,6 +151,7 @@ class Application(ApplicationPartDelete, ApplicationPartHead,
         self._limit_content = configuration.get("logging", "limit_content")
         logger.debug("log limit for content: %d", self._limit_content)
         self._auth_delay = configuration.get("auth", "delay")
+        logger.info("auth.delay: %f seconds", self._auth_delay)
         self._auth_type = configuration.get("auth", "type")
         self._web_type = configuration.get("web", "type")
         self._internal_server = configuration.get("server", "_internal_server")

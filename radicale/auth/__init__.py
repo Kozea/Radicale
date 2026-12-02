@@ -285,7 +285,6 @@ class BaseAuth:
     _lc_username: bool
     _uc_username: bool
     _strip_domain: bool
-    _auth_delay: float
     _failed_auth_delay: float
     _failed_auth_delay_max: float
     _failed_padding_learn_from_outliers: bool
@@ -317,8 +316,6 @@ class BaseAuth:
         logger.info("auth.urldecode_username: %s", self._urldecode_username)
         if self._lc_username is True and self._uc_username is True:
             raise RuntimeError("auth.lc_username and auth.uc_username cannot be enabled together")
-        self._auth_delay = configuration.get("auth", "delay")
-        logger.info("auth.delay: %f seconds", self._auth_delay)
 
         self._failed_auth_delay = configuration.get("auth", "failed_auth_delay_min")
         self._failed_auth_delay_max = configuration.get("auth", "failed_auth_delay_max")
