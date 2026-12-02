@@ -337,17 +337,9 @@ class BaseAuth:
             self._cache_logins = False
         if self._cache_logins is True:
             cache_successful_logins_expiry = configuration.get("auth", "cache_successful_logins_expiry")
-            if cache_successful_logins_expiry < 0:
-                raise RuntimeError("cache_successful_logins_expiry cannot be < 0")
             cache_failed_logins_expiry = configuration.get("auth", "cache_failed_logins_expiry")
-            if cache_failed_logins_expiry < 0:
-                raise RuntimeError("cache_failed_logins_expiry cannot be < 0")
             cache_successful_logins_max_count = configuration.get("auth", "cache_successful_logins_max_count")
-            if cache_successful_logins_max_count < 0:
-                raise RuntimeError("cache_successful_logins_max_count cannot be < 0")
             cache_failed_logins_max_count = configuration.get("auth", "cache_failed_logins_max_count")
-            if cache_failed_logins_max_count < 0:
-                raise RuntimeError("cache_failed_logins_max_count cannot be < 0")
             logger.info("auth.cache_successful_logins_expiry: %s seconds", cache_successful_logins_expiry)
             logger.info("auth.cache_failed_logins_expiry: %s seconds", cache_failed_logins_expiry)
             logger.info("auth.cache_successful_logins_max_count: %s", cache_successful_logins_max_count)

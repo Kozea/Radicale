@@ -376,8 +376,10 @@ def test_cache_capacity_defaults():
 @pytest.mark.parametrize("option", [
     "cache_successful_logins_max_count",
     "cache_failed_logins_max_count",
+    "cache_successful_logins_expiry",
+    "cache_failed_logins_expiry",
 ])
-def test_negative_cache_capacity_is_rejected(option):
+def test_negative_cache_capacity_or_ttl_is_rejected(option):
     with pytest.raises(RuntimeError, match=option):
         _backend(**{option: "-1"})
 
