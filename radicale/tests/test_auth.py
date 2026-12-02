@@ -23,16 +23,16 @@ Radicale tests with simple requests and authentication.
 """
 
 import base64
-import datetime
 import logging
 import os
 import sys
+from types import SimpleNamespace
 from typing import Iterable, Tuple, Union
 
 import pytest
 
 from radicale import pathutils, xmlutils
-from radicale.auth import htpasswd
+from radicale.auth import BaseAuth, htpasswd
 from radicale.tests import BaseTest
 
 
@@ -42,6 +42,12 @@ class TestBaseAuthRequests(BaseTest):
     We should setup auth for each type before creating the Application object.
 
     """
+
+    @pytest.fixture(autouse=True)
+    def disable_backend_padding(self, monkeypatch):
+        # Only check authentication behavior in this module. Padding has its own tests.
+        monkeypatch.setattr(BaseAuth, "_sleep_for_constant_exec_time",
+                            lambda *args, **kwargs: None)
 
     BCRYPT_MAX_PWLEN = htpasswd.Auth.BCRYPT_MAX_PWLEN
 
@@ -352,28 +358,21 @@ class TestBaseAuthRequests(BaseTest):
             raise ValueError("Logging misses expected log lines")
 
     # login cache failed
-    def test_htpasswd_login_cache_failed_delay_plain(self, caplog) -> None:
+    def test_htpasswd_login_cache_failed_delay_plain(self, caplog, monkeypatch) -> None:
         caplog.set_level(logging.INFO)
+        sleeps: list[float] = []
+        monkeypatch.setattr("radicale.app.time", SimpleNamespace(sleep=sleeps.append))
+        monkeypatch.setenv("PYTEST_VERSION", pytest.__version__)
         self.configure({"auth": {"cache_logins": "True"}})
-        delay = .3
-        delay_min = delay * 0.9  # no random jitter during test
-        delay_max = delay + 0.2  # no random jitter during test
-        if sys.platform == "darwin" or sys.platform == 'win32':  # no reliable sleep times
-            delay_max = delay_max * 2
+        self._test_htpasswd("plain", "tmp:bepo", [("tmp", "bepo1", False)] * 2,
+                            delay=0.3)
 
-        time_begin = datetime.datetime.now()
-        self._test_htpasswd("plain", "tmp:bepo", [("tmp", "bepo1", False)], delay=delay)
-        time_end = datetime.datetime.now()
-        time_delta = (time_end - time_begin).total_seconds()
-        assert time_delta > delay_min
-        assert time_delta < delay_max
-
-        time_begin = datetime.datetime.now()
-        self._test_htpasswd("plain", "tmp:bepo", [("tmp", "bepo1", False)], delay=delay)
-        time_end = datetime.datetime.now()
-        time_delta = (time_end - time_begin).total_seconds()
-        assert time_delta > delay_min
-        assert time_delta < delay_max
+        assert sleeps == [0.3, 0.3]
+        prefix = "Failed login attempt from unknown: 'tmp'"
+        assert [line for line in caplog.messages if line.startswith(prefix)] == [
+            prefix + " (htpasswd)",
+            prefix + " (htpasswd/cached)",
+        ]
 
     # htpasswd file cache
     def test_htpasswd_file_cache(self, caplog) -> None:
