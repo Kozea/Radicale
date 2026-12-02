@@ -3605,6 +3605,14 @@ Options given on the command line override the configuration file, so this
 works alongside a mounted `/etc/radicale/config`. On Kubernetes, a `Secret`
 mounted as a file and passed with `--auth-htpasswd-filename` does the same.
 
+Without Compose, `docker run` cannot turn a variable into a file. Mount the
+users file instead, at the default `htpasswd_filename`:
+
+```bash
+$ docker run -p 5232:5232 -v ./users:/etc/radicale/users:ro ghcr.io/kozea/radicale:stable \
+    --hosts=0.0.0.0:5232,[::]:5232 --auth-type=htpasswd
+```
+
 ##### Available tags
 
 * `stable`: Points to the latest stable release. This is recommended for most users.
