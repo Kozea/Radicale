@@ -41,7 +41,7 @@ dependencies = [
 test = ["pytest>=7", "waitress", "bcrypt", "argon2-cffi", "pam", "ldap3", "hypercorn>=0.17", "cheroot>=8.5.0", "pika>=1.1.0", "requests"]
 h2 = ["hypercorn>=0.17"]
 cheroot = ["cheroot>=8.5.0"]
-bcrypt = ["bcrypt"]
+bcrypt = ["bcrypt>=5.1.0; python_version>='3.11'", "bcrypt<5.1.0; python_version<'3.11'"]
 argon2 = ["argon2-cffi"]
 ldap = ["ldap3"]
 python_ldap = ["python_ldap"]
