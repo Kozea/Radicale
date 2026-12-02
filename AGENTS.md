@@ -42,7 +42,7 @@ The pinned lint and type checks are:
 tox -c pyproject.toml -e flake8,isort,mypy
 ```
 
-`pyproject.toml` pins flake8 7.1.0, isort 5.13.2, and mypy 1.11.0 for those environments. `.flake8` ignores E501, so flake8 does not fail on a long line. isort's line length is 79, and `isort --check` fails when an import is not wrapped at that length. isort treats `defusedxml`, `libpass`, `pkg_resources`, `pytest`, and `vobject` as third party. mypy sets `ignore_missing_imports` and `show_error_codes`.
+`pyproject.toml` pins flake8 7.1.0, isort 5.13.2, and mypy 1.11.0 for those environments. `.flake8` ignores E501, so flake8 does not fail on a long line. isort's line length is 79, and `isort --check` fails when an import is not wrapped at that length. isort treats `defusedxml`, `passlib`, `pkg_resources`, `pytest`, and `vobject` as third party. mypy sets `ignore_missing_imports` and `show_error_codes`.
 
 The server suite is:
 
