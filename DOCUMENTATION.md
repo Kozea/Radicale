@@ -3555,6 +3555,56 @@ Here are the steps to install Radicale via Docker Compose:
     $ docker compose down
     ```
 
+##### Users from an environment variable
+
+Instead of mounting a `users` file, Docker Compose can create it from an
+environment variable with a
+[secret](https://docs.docker.com/reference/compose-file/secrets/). The file
+is created again on each start, so the variable stays the only place to
+edit users. The image does not need any change:
+
+```yaml
+services:
+  radicale:
+    image: ghcr.io/kozea/radicale:stable
+    ports:
+      - 5232:5232
+    volumes:
+      - ./data:/var/lib/radicale
+    secrets:
+      - users
+    command:
+      - --hosts=0.0.0.0:5232,[::]:5232
+      - --auth-type=htpasswd
+      - --auth-htpasswd-filename=/run/secrets/users
+
+secrets:
+  users:
+    environment: RADICALE_USERS
+```
+
+`RADICALE_USERS` holds the content of an htpasswd file, one `user:password`
+line per user. Put it in a `.env` file next to `compose.yaml`, in single
+quotes so that Compose leaves the `$` of the hashes alone:
+
+```
+RADICALE_USERS='alice:$2y$05$...
+bob:$2y$05$...'
+```
+
+Generate a line with the `htpasswd` tool shipped in the image:
+
+```bash
+$ docker run --rm --entrypoint htpasswd ghcr.io/kozea/radicale:stable -nbB alice 'password'
+```
+
+With the default `htpasswd_encryption = autodetect`, a line with a plain-text
+password works too, but it is not recommended.
+
+Options given on the command line override the configuration file, so this
+works alongside a mounted `/etc/radicale/config`. On Kubernetes, a `Secret`
+mounted as a file and passed with `--auth-htpasswd-filename` does the same.
+
 ##### Available tags
 
 * `stable`: Points to the latest stable release. This is recommended for most users.
