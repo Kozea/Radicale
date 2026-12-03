@@ -367,19 +367,19 @@ DEFAULT_CONFIG_SCHEMA: types.CONFIG_SCHEMA = OrderedDict([
         ("cache_successful_logins_max_count", {
             "value": "1000",
             "help": "maximum number of cached successful logins",
-            "type": int}),
+            "type": positive_int}),
         ("cache_failed_logins_max_count", {
             "value": "1000",
             "help": "maximum number of cached failed logins (set to 0 to disable caching of failed logins)",
-            "type": int}),
+            "type": positive_int}),
         ("cache_successful_logins_expiry", {
             "value": "15",
             "help": "expiration time for caching successful logins in seconds",
-            "type": int}),
+            "type": positive_int}),
         ("cache_failed_logins_expiry", {
             "value": "90",
             "help": "expiration time for caching failed logins in seconds",
-            "type": int}),
+            "type": positive_int}),
         ("concurrency_limit_enabled", {
             "value": "false",
             "help": "limit concurrent password checks per authentication instance",
@@ -442,6 +442,18 @@ DEFAULT_CONFIG_SCHEMA: types.CONFIG_SCHEMA = OrderedDict([
             "value": "1",
             "help": "incorrect authentication delay",
             "type": positive_float}),
+        ("failed_auth_delay_min", {
+            "value": "0.5",
+            "help": "minimum padding for failed authentications",
+            "type": positive_float}),
+        ("failed_auth_delay_max", {
+            "value": "3.0",
+            "help": "maximum padding for failed authentications",
+            "type": positive_float}),
+        ("failed_auth_delay_learn_from_outliers", {
+            "value": "True",
+            "help": "raise padding to failed_max_padding upon failed authentication taking longer than this value",
+            "type": bool}),
         ("ldap_uri", {
             "value": "ldap://localhost",
             "help": "URI to the LDAP server",

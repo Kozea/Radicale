@@ -1,6 +1,7 @@
 # Changelog
 
 ## 3.9.3.dev
++ Add: [auth] configurable upper and lower bounds for constant execution time padding for failed logins
 * Change: dependency PyPI/libpass replaced with PyPI/passlib >= 1.9.5 on Python >= 3.11, keeping PyPI/libpass >= 1.9.3 on older versions (both provide the module name "passlib"); when upgrading on Python >= 3.11, remove any previously installed libpass
 * Add: [auth] option to limit concurrent authentication backend calls with configurable limits for total active and waiting requests, active checks per login, and wait time
 * Change: [auth] when both `cache_logins` and `concurrency_limit_enabled` are enabled, cache hits bypass the limiter and concurrent requests with the same credentials are coordinated so only one calls the backend

@@ -1298,6 +1298,60 @@ Average delay (in seconds) after failed or missing login attempts or denied acce
 
 Default: `1`
 
+##### failed_auth_delay_min
+
+Minimum to which the execution time of failed authentication attempts will be padded.
+This is the value at which failed-authentication execution-time padding will start
+when a server process is started. If subsequent failed authentication attempts take
+longer, the value will be adjusted upwards.
+
+The main purpose of `failed_auth_delay_min` and `failed_auth_delay_max` is to impede
+user-enumeration timing attacks. To achieve this, the timing distributions between
+failed authentications resulting from an existing user with a failed password
+verification and failed authentications resulting from a rejection due to a non-existing
+user should be identical.
+
+Depending on backend implementation and deployment, the latter may be much faster than
+the former, allowing an attacker to ascertain whether a failed authentication is due to
+a non-existing user or a wrongly guessed password. While the only way to achieve equal
+response time distributions realiably across different server loads and latencies is an
+equal-work approach, padding authentication time to a target corresponding to the longest
+duration of a failed password verification can give some practical protection.
+
+To cover a range of deployments out-of-the-box, Radicale by default implements a
+per-instance learning approach that sets the padding target to `failed_auth_delay_min`
+and subsequently adjusts upwards if failed authentications take longer than the
+current value (subject to `failed_auth_delay_max`). The defaults are chosen to balance
+security and performance across a range of deployments.
+
+Important: The defaults do not provide adequate protection for setups with slow backends,
+especially against cold-start attacks and may cause unnecessarily high delays after
+temporary backend delays. To avoid both issues, administrators employing padding should
+measure the typical worst-case durations of backend password verifications under high load
+ and set both `failed_auth_delay_min` and `failed_auth_delay_max` to that same value or
+a slightly higher value if acceptable.
+
+In deployments where the backend takes care of potential timing differences using an
+equal-work approach, both values can be set to `0` to disable padding.
+
+Default: `0.5`
+
+##### failed_auth_delay_max
+
+Maximum to which the execution time of failed authentication attempts will be padded.
+For a detailed explanation see `failed_auth_delay_min`.
+
+Default: `3.0`
+
+##### failed_auth_delay_learn_from_outliers
+
+Determines how the learning algorithm for execution time padding for failed
+authentications should react to failed authentication attempts that take longer than
+`failed_auth_delay_max`. If set to `True`, the padding target is set to the maximum
+in such cases. If set to `False`, such cases do not increase the learned target.
+
+Default: True
+
 ##### realm
 
 Message displayed in the client when a password is needed.
