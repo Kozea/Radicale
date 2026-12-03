@@ -151,6 +151,7 @@ class Application(ApplicationPartDelete, ApplicationPartHead,
         self._limit_content = configuration.get("logging", "limit_content")
         logger.debug("log limit for content: %d", self._limit_content)
         self._auth_delay = configuration.get("auth", "delay")
+        logger.info("auth.delay: %f seconds", self._auth_delay)
         self._auth_type = configuration.get("auth", "type")
         self._web_type = configuration.get("web", "type")
         self._internal_server = configuration.get("server", "_internal_server")
@@ -715,7 +716,14 @@ class Application(ApplicationPartDelete, ApplicationPartHead,
                 else:
                     logger.notice("Access to %r denied for %s", path, repr(user) if user else "anonymous user")
         else:
-            status, headers, answer, xml_request = httputils.NOT_ALLOWED
+            if info and "/error:temp" in info:
+                # flag from radicale/auth/__init__.py
+                status, headers, answer, xml_request = httputils.SERVICE_UNAVAILABLE
+            elif info and "/error:perm" in info:
+                # flag from radicale/auth/__init__.py
+                status, headers, answer, xml_request = httputils.INTERNAL_SERVER_ERROR
+            else:
+                status, headers, answer, xml_request = httputils.NOT_ALLOWED
 
         if ((status, headers, answer, xml_request) == httputils.NOT_ALLOWED and not user and
                 not path.startswith("/.token") and

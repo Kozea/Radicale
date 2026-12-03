@@ -252,7 +252,6 @@ class BaseSharing:
 
     _storage: storage.BaseStorage
     _rights: rights.BaseRights
-    _auth_delay: float
     _enabled: bool = False
     _encoding: str
     default_permissions_create_token: str
@@ -271,7 +270,6 @@ class BaseSharing:
         self._rights = rights.load(configuration)
         self._storage = storage.load(configuration)
         self._group = group.load(configuration)
-        self._auth_delay = configuration.get("auth", "delay")
         self._encoding = configuration.get("encoding", "stock")
         self._validate_user_value = configuration.get("server", "validate_user_value")
         self._validate_path_value = configuration.get("server", "validate_path_value")

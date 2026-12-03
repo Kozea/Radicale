@@ -99,6 +99,27 @@
 ## Expiration time of caching failed logins in seconds
 #cache_failed_logins_expiry = 90
 
+# Maximum number of cached successful logins
+#cache_successful_logins_max_count = 1000
+
+# Maximum number of cached failed logins (set to 0 to disable caching of failed logins)
+#cache_failed_logins_max_count = 1000
+
+# Limit concurrent password checks per authentication instance
+#concurrency_limit_enabled = false
+
+# Maximum number of requests allowed to concurrently call authentication backend or wait for it
+#concurrency_total_limit = 6
+
+# Maximum number of concurrent backend authentication calls
+#concurrency_active_limit = 4
+
+# Maximum number of concurrent backend checks per normalized login
+#concurrency_per_user_limit = 2
+
+# Maximum that a request is allowed to stay blocked while waiting to enter backend authentication
+#concurrency_wait_timeout = 5.0
+
 # URI to the LDAP server
 #ldap_uri = ldap://localhost
 
@@ -115,10 +136,10 @@
 #ldap_secret_file = /run/secrets/ldap_password
 
 # Filter to search for the LDAP entry of the user to authenticate. It must contain '{0}' as placeholder for the login name.
-#ldap_filter = (&(objectClass=person)(uid={0}))
+#ldap_filter = (cn={0})
 
 # Attribute holding the value to be used as username after authentication
-#ldap_user_attribute = cn
+#ldap_user_attribute =
 
 # Encryption mode to be used. Default: none; one of: none, tls, starttls
 #ldap_security = none
@@ -202,6 +223,15 @@
 
 # Incorrect or missing authentication or denied access average delay (seconds)
 #delay = 1
+
+# Minimum to which to pad the execution time of failed authentications
+#failed_auth_delay_min = 0.5
+
+# Maximum to which to pad the execution time of failed authentications
+#failed_auth_delay_max = 3.0
+
+# Whether padding should learn from attempts taking longer than failed_auth_delay_max
+#failed_auth_delay_learn_from_outliers = true
 
 # Message displayed in the client when a password is needed
 #realm = Radicale - Password Required

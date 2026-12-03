@@ -905,6 +905,8 @@ Solutions:
 
 The maximum number of parallel connections. Set to `0` to disable the limit.
 
+See also concurrency limiter settings in the `[auth]` section.
+
 Default: `8`
 
 ##### delay_on_error
@@ -1127,10 +1129,28 @@ Default: `none` _(< 3.5.0)_ / `denyall` _(>= 3.5.0)_
 
 _(>= 3.4.0)_
 
-Cache successful/failed logins until expiration time. Enable this to avoid
-overload of authentication backends.
+Cache successful/failed logins to reduce repeated requests to authentication backends.
+Once expired, an entry can no longer be reused. However, expired entries may remain in memory
+until a later request triggers cleanup.
+
+To more effectively reduce backend load, set `concurrency_limit_enabled` to `True` (see below).
+Without the limiter, requests with the same credentials can call the backend independently if
+they arrive before a result is cached.
+
+When both `cache_logins` and  `concurrency_limit_enabled` are `True`, only one backend
+verification per credential set will run at a time. Subsequent requests will wait until the first
+request finishes. If the first request successfully populated the cache, the later requests will
+then use the cached result. Requests that find a cache hit on arrival will bypass the limiter.
+For this to work, none of the cache expiries or capacities should be set to `0`. Furthermore,
+`concurrency_wait_timeout` should be longer than the maximum expected duration of a backend
+authentication, so requests have enough time to wait for cache population without timing out
+and receiving a temporary authentication error.
 
 Default: `False`
+
+Note that certain options (e.g. setting expiry and/or capacity for both caches to
+`0` or using a backend that does not require caching, e.g., `remote_user`) will
+automatically disable the cache even when `cache_logins`  is set to `True`.
 
 ##### cache_successful_logins_expiry
 
@@ -1148,6 +1168,76 @@ Expiration time of caching failed logins in seconds
 
 Default: `90`
 
+##### cache_successful_logins_max_count
+
+_(>= 3.9.3)_
+
+Maximum number of successful logins that can be stored in the cache at the same time. When the cache
+reaches capacity and a new item needs to be stored, the oldest item will be evicted even if it is not
+yet expired. Setting this option to zero will deactivate caching of successful logins.
+
+Note that this option limits the number of cache entries, not directly the amount of memory. A size
+of <1kB per entry can usually be expected, but long usernames and membership in several groups can
+lead to higher memory consumption per entry.
+
+Default: `1000`
+
+##### cache_failed_logins_max_count
+
+_(>= 3.9.3)_
+
+Maximum number of failed logins that can be stored in the cache at the same time. When the cache
+reaches capacity and a new item needs to be stored, the oldest item will be evicted even if it is not
+yet expired. Setting this option to zero will deactivate caching of failed logins.
+
+Default: `1000`
+
+##### concurrency_limit_enabled
+
+Limit the number of requests that can check passwords concurrently.
+Each authentication instance has its own limits.
+
+Default: `False`
+
+##### concurrency_total_limit
+
+Maximum number of requests that can be waiting for or performing a backend authentication check
+at the same time. When this limit is reached, a new request that needs a backend check receives
+a temporary authentication error, which bypasses execution-time padding, so the server stays
+responsive. Login cache (see `cache_logins`) hits bypass this limit.
+
+Set this below `[server] max_connections`, so there is capacity to actually reject additional
+requests in this manner and to process requests with cached credentials.
+
+Default: `6`
+
+##### concurrency_active_limit
+
+Maximum number of requests that can be performing a backend authentication check at the same
+time. When this limit is reached but `concurrency_total_limit` is not, further requests will
+wait until a previous authentication backend call returns.
+
+Default: `4`
+
+##### concurrency_per_user_limit
+
+Maximum number of simultaneous backend password checks for one normalized login name
+(regardless of the password supplied).
+
+Default: `2`
+
+##### concurrency_wait_timeout
+
+Maximum time in seconds a request may wait for permission to start a backend check.
+A request that has already called the backend can continue past this timeout.
+A request that times out while waiting will receive a temporary authentication error.
+
+Set to `0` to allow only immediate admission. When `cache_logins` is enabled, it is
+recommended to set a timeout that is longer than the maximum expected duration of a
+backend authentication call.
+
+Default: `5.0`
+
 ##### htpasswd_filename
 
 Path to the htpasswd file.
@@ -1164,7 +1254,7 @@ Available methods:
 
 * `plain`  
   Passwords are stored in plaintext.
-  This is not recommended. as it is obviously **insecure!**
+  This is not recommended as it is obviously **insecure!**
   The htpasswd file for this can be created by hand and looks like:
 
   ```htpasswd
@@ -1207,6 +1297,60 @@ Default: `False`
 Average delay (in seconds) after failed or missing login attempts or denied access.
 
 Default: `1`
+
+##### failed_auth_delay_min
+
+Minimum to which the execution time of failed authentication attempts will be padded.
+This is the value at which failed-authentication execution-time padding will start
+when a server process is started. If subsequent failed authentication attempts take
+longer, the value will be adjusted upwards.
+
+The main purpose of `failed_auth_delay_min` and `failed_auth_delay_max` is to impede
+user-enumeration timing attacks. To achieve this, the timing distributions between
+failed authentications resulting from an existing user with a failed password
+verification and failed authentications resulting from a rejection due to a non-existing
+user should be identical.
+
+Depending on backend implementation and deployment, the latter may be much faster than
+the former, allowing an attacker to ascertain whether a failed authentication is due to
+a non-existing user or a wrongly guessed password. While the only way to achieve equal
+response time distributions realiably across different server loads and latencies is an
+equal-work approach, padding authentication time to a target corresponding to the longest
+duration of a failed password verification can give some practical protection.
+
+To cover a range of deployments out-of-the-box, Radicale by default implements a
+per-instance learning approach that sets the padding target to `failed_auth_delay_min`
+and subsequently adjusts upwards if failed authentications take longer than the
+current value (subject to `failed_auth_delay_max`). The defaults are chosen to balance
+security and performance across a range of deployments.
+
+Important: The defaults do not provide adequate protection for setups with slow backends,
+especially against cold-start attacks and may cause unnecessarily high delays after
+temporary backend delays. To avoid both issues, administrators employing padding should
+measure the typical worst-case durations of backend password verifications under high load
+ and set both `failed_auth_delay_min` and `failed_auth_delay_max` to that same value or
+a slightly higher value if acceptable.
+
+In deployments where the backend takes care of potential timing differences using an
+equal-work approach, both values can be set to `0` to disable padding.
+
+Default: `0.5`
+
+##### failed_auth_delay_max
+
+Maximum to which the execution time of failed authentication attempts will be padded.
+For a detailed explanation see `failed_auth_delay_min`.
+
+Default: `3.0`
+
+##### failed_auth_delay_learn_from_outliers
+
+Determines how the learning algorithm for execution time padding for failed
+authentications should react to failed authentication attempts that take longer than
+`failed_auth_delay_max`. If set to `True`, the padding target is set to the maximum
+in such cases. If set to `False`, such cases do not increase the learned target.
+
+Default: True
 
 ##### realm
 
@@ -1275,16 +1419,24 @@ _(>= 3.4.0)_
 LDAP attribute whose value shall be used as the username after successful authentication.
 
 If set, you can use flexible logins in `ldap_filter` and still have consolidated usernames,
-e.g. to allow users to login using mail addresses as an alternative to cn, simply set
+e.g. to allow users to login using mail addresses as an alternative to _cn_ and finally map
+to _uid_, simply set (example):
 ```ini
-ldap_filter = (&(objectclass=inetOrgPerson)(|(cn={0})(mail={0})))
-ldap_user_attribute = cn
+ldap_filter = (&(objectClass=inetOrgPerson)(uidNumber>=1000)(|(cn={0})(*mail*={0})))
+ldap_user_attribute = uid
 ```
 Even for simple filter setups, it is recommended to set it in order to get usernames exactly
 as they are stored in LDAP and to avoid inconsistencies in the upper-/lower-case spelling of the
 login names.
 
+Since 3.9.3, cached logins use the username returned by LDAP. In earlier versions, only backend
+authentication would return the mapped username while cached authentications would use the cached
+login name as provided by the client.
+
 Default: (unset, in which case the login name is directly used as the username)
+
+> [!CAUTION]
+> Never define an attribute which is able to be changed by user, otherwise user can map itself to another user
 
 ##### ldap_security
 
@@ -2784,8 +2936,9 @@ Default: `99`
 Radicale has been tested with:
 
 * [Android](https://android.com/) with
-  [DAVx⁵](https://www.davx5.com/) (formerly DAVdroid) or
-  [KashCal](https://f-droid.org/packages/org.onekash.kashcal),
+  [DAVx⁵](https://www.davx5.com/) (formerly DAVdroid),
+  [KashCal](https://f-droid.org/packages/org.onekash.kashcal) or
+  [DAVsky](https://rypox.com/davsky),
 * [OneCalendar](https://www.onecalendar.nl/)
 * [GNOME Calendar](https://wiki.gnome.org/Apps/Calendar),
   [Contacts](https://wiki.gnome.org/Apps/Contacts) and
@@ -2820,6 +2973,13 @@ failures. In these cases, you want to make sure the Radicale server is
 Enter the URL of the Radicale server (e.g. `http://localhost:5232`) and your
 username. DAVx⁵ will show all existing calendars and address books and you
 can create new ones.
+
+#### DAVsky
+
+Add an account and choose _Radicale_ as the provider, then enter the address of the Radicale server (e.g. `https://yourdomain:5232`), your username and your password.
+DAVsky lists all existing calendars and address books, you choose which ones to sync, and they show up in the Android calendar and contacts apps.
+A step-by-step guide with screenshots is on the
+[DAVsky website](https://rypox.com/davsky/radicale-en.html).
 
 #### OneCalendar
 
@@ -3459,6 +3619,64 @@ Here are the steps to install Radicale via Docker Compose:
     ```bash
     $ docker compose down
     ```
+
+##### Users from an environment variable
+
+Instead of mounting a `users` file, Docker Compose can create it from an
+environment variable with a
+[secret](https://docs.docker.com/reference/compose-file/secrets/). The file
+is created again on each start, so the variable stays the only place to
+edit users. The image does not need any change:
+
+```yaml
+services:
+  radicale:
+    image: ghcr.io/kozea/radicale:stable
+    ports:
+      - 5232:5232
+    volumes:
+      - ./data:/var/lib/radicale
+    secrets:
+      - users
+    command:
+      - --hosts=0.0.0.0:5232,[::]:5232
+      - --auth-type=htpasswd
+      - --auth-htpasswd-filename=/run/secrets/users
+
+secrets:
+  users:
+    environment: RADICALE_USERS
+```
+
+`RADICALE_USERS` holds the content of an htpasswd file, one `user:password`
+line per user. Put it in a `.env` file next to `compose.yaml`, in single
+quotes so that Compose leaves the `$` of the hashes alone:
+
+```
+RADICALE_USERS='alice:$2y$05$...
+bob:$2y$05$...'
+```
+
+Generate a line with the `htpasswd` tool shipped in the image:
+
+```bash
+$ docker run --rm --entrypoint htpasswd ghcr.io/kozea/radicale:stable -nbB alice 'password'
+```
+
+With the default `htpasswd_encryption = autodetect`, a line with a plain-text
+password works too, but it is not recommended.
+
+Options given on the command line override the configuration file, so this
+works alongside a mounted `/etc/radicale/config`. On Kubernetes, a `Secret`
+mounted as a file and passed with `--auth-htpasswd-filename` does the same.
+
+Without Compose, `docker run` cannot turn a variable into a file. Mount the
+users file instead, at the default `htpasswd_filename`:
+
+```bash
+$ docker run -p 5232:5232 -v ./users:/etc/radicale/users:ro ghcr.io/kozea/radicale:stable \
+    --hosts=0.0.0.0:5232,[::]:5232 --auth-type=htpasswd
+```
 
 ##### Available tags
 

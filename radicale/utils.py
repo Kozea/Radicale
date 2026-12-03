@@ -96,7 +96,7 @@ def load_plugin(internal_types: Sequence[str], module_name: str,
 
 def package_version(name):
     if name == "passlib":
-        # passlib(libpass) requires special handling as module name is unchanged, but metadata has new name
+        # the distribution name is not always "passlib" (libpass on Python < 3.11), so read the version from the module
         import passlib
         return passlib.__version__
     return metadata.version(name)

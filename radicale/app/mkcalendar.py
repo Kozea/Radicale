@@ -47,9 +47,13 @@ class ApplicationPartMkcalendar(ApplicationBase):
             logger.debug("Client timed out", exc_info=True)
             return httputils.REQUEST_TIMEOUT
         # Prepare before locking
-        props_with_remove = xmlutils.props_from_request(xml_content)
-        props_with_remove["tag"] = "VCALENDAR"
         try:
+            props_with_remove = xmlutils.props_from_request(xml_content)
+            if props_with_remove.get("tag") == "VSUBSCRIBED":
+                if not (props_with_remove.get("CS:source") or "").strip():
+                    raise ValueError("Subscription source required")
+            else:
+                props_with_remove["tag"] = "VCALENDAR"
             props = radicale_item.check_and_sanitize_props(props_with_remove)
         except ValueError as e:
             logger.warning(

@@ -10365,3 +10365,89 @@ END:VCARD
                 'actor': 'user',
         }
         compare_dict(d, d_ref)
+
+    def test_sharing_api_map_collection_deleted_on_fs(self) -> None:
+        """share-by-map access after a shared collection was removed from the file system."""
+        self.configure({"auth": {"type": "htpasswd",
+                                 "htpasswd_filename": self.htpasswd_file_path,
+                                 "htpasswd_encryption": "plain"},
+                        "sharing": {"type": "csv",
+                                    "permit_create_map": True,
+                                    "collection_by_map": "True",
+                                    # PROPPATCH must reach the collection, not the share overlay
+                                    "enforce_properties_overlay": "False"},
+                        "rights": {"type": "owner_only"}})
+        path1 = "/owner/calendarD1.ics/"
+        path2 = "/owner/calendarD2.ics/"
+        shared1 = "/user/calendarD1-shared.ics/"
+        shared2 = "/user/calendarD2-shared.ics/"
+        dir1 = os.path.join(self.colpath, "collection-root", "owner", "calendarD1.ics")
+        event1 = get_file_content("event1.ics")
+        event2 = get_file_content("event2.ics")
+        event3 = get_file_content("event3.ics")
+        report = (
+            '<C:calendar-query xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">'
+            '<D:prop><D:getetag/></D:prop>'
+            '<C:filter><C:comp-filter name="VCALENDAR"/></C:filter>'
+            '</C:calendar-query>')
+        proppatch = (
+            '<D:propertyupdate xmlns:D="DAV:" xmlns:I="http://apple.com/ns/ical/">'
+            '<D:set><D:prop><I:calendar-color>#00ff00</I:calendar-color></D:prop></D:set>'
+            '</D:propertyupdate>')
+
+        dest = "http://127.0.0.1/"
+
+        logging.info("\n*** as owner: create collections, items and rw shares")
+        for path, shared in ((path1, shared1), (path2, shared2)):
+            self.mkcalendar(path, login="owner:ownerpw")
+            _, _, answer = self._sharing_api_json("map", "create", check=200, login="owner:ownerpw", json_dict={
+                "User": "user", "PathMapped": path, "PathOrToken": shared,
+                "Permissions": "rw", "Enabled": True, "Hidden": False})
+            assert json.loads(answer)["Status"] == "success"
+            _, _, answer = self._sharing_api_json("map", "update", check=200, login="user:userpw", json_dict={
+                "PathOrToken": shared, "Enabled": True, "Hidden": False})
+            assert json.loads(answer)["Status"] == "success"
+        self.put(path1 + "itemA.ics", event1, login="owner:ownerpw")
+        self.put(path2 + "itemB.ics", event2, login="owner:ownerpw")
+
+        logging.info("\n*** as user: all methods on the shared collection work")
+        self.propfind(shared1, check=207, HTTP_DEPTH="1", login="user:userpw")
+        self.report(shared1, report, check=207, login="user:userpw")
+        self.get(shared1, check=200, login="user:userpw")
+        self.get(shared1 + "itemA.ics", check=200, login="user:userpw")
+        self.put(shared1 + "itemC.ics", event3, check=201, login="user:userpw")
+        self.proppatch(shared1, proppatch, check=207, login="user:userpw")
+        self.delete(shared1 + "itemC.ics", check=200, login="user:userpw")
+
+        logging.info("\n*** as user: swap itemA and itemB between the shares")
+        self.request("MOVE", shared1 + "itemA.ics", check=201, login="user:userpw",
+                     HTTP_DESTINATION=dest + shared2 + "itemA.ics")
+        self.request("MOVE", shared2 + "itemB.ics", check=201, login="user:userpw",
+                     HTTP_DESTINATION=dest + shared1 + "itemB.ics")
+        self.get(shared2 + "itemA.ics", check=200, login="user:userpw")
+        self.get(shared1 + "itemB.ics", check=200, login="user:userpw")
+
+        logging.info("\n*** delete the first collection on the file system")
+        shutil.rmtree(dir1)
+
+        logging.info("\n*** as user: every method on the shared collection fails")
+        self.propfind(shared1, check=404, HTTP_DEPTH="1", login="user:userpw")
+        self.report(shared1, report, check=404, login="user:userpw")
+        self.get(shared1, check=404, login="user:userpw")
+        self.get(shared1 + "itemB.ics", check=404, login="user:userpw")
+        # missing parent collection: 409 Conflict (RFC 4918, 9.7.1)
+        self.put(shared1 + "itemC.ics", event3, check=409, login="user:userpw")
+        self.proppatch(shared1, proppatch, check=404, login="user:userpw")
+        self.delete(shared1 + "itemB.ics", check=404, login="user:userpw")
+        self.request("MOVE", shared1 + "itemB.ics", check=404, login="user:userpw",
+                     HTTP_DESTINATION=dest + shared2 + "itemB.ics")
+        # missing destination parent collection: 409 Conflict, as for PUT
+        self.request("MOVE", shared2 + "itemA.ics", check=409, login="user:userpw",
+                     HTTP_DESTINATION=dest + shared1 + "itemA.ics")
+
+        logging.info("\n*** the failed requests did not recreate the collection")
+        assert not os.path.exists(dir1)
+
+        logging.info("\n*** the second share keeps working")
+        self.get(shared2 + "itemA.ics", check=200, login="user:userpw")
+        self.put(shared2 + "itemC.ics", event3, check=201, login="user:userpw")
