@@ -200,6 +200,14 @@ class ApplicationPartProppatch(ApplicationBase):
             return httputils.NOT_ALLOWED
 
         if share_overlay:
+            # check whether mapped path exists at all and is a collection
+            with self._storage.acquire_lock("r", user, path=path, request="PROPPATCH", actor=actor):
+                item = next(iter(self._storage.discover(path)), None)
+                if not item:
+                    logger.warning("PROPPATCH request on shared %r: overlay rejected as %r not found", path_orig, path)
+                    return httputils.NOT_FOUND
+                if not isinstance(item, storage.BaseCollection):
+                    return httputils.FORBIDDEN
             # call API function internally and no not trigger any hook
             headers = {"DAV": httputils.DAV_HEADERS,
                        "Content-Type": "text/xml; charset=%s" % self._encoding}

@@ -10437,7 +10437,13 @@ END:VCARD
         self.get(shared1 + "itemB.ics", check=404, login="user:userpw")
         # missing parent collection: 409 Conflict (RFC 4918, 9.7.1)
         self.put(shared1 + "itemC.ics", event3, check=409, login="user:userpw")
+        # PROPPATCH reach the collection, not the share overlay
         self.proppatch(shared1, proppatch, check=404, login="user:userpw")
+
+        self.configure({"sharing": {"enforce_properties_overlay": "True"}})
+        # PROPPATCH reach the share overlay but needs also to be rejected
+        self.proppatch(shared1, proppatch, check=404, login="user:userpw")
+
         self.delete(shared1 + "itemB.ics", check=404, login="user:userpw")
         self.request("MOVE", shared1 + "itemB.ics", check=404, login="user:userpw",
                      HTTP_DESTINATION=dest + shared2 + "itemB.ics")
