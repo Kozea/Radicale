@@ -429,6 +429,8 @@ Create a share by mapping a collection of an `Owner` to an `User`.
    * Global permitted by `permit_create_map = True` or `rights` permission `M`
    * Global denied by `permit_create_map = False` or `rights` permission `m`
    * To self only (`User` is the `Owner`, `PathOrToken` in the folder of the `Owner`) by `permit_create_map = self` or `rights` permission `S`
+   * Group share permitted by `permit_create_map_for_group = True` or `rights` permission `G`
+   * Group share denied by `permit_create_map_for_group = False` or `rights` permission `g`
 
  * Input
 
@@ -591,20 +593,23 @@ Execute delete+create in case `PathOrToken` needs to be changed.
 
  * Authorization
    * Authenticated user is `Owner` or `User`
-   * On change of `User` or `PathMapped` of a *map*, `Owner` must be permitted to create it (see "map/create")
+   * Change `PathMapped` is not supported (delete+create instead)
+   * Change of `User` is only permitted on sharing-by-group (delete+create instead)
 
  * Input
 
 | Parameter | Type | Used for | Owner | User |
 | - | - | - | - | - |
 | PathOrToken | str | selection | mandatory | mandatory |
-| PathMapped | str | adjust | optional | not-permitted |
-| User | str | adjust | optional | not-permitted |
+| PathMapped | str | selection | optional | not-permitted |
+| User | str | selection/adjust(U) | optional | not-permitted |
 | Permissions | str | adjust | optional | not-permitted |
 | Enabled | bool | adjust | optional(owner) | optional(user) |
 | Hidden | bool | adjust | optional(owner) | optional(user) |
 | Properties | str(dict) | adjust | optional | optional |
 | Actions | str(dict) | adjust | optional | not-permitted |
+
+(U) only for map/sharing-by-group
 
  * Output: text/plain|application/json
 

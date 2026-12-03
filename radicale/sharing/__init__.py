@@ -278,6 +278,7 @@ class BaseSharing:
         self.sharing_collection_by_token = configuration.get("sharing", "collection_by_token")
         self.permit_create_token = configuration.get("sharing", "permit_create_token")
         self.permit_create_map = configuration.get("sharing", "permit_create_map")
+        self.permit_create_map_for_group: bool = configuration.get("sharing", "permit_create_map_for_group")
         self.default_permissions_create_token = configuration.get("sharing", "default_permissions_create_token")
         self.default_permissions_create_map = configuration.get("sharing", "default_permissions_create_map")
         self.permit_properties_overlay = configuration.get("sharing", "permit_properties_overlay")
@@ -1306,6 +1307,14 @@ class BaseSharing:
                     return httputils.NOT_ALLOWED
 
                 if User.startswith(SHARING_SEPARATOR_GROUP) or User.startswith(SHARING_SEPARATOR_REALM):
+                    if self.permit_create_map_for_group is False:
+                        if "G" not in access.permissions:
+                            logger.warning("%s: create share for group not allowed for owner %r (PathMapped=%r User=%r, permit=False and missing permission 'G')", api_info, user, PathOrToken, User)
+                            return httputils.NOT_ALLOWED
+                    else:
+                        if "g" in access.permissions:
+                            logger.warning("%s: create share for group not allowed for owner %r (PathMapped=%r User=%r, permit=True but explicit denied by permission 'g')", api_info, user, PathOrToken, User)
+                            return httputils.NOT_ALLOWED
                     if PathOrToken.startswith("/{user}/"):
                         # placeholder exists
                         pass
@@ -1515,22 +1524,20 @@ class BaseSharing:
                     Permissions = rights.add(Permissions, "epu")  # enforce permissions for group
 
             if user == share['Owner']:
-                if PathMapped is not None:
-                    # check access Permissions
-                    access = Access(self._rights, user, user_groups, str(PathMapped), None)
-                    if not access.check("r") and "i" not in access.permissions:
-                        logger.warning("%s: access to %r not allowed for user %r", api_info, PathMapped, user)
-                        return httputils.NOT_ALLOWED
+                if PathMapped is not None and PathMapped != share['PathMapped']:
+                    # changing the target collection is not permitted
+                    logger.error("%s: change PathMapped=%r->%r PathOrToken=%r User=%r not permitted on 'update'", api_info, share['PathMapped'], PathMapped, share['PathOrToken'], User)
+                    return httputils.NOT_ALLOWED
 
-                if ShareType == "map" and ((User is not None and User != share['User']) or
-                                           (PathMapped is not None and PathMapped != share['PathMapped'])):
-                    # changing the user or the mapped collection is like creating a new share
-                    new_user = share['User'] if User is None else User
-                    new_path_mapped = share['PathMapped'] if PathMapped is None else str(PathMapped)
-                    access = Access(self._rights, user, user_groups, new_path_mapped, None)
-                    if not self._map_create_permitted(access.permissions, user, new_user, PathOrToken):
-                        logger.warning("%s: change to PathMapped=%r User=%r not allowed for owner %r (level=%s permissions=%r)", api_info, new_path_mapped, new_user, user, self.map_create_level(access.permissions), access.permissions)
-                        return httputils.NOT_ALLOWED
+                if ShareType == "map":
+                    if User is not None and User != share['User']:
+                        if share['PathOrToken'].startswith("/{user}/") and (User.startswith(SHARING_SEPARATOR_GROUP) or User.startswith(SHARING_SEPARATOR_REALM)):
+                            # changing the group is permitted
+                            logger.info("%s: change PathMapped=%r PathOrToken=%r User=%r->%r (group share) permitted on 'update'", api_info, share['PathMapped'], share['PathOrToken'], share['User'], User)
+                        else:
+                            # changing the user is not permitted
+                            logger.error("%s: change PathMapped=%r PathOrToken=%r User=%r->%r not permitted on 'update'", api_info, share['PathMapped'], share['PathOrToken'], share['User'], User)
+                            return httputils.NOT_ALLOWED
 
                 if user == share['User']:
                     # self-owned share

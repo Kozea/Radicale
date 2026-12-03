@@ -1062,7 +1062,7 @@ class TestSharingApiSanity(BaseTest):
             json_dict['PathMapped'] = path_owner
             _, headers, answer = self._sharing_api_json("map", "create", 400, login="owner:ownerpw", json_dict=json_dict)
 
-            logging.info("\n*** create map with PathMapped, User, PathOrToken - not permitted (json) -> 403")
+            logging.info("\n*** create map with PathMapped, User, PathOrToken - not permitted (as not supported) (json) -> 403")
             json_dict = {}
             json_dict['User'] = "user"
             json_dict['PathOrToken'] = path_user
@@ -1474,17 +1474,17 @@ class TestSharingApiSanity(BaseTest):
             answer_dict = json.loads(answer)
             assert answer_dict['Status'] == "success"
 
-            logging.info("\n*** update map by owner: User (json->json) -> 200")
+            logging.info("\n*** update map by owner: User (json->json) not permitted (as not supported) -> 403")
             json_dict = {}
             json_dict['User'] = "owner"
             json_dict['PathOrToken'] = path_shared
-            _, headers, answer = self._sharing_api_json("map", "update", check=200, login="owner:ownerpw", json_dict=json_dict)
+            _, headers, answer = self._sharing_api_json("map", "update", check=403, login="owner:ownerpw", json_dict=json_dict)
 
-            logging.info("\n*** update map by owner: PathMapped (json->json) -> 200")
+            logging.info("\n*** update map by owner: PathMapped (json->json) not permitted (as not supported) -> 403")
             json_dict = {}
             json_dict['PathMapped'] = path_mapped2
             json_dict['PathOrToken'] = path_shared
-            _, headers, answer = self._sharing_api_json("map", "update", check=200, login="owner:ownerpw", json_dict=json_dict)
+            _, headers, answer = self._sharing_api_json("map", "update", check=403, login="owner:ownerpw", json_dict=json_dict)
 
             logging.info("\n*** update map by owner: PathOrToken (json->json) -> 404 (is primary key, therefore not found)")
             json_dict = {}
@@ -1536,7 +1536,7 @@ class TestSharingApiSanity(BaseTest):
             json_dict = {}
             json_dict['PathOrToken'] = path_shared
             json_dict['Enabled'] = True
-            _, headers, answer = self._sharing_api_json("map", "update", check=403, login="user:userpw", json_dict=json_dict)
+            _, headers, answer = self._sharing_api_json("map", "update", check=403, login="user1:user1pw", json_dict=json_dict)
 
             logging.info("\n*** update map by owner: User (json->json) -> 200")
             json_dict = {}
@@ -3416,17 +3416,11 @@ END:VCARD
             _, headers, answer = self.request("GET", path_shared1, check=200, login="user:userpw")
 
             # update map
-            logging.info("\n*** update map user/owner:path_mapped2 -> ok")
+            logging.info("\n*** update map user/owner:path_mapped2 not permitted (as not supported) -> 403")
             json_dict = {}
             json_dict['PathMapped'] = path_mapped2
             json_dict['PathOrToken'] = path_shared1
-            _, headers, answer = self._sharing_api_json("map", "update", check=200, login="owner:ownerpw", json_dict=json_dict)
-            answer_dict = json.loads(answer)
-            assert answer_dict['Status'] == "success"
-
-            # read collection
-            logging.info("\n*** GET shared1 as user (path not matching) -> 404")
-            _, headers, answer = self.request("GET", path_shared1, check=404, login="user:userpw")
+            _, headers, answer = self._sharing_api_json("map", "update", check=403, login="owner:ownerpw", json_dict=json_dict)
 
             logging.info("\n*** create mapped2 collection")
             self.mkcalendar(path_mapped2, login="owner:ownerpw")
@@ -3439,7 +3433,7 @@ END:VCARD
 
             # cleanup
             logging.info("\n*** delete collection -> 409 (still in use)")
-            self.delete(path_mapped2, login="owner:ownerpw", check=409)
+            self.delete(path_mapped1, login="owner:ownerpw", check=409)
 
             # delete map
             logging.info("\n*** delete map user/owner:path_mapped2 -> ok")
@@ -4021,7 +4015,7 @@ permissions: RrWw""")
 
             logging.info("\n*** update map with only p")
             json_dict = {}
-            json_dict['PathMapped'] = path_owner1_p
+            json_dict['PathMapped'] = path_owner1_P
             json_dict['PathOrToken'] = path_share
             json_dict['User'] = "user1"
             json_dict['Permissions'] = "rp"
@@ -4139,11 +4133,11 @@ permissions: RrWw""")
             json_dict['PathMapped'] = path_private
             _, headers, answer = self._sharing_api_json("map", "update", check=403, login="owner1:owner1pw", json_dict=json_dict)
 
-            logging.info("\n*** update map User, granted M -> 200")
+            logging.info("\n*** update map User, granted M (not supported) -> 403")
             json_dict = {}
             json_dict['PathOrToken'] = path_user1
             json_dict['User'] = "user3"
-            _, headers, answer = self._sharing_api_json("map", "update", check=200, login="owner1:owner1pw", json_dict=json_dict)
+            _, headers, answer = self._sharing_api_json("map", "update", check=403, login="owner1:owner1pw", json_dict=json_dict)
 
             logging.info("\n*** update map User, globally enabled -> 200")
             self.configure({"sharing": {"permit_create_map": "True"}})
@@ -4152,6 +4146,154 @@ permissions: RrWw""")
             json_dict['User'] = "user1"
             _, headers, answer = self._sharing_api_json("map", "update", check=200, login="owner1:owner1pw", json_dict=json_dict)
             self.configure({"sharing": {"permit_create_map": "False"}})
+
+    @pytest.mark.skipif(not pathutils.path_is_collision_free_case_sensitive(tempfile.mkdtemp()), reason="TEMP is not case sensitive")
+    def test_sharing_api_permissions_map_group(self) -> None:
+        """sharing API usage tests related to permit_create_map_for_group."""
+        rights_file_path = os.path.join(self.colpath, "rights")
+        with open(rights_file_path, "w") as f:
+            f.write("""\
+[default-collection]
+user: .+
+collection: {user}
+permissions: RrWw
+[owner1]
+user: owner1
+collection: {user}/abook-default-[^/]+(/.*)?
+permissions: RrWw
+[owner1-G]
+user: owner1
+collection: {user}/abook-G-[^/]+(/.*)?
+permissions: RrWwG
+[owner1-g]
+user: owner1
+collection: {user}/abook-g-[^/]+(/.*)?
+permissions: RrWwg
+""")
+
+        self.configure({"rights": {"file": rights_file_path}})
+        self.configure({"auth": {"type": "htpasswd",
+                                 "htpasswd_filename": self.htpasswd_file_path,
+                                 "htpasswd_encryption": "plain"},
+                        "sharing": {
+                                    "type": "csv",
+                                    "permit_create_map": "True",
+                                    "collection_by_map": "True"},
+                        "logging": {"request_header_on_debug": "False",
+                                    "response_content_on_debug": "True",
+                                    "request_content_on_debug": "True"},
+                        "rights": {"type": "from_file"}})
+
+        json_dict: dict
+
+        for db_type in list(filter(lambda item: item != "none", sharing.INTERNAL_TYPES)):
+            logging.info("\n*** test: %s", db_type)
+
+            path_abook = "/owner1/abook-default-" + db_type + "/"
+            path_abook2 = "/owner1/abook-default2-" + db_type + "/"
+            path_abook_G = "/owner1/abook-G-" + db_type + "/"
+            path_abook_g = "/owner1/abook-g-" + db_type + "/"
+            path_user = "/{user}/abook-default-" + db_type + "/"
+            path_user_G = "/{user}/abook-G-" + db_type + "/"
+            path_user_g = "/{user}/abook-g-" + db_type + "/"
+            path_user1 = "/user1/abook-user1-" + db_type + "/"
+
+            logging.info("\n*** prepare")
+            for path in [path_abook, path_abook_G, path_abook_g]:
+                self.create_addressbook(path, login="owner1:owner1pw")
+
+            self.configure({"sharing": {"permit_create_map_for_group": "False"}})
+
+            logging.info("\n*** create map owner1/:group1 -> 403")
+            json_dict = {}
+            json_dict['User'] = ":group1"
+            json_dict['PathMapped'] = path_abook
+            json_dict['PathOrToken'] = path_user
+            json_dict['Enabled'] = True
+            json_dict['Hidden'] = False
+            _, headers, answer = self._sharing_api_json("map", "create", check=403, login="owner1:owner1pw", json_dict=json_dict)
+
+            logging.info("\n*** create map owner1/:group1 permitted by rights -> 200")
+            json_dict = {}
+            json_dict['User'] = ":group1"
+            json_dict['PathMapped'] = path_abook_G
+            json_dict['PathOrToken'] = path_user_G
+            json_dict['Enabled'] = True
+            json_dict['Hidden'] = False
+            _, headers, answer = self._sharing_api_json("map", "create", check=200, login="owner1:owner1pw", json_dict=json_dict)
+
+            logging.info("\n*** update map owner1/:group1->user1 rejected (not supported) -> 403")
+            json_dict = {}
+            json_dict['User'] = "user1"
+            json_dict['PathMapped'] = path_abook_G
+            json_dict['PathOrToken'] = path_user_G
+            _, headers, answer = self._sharing_api_json("map", "update", check=403, login="owner1:owner1pw", json_dict=json_dict)
+
+            logging.info("\n*** create map owner1/:group1 denied by rights -> 403")
+            json_dict = {}
+            json_dict['User'] = ":group1"
+            json_dict['PathMapped'] = path_abook_g
+            json_dict['PathOrToken'] = path_user_g
+            json_dict['Enabled'] = True
+            json_dict['Hidden'] = False
+            _, headers, answer = self._sharing_api_json("map", "create", check=403, login="owner1:owner1pw", json_dict=json_dict)
+
+            logging.info("\n*** create map owner1/user1 -> 200")
+            json_dict = {}
+            json_dict['User'] = "user1"
+            json_dict['PathMapped'] = path_abook
+            json_dict['PathOrToken'] = path_user1
+            json_dict['Enabled'] = True
+            json_dict['Hidden'] = False
+            _, headers, answer = self._sharing_api_json("map", "create", check=200, login="owner1:owner1pw", json_dict=json_dict)
+
+            logging.info("\n*** update map owner1/user1 to group (not supported) -> 403")
+            json_dict = {}
+            json_dict['User'] = ":group1"
+            json_dict['PathMapped'] = path_abook
+            json_dict['PathOrToken'] = path_user1
+            _, headers, answer = self._sharing_api_json("map", "update", check=403, login="owner1:owner1pw", json_dict=json_dict)
+
+            self.configure({"sharing": {"permit_create_map_for_group": "True"}})
+
+            logging.info("\n*** create map owner1/:group1 -> 200")
+            json_dict = {}
+            json_dict['User'] = ":group1"
+            json_dict['PathMapped'] = path_abook
+            json_dict['PathOrToken'] = path_user
+            json_dict['Enabled'] = True
+            json_dict['Hidden'] = False
+            _, headers, answer = self._sharing_api_json("map", "create", check=200, login="owner1:owner1pw", json_dict=json_dict)
+
+            logging.info("\n*** update map owner1/:group1->:group2 (supported) -> 200")
+            json_dict = {}
+            json_dict['User'] = ":group2"
+            json_dict['PathMapped'] = path_abook
+            json_dict['PathOrToken'] = path_user
+            _, headers, answer = self._sharing_api_json("map", "update", check=200, login="owner1:owner1pw", json_dict=json_dict)
+
+            logging.info("\n*** update map owner1/:group1->:group2,group3 (supported) -> 200")
+            json_dict = {}
+            json_dict['User'] = ":group2,group3"
+            json_dict['PathMapped'] = path_abook
+            json_dict['PathOrToken'] = path_user
+            _, headers, answer = self._sharing_api_json("map", "update", check=200, login="owner1:owner1pw", json_dict=json_dict)
+
+            logging.info("\n*** update map owner1/:group2 path_abook->path_abook2 -> 403")
+            json_dict = {}
+            json_dict['User'] = ":group2"
+            json_dict['PathMapped'] = path_abook2
+            json_dict['PathOrToken'] = path_user
+            _, headers, answer = self._sharing_api_json("map", "update", check=403, login="owner1:owner1pw", json_dict=json_dict)
+
+            logging.info("\n*** create map owner1/:group1 denied by rights -> 403")
+            json_dict = {}
+            json_dict['User'] = ":group1"
+            json_dict['PathMapped'] = path_abook_g
+            json_dict['PathOrToken'] = path_user_g
+            json_dict['Enabled'] = True
+            json_dict['Hidden'] = False
+            _, headers, answer = self._sharing_api_json("map", "create", check=403, login="owner1:owner1pw", json_dict=json_dict)
 
     @pytest.mark.skipif(not pathutils.path_is_collision_free_case_sensitive(tempfile.mkdtemp()), reason="TEMP is not case sensitive")
     def test_sharing_api_permissions_map_self(self) -> None:
@@ -8399,6 +8541,7 @@ permissions: RrWw""")
                         "sharing": {
                                     "type": "csv",
                                     "permit_create_map": "True",
+                                    "permit_create_map_for_group": "True",
                                     "permit_create_token": "False",
                                     "collection_by_map": "True",
                                     "collection_by_token": "False"},
@@ -8643,6 +8786,7 @@ permissions: RrWw""")
                         "sharing": {
                                     "type": "csv",
                                     "permit_create_map": "True",
+                                    "permit_create_map_for_group": "True",
                                     "permit_create_token": "False",
                                     "collection_by_map": "True",
                                     "collection_by_token": "False"},
@@ -8937,6 +9081,7 @@ permissions: RrWw""")
                         "sharing": {
                                     "type": "csv",
                                     "permit_create_map": "True",
+                                    "permit_create_map_for_group": "True",
                                     "permit_create_token": "False",
                                     "collection_by_map": "True",
                                     "collection_by_token": "False"},
@@ -9042,6 +9187,7 @@ permissions: RrWw""")
                         "sharing": {
                                     "type": "csv",
                                     "permit_create_map": "True",
+                                    "permit_create_map_for_group": "True",
                                     "permit_create_token": "False",
                                     "collection_by_map": "True",
                                     "collection_by_token": "False"},
@@ -9147,6 +9293,7 @@ permissions: RrWw""")
                         "sharing": {
                                     "type": "csv",
                                     "permit_create_map": "True",
+                                    "permit_create_map_for_group": "True",
                                     "permit_create_token": "False",
                                     "collection_by_map": "True",
                                     "collection_by_token": "False"},
@@ -9252,6 +9399,7 @@ permissions: RrWw""")
                         "sharing": {
                                     "type": "csv",
                                     "permit_create_map": "True",
+                                    "permit_create_map_for_group": "True",
                                     "permit_create_token": "False",
                                     "collection_by_map": "True",
                                     "collection_by_token": "False"},
@@ -9353,6 +9501,7 @@ permissions: RrWw""")
                         "sharing": {
                                     "type": "csv",
                                     "permit_create_map": "True",
+                                    "permit_create_map_for_group": "True",
                                     "permit_create_token": "False",
                                     "collection_by_map": "True",
                                     "collection_by_token": "False"},
@@ -9593,6 +9742,7 @@ permissions: RrWw""")
                         "sharing": {
                                     "type": "csv",
                                     "permit_create_map": "True",
+                                    "permit_create_map_for_group": "True",
                                     "permit_create_token": "False",
                                     "collection_by_map": "True",
                                     "collection_by_token": "False"},
@@ -9734,6 +9884,7 @@ permissions: RrWw""")
                         "sharing": {
                                     "type": "csv",
                                     "permit_create_map": "True",
+                                    "permit_create_map_for_group": "True",
                                     "permit_create_token": "False",
                                     "collection_by_map": "True",
                                     "collection_by_token": "False"},
@@ -9881,12 +10032,17 @@ permissions: RrWw""")
             json_dict = {}
             json_dict['User'] = ":group1"
             json_dict['PathOrToken'] = path_shared_ug
+            json_dict['PathMapped'] = path_mapped_o1
             json_dict['Permissions'] = "rw"
             json_dict['Enabled'] = True
             json_dict['Hidden'] = False
 
+            self.configure({"sharing": {"permit_create_map_for_group": "False"}})
+            logging.info("\n*** create map with placeholder but globally not allowed :group1/owner1 -> 403")
+            _, headers, answer = self._sharing_api_json("map", "create", check=403, login="owner1:owner1pw", json_dict=json_dict)
+
+            self.configure({"sharing": {"permit_create_map_for_group": "True"}})
             logging.info("\n*** create map with placeholder :group1/owner1 -> 200")
-            json_dict['PathMapped'] = path_mapped_o1
             _, headers, answer = self._sharing_api_json("map", "create", check=200, login="owner1:owner1pw", json_dict=json_dict)
 
             # get item as user1 -> ok
