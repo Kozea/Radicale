@@ -2,6 +2,7 @@
 
 ## 3.9.3.dev
 + Add: [auth] configurable upper and lower bounds for constant execution time padding for failed logins
+* Change: dependency PyPI/libpass replaced with PyPI/passlib >= 1.9.5 on Python >= 3.11, keeping PyPI/libpass >= 1.9.3 on older versions (both provide the module name "passlib"); when upgrading on Python >= 3.11, remove any previously installed libpass
 * Add: [auth] option to limit concurrent authentication backend calls with configurable limits for total active and waiting requests, active checks per login, and wait time
 * Change: [auth] when both `cache_logins` and `concurrency_limit_enabled` are enabled, cache hits bypass the limiter and concurrent requests with the same credentials are coordinated so only one calls the backend
 * Change: [auth] reimplement cache in class AuthCache using OrderedDict: consistent and more efficient eviction/pruning of expired entries upon each authentication call
@@ -12,6 +13,7 @@
 * Fix: [auth] uses time.monotonic_ns instead of time.time_ns
 * Add: create Webcal subscriptions from CalDAV clients such as Apple Calendar
 * Add: Apple Contacts can sync its My Card designation over CardDAV
+* Doc: Docker Compose example that creates the htpasswd users file from the `RADICALE_USERS` environment variable
 * Fix: Docker images include the `oauth2` and `rabbitmq` extras again (`requests` and `pika` are no longer core dependencies since 3.9.1)
 * Fix: sharing update rejects a JSON `null` path with `400` and treats JSON `null` properties or actions as a clear. Those values used to crash the request with HTTP 500
 * Fix: sharing hide, unhide, enable, and disable report a failed update as `400 Internal Error`. The same failure on update and delete was already `400`, and these actions used to answer `200`

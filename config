@@ -136,10 +136,10 @@
 #ldap_secret_file = /run/secrets/ldap_password
 
 # Filter to search for the LDAP entry of the user to authenticate. It must contain '{0}' as placeholder for the login name.
-#ldap_filter = (&(objectClass=person)(uid={0}))
+#ldap_filter = (cn={0})
 
 # Attribute holding the value to be used as username after authentication
-#ldap_user_attribute = cn
+#ldap_user_attribute =
 
 # Encryption mode to be used. Default: none; one of: none, tls, starttls
 #ldap_security = none

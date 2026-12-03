@@ -20,6 +20,7 @@
 import contextlib
 import logging
 import os
+import shlex
 import signal
 import subprocess
 import sys
@@ -32,8 +33,8 @@ from radicale.storage.multifilesystem.base import CollectionBase, StorageBase
 
 def _escape_hook_value(value: str) -> str:
     """Escape a value for the double-quoted shell word a placeholder feeds."""
-    return (value.replace("\\", "\\\\").replace('"', '\\"')
-                 .replace("`", "\\`").replace("$", "\\$"))
+    return (shlex.quote(value.replace("\\", "\\\\").replace('"', '\\"')
+                             .replace("`", "\\`").replace("$", "\\$")))
 
 
 class CollectionPartLock(CollectionBase):

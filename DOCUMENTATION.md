@@ -1419,10 +1419,11 @@ _(>= 3.4.0)_
 LDAP attribute whose value shall be used as the username after successful authentication.
 
 If set, you can use flexible logins in `ldap_filter` and still have consolidated usernames,
-e.g. to allow users to login using mail addresses as an alternative to cn, simply set
+e.g. to allow users to login using mail addresses as an alternative to _cn_ and finally map
+to _uid_, simply set (example):
 ```ini
-ldap_filter = (&(objectclass=inetOrgPerson)(|(cn={0})(mail={0})))
-ldap_user_attribute = cn
+ldap_filter = (&(objectClass=inetOrgPerson)(uidNumber>=1000)(|(cn={0})(*mail*={0})))
+ldap_user_attribute = uid
 ```
 Even for simple filter setups, it is recommended to set it in order to get usernames exactly
 as they are stored in LDAP and to avoid inconsistencies in the upper-/lower-case spelling of the
@@ -1433,6 +1434,9 @@ authentication would return the mapped username while cached authentications wou
 login name as provided by the client.
 
 Default: (unset, in which case the login name is directly used as the username)
+
+> [!CAUTION]
+> Never define an attribute which is able to be changed by user, otherwise user can map itself to another user
 
 ##### ldap_security
 
@@ -3604,6 +3608,64 @@ Here are the steps to install Radicale via Docker Compose:
     ```bash
     $ docker compose down
     ```
+
+##### Users from an environment variable
+
+Instead of mounting a `users` file, Docker Compose can create it from an
+environment variable with a
+[secret](https://docs.docker.com/reference/compose-file/secrets/). The file
+is created again on each start, so the variable stays the only place to
+edit users. The image does not need any change:
+
+```yaml
+services:
+  radicale:
+    image: ghcr.io/kozea/radicale:stable
+    ports:
+      - 5232:5232
+    volumes:
+      - ./data:/var/lib/radicale
+    secrets:
+      - users
+    command:
+      - --hosts=0.0.0.0:5232,[::]:5232
+      - --auth-type=htpasswd
+      - --auth-htpasswd-filename=/run/secrets/users
+
+secrets:
+  users:
+    environment: RADICALE_USERS
+```
+
+`RADICALE_USERS` holds the content of an htpasswd file, one `user:password`
+line per user. Put it in a `.env` file next to `compose.yaml`, in single
+quotes so that Compose leaves the `$` of the hashes alone:
+
+```
+RADICALE_USERS='alice:$2y$05$...
+bob:$2y$05$...'
+```
+
+Generate a line with the `htpasswd` tool shipped in the image:
+
+```bash
+$ docker run --rm --entrypoint htpasswd ghcr.io/kozea/radicale:stable -nbB alice 'password'
+```
+
+With the default `htpasswd_encryption = autodetect`, a line with a plain-text
+password works too, but it is not recommended.
+
+Options given on the command line override the configuration file, so this
+works alongside a mounted `/etc/radicale/config`. On Kubernetes, a `Secret`
+mounted as a file and passed with `--auth-htpasswd-filename` does the same.
+
+Without Compose, `docker run` cannot turn a variable into a file. Mount the
+users file instead, at the default `htpasswd_filename`:
+
+```bash
+$ docker run -p 5232:5232 -v ./users:/etc/radicale/users:ro ghcr.io/kozea/radicale:stable \
+    --hosts=0.0.0.0:5232,[::]:5232 --auth-type=htpasswd
+```
 
 ##### Available tags
 
