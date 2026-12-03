@@ -369,6 +369,21 @@ class TestAuthServers(BaseTest):
             assert _principal(self, "a*:secret", check=401) == ""
 
     @pytest.mark.skipif(skip_ldap3 is True, reason="No LDAP module 'ldap3' found")
+    def test_ldap3_login_groups_user_attribute_invalid_user_format(self) -> None:
+        directory = _MockLdap()
+        directory.add(OWNER_DN, uid="owner", cn="Forename Surename", userPassword="secret", memberOf=[
+            "cn=family,ou=groups,dc=example,dc=com",
+            "cn=staff,ou=groups,dc=example,dc=com",
+        ])
+        self._configure_ldap3(ldap_user_attribute="cn", ldap_groups_attribute="memberOf", ldap_filter="(uid={0})")
+        with directory.patch():
+            assert _principal(self, "owner:secret") == "/Forename%20Surename/"
+
+        self.configure({"server": {"validate_user_value": "strict"}})
+        with directory.patch():
+            assert _principal(self, "owner:secret", check=401) == ""
+
+    @pytest.mark.skipif(skip_ldap3 is True, reason="No LDAP module 'ldap3' found")
     @pytest.mark.parametrize("cache_logins", [False, True])
     def test_ldap3_login_cache_preserves_mapped_identity_and_groups(
             self, monkeypatch, cache_logins) -> None:
