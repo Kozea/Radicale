@@ -1890,7 +1890,8 @@ Load the rules from a file.</p></li>
 <section class="level5" id="permit_delete_collection">
 <h5>permit_delete_collection <a class="headerlink" href="#permit_delete_collection">&para;</a></h5>
 <p><em>(&gt;= 3.1.9)</em></p>
-<p>Global permission to delete complete collections.</p>
+<p>Global permission to delete complete collections. Moving or renaming
+a collection (<code>MOVE</code>) is treated as a delete.</p>
 <ul>
 <li>If <code>False</code> it can be explicitly granted per collection by
 <em>rights</em> permissions: <code>D</code></li>
@@ -3164,9 +3165,9 @@ returns one <code>VFREEBUSY</code></li>
 <li><strong>W:</strong> write collections (excluding address books and
 calendars)</li>
 <li><strong>w:</strong> write address book and calendar collections</li>
-<li><strong>D:</strong> allow deleting a collection in case
+<li><strong>D:</strong> allow deleting (or moving) a collection in case
 <code>permit_delete_collection=False</code> <em>(&gt;= 3.3.0)</em></li>
-<li><strong>d:</strong> deny deleting a collection in case
+<li><strong>d:</strong> deny deleting (or moving) a collection in case
 <code>permit_delete_collection=True</code> <em>(&gt;= 3.3.0)</em></li>
 <li><strong>O:</strong> allow overwriting a collection in case
 <code>permit_overwrite_collection=False</code> <em>(&gt;=
