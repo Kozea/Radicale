@@ -31,15 +31,23 @@ urls = {Homepage = "https://radicale.org/"}
 requires-python = ">=3.9.0"
 dependencies = [
     "defusedxml",
-    # passlib 1.9.5 requires Python >= 3.11, libpass covers older versions (same module name "passlib")
-    "passlib>=1.9.5; python_version>='3.11'",
-    "libpass>=1.9.3; python_version<'3.11'",
+    "passlib>=1.9.6",
     "vobject>=0.9.6",
 ]
 
 
 [project.optional-dependencies]
-test = ["pytest>=7", "waitress", "bcrypt>=5.1.0; python_version>='3.11'", "bcrypt<5.1.0; python_version<'3.11'", "argon2-cffi", "pam", "ldap3", "hypercorn>=0.17", "cheroot>=8.5.0", "pika>=1.1.0", "requests"]
+test = ["pytest>=7",
+        "waitress",
+        "bcrypt>=5.1.0; python_version>='3.11'", "bcrypt<5.1.0; python_version<'3.11'",
+        "argon2-cffi",
+        "pam",
+        "ldap3",
+        "hypercorn>=0.17",
+        "cheroot>=8.5.0",
+        "pika>=1.1.0",
+        "requests",
+]
 h2 = ["hypercorn>=0.17"]
 cheroot = ["cheroot>=8.5.0"]
 bcrypt = ["bcrypt>=5.1.0; python_version>='3.11'", "bcrypt<5.1.0; python_version<'3.11'"]
