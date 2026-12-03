@@ -574,6 +574,12 @@ class Application(ApplicationPartDelete, ApplicationPartHead,
                 user = ""
             else:
                 (user, user_groups, info) = self._auth.login(login, password, context)
+                if (len(user) > 0) and (user != login):
+                    # re-check from authentication system returned user
+                    if not app_base._check_user_format(self._storage, user, self._validate_user_value, self._urldecode_username):
+                        info = "returned username %r from authentication backend not compliant to %r" % (user, self._validate_user_value)
+                        user = ""
+
         request_info: dict = {
                               "method": request_method,
                               "login": login, # not 'user' in this step
