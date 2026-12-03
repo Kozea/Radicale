@@ -306,6 +306,13 @@ permissions: RrWw""")
         assert "DTEND;TZID=Mitteleuropäische Zeit :20260701T183000" not in answer
         assert "DTEND;TZID=Mitteleuropäische Zeit:20260701T183000" in answer
 
+    def test_add_event_never(self) -> None:
+        """Add an event which never happens."""
+        self.mkcalendar("/calendar.ics/")
+        event = get_file_content("event_never.ics")
+        path = "/calendar.ics/event_never.ics"
+        self.put(path, event, check=400)
+
     def test_add_event_with_desc_ok(self) -> None:
         """Add an event."""
         self.mkcalendar("/calendar.ics/")

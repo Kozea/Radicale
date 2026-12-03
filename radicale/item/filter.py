@@ -20,6 +20,7 @@
 # along with Radicale.  If not, see <http://www.gnu.org/licenses/>.
 
 
+import calendar
 import logging
 import math
 import sys
@@ -107,6 +108,93 @@ def _capped_iter(iterable: Iterable[date], limit: int) -> Iterator[date]:
                 "enumeration of recurrence rule", limit)
             return
         yield value
+
+
+RRULE_PROBE_YEARS: int = 400  # Gregorian calendar repeats every 400 years
+
+_RRULE_WEEKDAYS: tuple = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
+_RRULE_DATE_PARTS: tuple = ("BYMONTH", "BYMONTHDAY", "BYYEARDAY",
+                            "BYWEEKNO", "BYDAY")
+
+
+def _rrule_parts(rrule_value: str) -> dict:
+    parts: dict = {}
+    for chunk in rrule_value.split(";"):
+        if not chunk:
+            continue
+        key, _, value = chunk.partition("=")
+        parts[key.strip().upper()] = [v for v in value.split(",") if v]
+    return parts
+
+
+def _rrule_ints(values: list) -> list:
+    return [int(v) for v in values]
+
+
+def _rrule_weekdays(byday: list) -> list:
+    # Strip ordinals ("-1FR" -> "FR"): this can only cause false negatives
+    # of the probe, never a false rejection.
+    result = []
+    for day in byday:
+        day = day.strip().upper()
+        for weekday in _RRULE_WEEKDAYS:
+            if day.endswith(weekday):
+                result.append(weekday)
+                break
+    return result
+
+
+def _rrule_date_matches(day: date, parts: dict) -> bool:
+    if "BYMONTH" in parts and day.month not in _rrule_ints(parts["BYMONTH"]):
+        return False
+    if "BYMONTHDAY" in parts:
+        month_days = calendar.monthrange(day.year, day.month)[1]
+        allowed = {d if d > 0 else month_days + 1 + d
+                   for d in _rrule_ints(parts["BYMONTHDAY"])}
+        if day.day not in allowed:
+            return False
+    if "BYYEARDAY" in parts:
+        year_days = 366 if calendar.isleap(day.year) else 365
+        year_day = day.timetuple().tm_yday
+        allowed = {d if d > 0 else year_days + 1 + d
+                   for d in _rrule_ints(parts["BYYEARDAY"])}
+        if year_day not in allowed:
+            return False
+    if "BYWEEKNO" in parts:
+        # ISO week numbers assume WKST=MO; skip the probe for other WKST
+        # (the occurrence cap remains the guard there).
+        if (parts.get("WKST", ["MO"])[0].upper() == "MO"
+                and day.isocalendar()[1] not in _rrule_ints(parts["BYWEEKNO"])):
+            return False
+    if "BYDAY" in parts and _RRULE_WEEKDAYS[day.weekday()] not in _rrule_weekdays(parts["BYDAY"]):
+        return False
+    return True
+
+
+def probe_rrule_satisfiable(rrule_value: str, dtstart: date) -> bool:
+    """Check whether the date-level parts of a recurrence rule can match
+    any date within 400 years of DTSTART.
+
+    The Gregorian calendar repeats every 400 years, so scanning 400 years
+    is a complete test for BYMONTH/BYMONTHDAY/BYYEARDAY/BYWEEKNO and
+    non-ordinal BYDAY. Omitted INTERVAL/BYSETPOS can only cause false
+    negatives of the probe, never a false rejection. Time-level parts
+    (BYHOUR/BYMINUTE/BYSECOND) are irrelevant at date granularity.
+
+    """
+    parts = _rrule_parts(rrule_value)
+    if not any(key in parts for key in _RRULE_DATE_PARTS):
+        return True
+    for offset in range(RRULE_PROBE_YEARS):
+        year = dtstart.year + offset
+        months = (_rrule_ints(parts["BYMONTH"]) if "BYMONTH" in parts
+                  else range(1, 13))
+        for month in months:
+            _, month_days = calendar.monthrange(year, month)
+            for day_of_month in range(1, month_days + 1):
+                if _rrule_date_matches(date(year, month, day_of_month), parts):
+                    return True
+    return False
 
 
 def comp_match(item: "item.Item", filter_: ET.Element, level: int = 0,
@@ -323,6 +411,21 @@ def visit_time_ranges(vobject_item: vobject.base.Component, child_name: str,
 
     def getrruleset(child: vobject.base.Component, ignore: Sequence[date]
                     ) -> Tuple[Iterable[date], bool]:
+        # Skip expansion entirely for rules whose date-level parts can
+        # never match (see probe_rrule_satisfiable): the generator yields
+        # nothing, so the occurrence cap in _capped_iter never trips,
+        # while dateutil internally scans toward the far future.
+        for rrule in child.contents.get("rrule", []):
+            dtstart_comp = getattr(child, "dtstart", None)
+            if dtstart_comp is None:
+                continue
+            dtstart_value = dtstart_comp.value
+            dtstart_probe = (dtstart_value.date() if isinstance(dtstart_value, datetime)
+                             else dtstart_value)
+            if not probe_rrule_satisfiable(rrule.value, dtstart_probe):
+                logger.warning("item/filter: unsatisfiable recurrence rule %r (no occurrence within %d years of DTSTART), skipping expansion",
+                               rrule.value, RRULE_PROBE_YEARS)
+                return (), False
         infinite = False
         for rrule in child.contents.get("rrule", []):
             if (";UNTIL=" not in rrule.value.upper() and
