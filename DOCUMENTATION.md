@@ -3695,27 +3695,26 @@ $ docker run -p 5232:5232 -v ./users:/etc/radicale/users:ro ghcr.io/kozea/radica
 
 Radicale has been packaged for:
 
-* [ArchLinux](https://www.archlinux.org/packages/community/any/radicale/) by
+* [ArchLinux](https://www.archlinux.org/packages/extra/any/radicale/) by
   David Runge
 * [Debian](https://packages.debian.org/radicale) by Jonas Smedegaard
   * see also [Wiki/Installing on Debian or Ubuntu Linux](https://github.com/Kozea/Radicale/wiki/Installing-on-Debian-or-Ubuntu-Linux)
-* [Ubuntu](http://packages.ubuntu.com/radicale) by the MOTU and Jonas
+* [Ubuntu](https://packages.ubuntu.com/radicale) by the MOTU and Jonas
   Smedegaard
   * see also [Wiki/Installing on Debian or Ubuntu Linux](https://github.com/Kozea/Radicale/wiki/Installing-on-Debian-or-Ubuntu-Linux)
 * [Gentoo](https://packages.gentoo.org/packages/www-apps/radicale)
   by René Neumann, Maxim Koltsov and Manuel Rüger
 * [Fedora/EnterpriseLinux](https://src.fedoraproject.org/rpms/radicale) by Jorti
   and Peter Bieringer
-* [Mageia](http://madb.mageia.org/package/show/application/0/name/radicale)
+* [Mageia](https://madb.mageialinux-online.org/show?distribution=cauldron&architecture=x86_64&graphical=0&rpm=radicale&exact=1)
   by Jani Välimaa
-* [OpenBSD](http://openports.se/productivity/radicale) by Sergey Bronnikov,
+* [OpenBSD](https://openports.eu/ports/productivity/radicale) by Sergey Bronnikov,
   Stuart Henderson and Ian Darwin
-* [openSUSE](http://software.opensuse.org/package/Radicale?search_term=radicale)
+* [openSUSE](https://software.opensuse.org/package/Radicale)
   by Ákos Szőts and Rueckert
-* [PyPM](http://code.activestate.com/pypm/radicale/)
-* [Slackware](http://schoepfer.info/slackware.xhtml#packages-network) by
+* [Slackware](https://schoepfer.info/slackware.xhtml#packages-network) by
   Johannes Schöpfer
-* [Trisquel](http://packages.trisquel.info/search?searchon=names&keywords=radicale)
+* [Trisquel](https://packages.trisquel.org/search?keywords=radicale)
 
 Radicale is also
 [available on Cloudron](https://cloudron.io/button.html?app=org.radicale.cloudronapp2).
