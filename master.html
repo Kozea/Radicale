@@ -3509,6 +3509,52 @@ or detailed <a href="#configuration">Configuration</a></p></li>
 <p>To stop the container, run this from the current directory:</p>
 <div class="sourceCode" id="cb78"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb78-1"><a aria-hidden="true" href="#cb78-1" tabindex="-1"></a><span class="ex">$</span> docker compose down</span></code></pre></div></li>
 </ol>
+<section class="level5" id="users-from-an-environment-variable">
+<h5>Users from an environment variable <a class="headerlink" href="#users-from-an-environment-variable">&para;</a></h5>
+<p>Instead of mounting a <code>users</code> file, Docker Compose can
+create it from an environment variable with a <a href="https://docs.docker.com/reference/compose-file/secrets/">secret</a>.
+The file is created again on each start, so the variable stays the only
+place to edit users. The image does not need any change:</p>
+<div class="sourceCode" id="cb79"><pre class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb79-1"><a aria-hidden="true" href="#cb79-1" tabindex="-1"></a><span class="fu">services</span><span class="kw">:</span></span>
+<span id="cb79-2"><a aria-hidden="true" href="#cb79-2" tabindex="-1"></a><span class="at">  </span><span class="fu">radicale</span><span class="kw">:</span></span>
+<span id="cb79-3"><a aria-hidden="true" href="#cb79-3" tabindex="-1"></a><span class="at">    </span><span class="fu">image</span><span class="kw">:</span><span class="at"> ghcr.io/kozea/radicale:stable</span></span>
+<span id="cb79-4"><a aria-hidden="true" href="#cb79-4" tabindex="-1"></a><span class="at">    </span><span class="fu">ports</span><span class="kw">:</span></span>
+<span id="cb79-5"><a aria-hidden="true" href="#cb79-5" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> 5232:5232</span></span>
+<span id="cb79-6"><a aria-hidden="true" href="#cb79-6" tabindex="-1"></a><span class="at">    </span><span class="fu">volumes</span><span class="kw">:</span></span>
+<span id="cb79-7"><a aria-hidden="true" href="#cb79-7" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> ./data:/var/lib/radicale</span></span>
+<span id="cb79-8"><a aria-hidden="true" href="#cb79-8" tabindex="-1"></a><span class="at">    </span><span class="fu">secrets</span><span class="kw">:</span></span>
+<span id="cb79-9"><a aria-hidden="true" href="#cb79-9" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> users</span></span>
+<span id="cb79-10"><a aria-hidden="true" href="#cb79-10" tabindex="-1"></a><span class="at">    </span><span class="fu">command</span><span class="kw">:</span></span>
+<span id="cb79-11"><a aria-hidden="true" href="#cb79-11" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> --hosts=0.0.0.0:5232,[::]:5232</span></span>
+<span id="cb79-12"><a aria-hidden="true" href="#cb79-12" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> --auth-type=htpasswd</span></span>
+<span id="cb79-13"><a aria-hidden="true" href="#cb79-13" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> --auth-htpasswd-filename=/run/secrets/users</span></span>
+<span id="cb79-14"><a aria-hidden="true" href="#cb79-14" tabindex="-1"></a></span>
+<span id="cb79-15"><a aria-hidden="true" href="#cb79-15" tabindex="-1"></a><span class="fu">secrets</span><span class="kw">:</span></span>
+<span id="cb79-16"><a aria-hidden="true" href="#cb79-16" tabindex="-1"></a><span class="at">  </span><span class="fu">users</span><span class="kw">:</span></span>
+<span id="cb79-17"><a aria-hidden="true" href="#cb79-17" tabindex="-1"></a><span class="at">    </span><span class="fu">environment</span><span class="kw">:</span><span class="at"> RADICALE_USERS</span></span></code></pre></div>
+<p><code>RADICALE_USERS</code> holds the content of an htpasswd file,
+one <code>user:password</code> line per user. Put it in a
+<code>.env</code> file next to <code>compose.yaml</code>, in single
+quotes so that Compose leaves the <code>$</code> of the hashes
+alone:</p>
+<pre><code>RADICALE_USERS='alice:$2y$05$...
+bob:$2y$05$...'</code></pre>
+<p>Generate a line with the <code>htpasswd</code> tool shipped in the
+image:</p>
+<div class="sourceCode" id="cb81"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb81-1"><a aria-hidden="true" href="#cb81-1" tabindex="-1"></a><span class="ex">$</span> docker run <span class="at">--rm</span> <span class="at">--entrypoint</span> htpasswd ghcr.io/kozea/radicale:stable <span class="at">-nbB</span> alice <span class="st">'password'</span></span></code></pre></div>
+<p>With the default <code>htpasswd_encryption = autodetect</code>, a
+line with a plain-text password works too, but it is not
+recommended.</p>
+<p>Options given on the command line override the configuration file, so
+this works alongside a mounted <code>/etc/radicale/config</code>. On
+Kubernetes, a <code>Secret</code> mounted as a file and passed with
+<code>--auth-htpasswd-filename</code> does the same.</p>
+<p>Without Compose, <code>docker run</code> cannot turn a variable into
+a file. Mount the users file instead, at the default
+<code>htpasswd_filename</code>:</p>
+<div class="sourceCode" id="cb82"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb82-1"><a aria-hidden="true" href="#cb82-1" tabindex="-1"></a><span class="ex">$</span> docker run <span class="at">-p</span> 5232:5232 <span class="at">-v</span> ./users:/etc/radicale/users:ro ghcr.io/kozea/radicale:stable <span class="dt">\</span></span>
+<span id="cb82-2"><a aria-hidden="true" href="#cb82-2" tabindex="-1"></a>    <span class="at">--hosts</span><span class="op">=</span>0.0.0.0:5232,<span class="pp">[</span><span class="ss">::</span><span class="pp">]</span>:5232 <span class="at">--auth-type</span><span class="op">=</span>htpasswd</span></code></pre></div>
+</section>
 <section class="level5" id="available-tags">
 <h5>Available tags <a class="headerlink" href="#available-tags">&para;</a></h5>
 <ul>
