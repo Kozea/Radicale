@@ -45,8 +45,10 @@ def _visit(body, range_fn, infinity_fn):
     ("FREQ=DAILY;BYMONTH=2;BYMONTHDAY=31;COUNT=1", datetime.date(2025, 1, 1)),
     # 30-day months with month-day 31.
     ("FREQ=MONTHLY;BYMONTHDAY=31;BYMONTH=4,6,9,11;COUNT=1", datetime.date(2025, 1, 1)),
-    # Negative BYMONTHDAY beyond the shortest month.
-    ("FREQ=MONTHLY;BYMONTHDAY=-31;COUNT=1", datetime.date(2025, 1, 1)),
+    # Negative BYMONTHDAY beyond the shortest month: -32 would need a
+    # 32-day month, which never exists (-31 would just be day 1 of a
+    # 31-day month).
+    ("FREQ=MONTHLY;BYMONTHDAY=-32;COUNT=1", datetime.date(2025, 1, 1)),
     # Time-level frequency with unsatisfiable date parts.
     ("FREQ=MINUTELY;BYMONTHDAY=31;BYMONTH=2;COUNT=1", datetime.date(2025, 1, 1)),
 ])
