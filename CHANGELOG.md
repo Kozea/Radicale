@@ -30,6 +30,7 @@
 * Fix: log an HTTP 4xx response at error, except the statuses and methods already logged at notice
 * Fix: sharing resolver-by-map skip for existing path
 * Feature: sharing: add new option permit_create_map_for_group (default: False) and permissions 'G' and 'g' for fine granular control of share-by-map for groups
+* Adjust: sharing/update: change of User is only supported for sharing-by-group, reject change of PathMapped
 
 ## 3.9.2
 * Fix: [server] report an inactive SSL protocol before assigning version 0
