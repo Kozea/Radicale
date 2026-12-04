@@ -147,6 +147,8 @@ def decode_request(configuration: "config.Configuration",
 def read_raw_request_body(configuration: "config.Configuration",
                           environ: types.WSGIEnviron) -> bytes:
     content_length = int(environ.get("CONTENT_LENGTH") or 0)
+    if content_length < 0:
+        raise RuntimeError("Invalid content length: %d" % content_length)
     if not content_length:
         return b""
     content = environ["wsgi.input"].read(content_length)

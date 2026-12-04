@@ -298,6 +298,17 @@ class TestApplicationLimits(BaseTest):
             "PUT", "/calendar.ics/event.ics", data="0123456789", check=413)
         assert body == "Request body too large."
 
+    def test_negative_content_length_returns_400(self) -> None:
+        # A negative value is not greater than max_content_length, so the
+        # 413 check used to pass it through to read(-1) (read until EOF).
+        self.configure({
+            "auth": {"type": "none"},
+            "rights": {"type": "owner_only"},
+            "server": {"_internal_server": "True"}})
+        _status, _headers, body = self.request(
+            "PROPFIND", "/", content_length="-1", check=400)
+        assert body == "Bad Request"
+
 
 class TestWebdavErrors(BaseTest):
 
@@ -765,6 +776,16 @@ class TestStorageAndDecoding(BaseTest):
 
         list(self.application(environ, start_response))
         assert status["code"] == 400
+
+    def test_negative_content_length_is_rejected_by_body_reader(self) -> None:
+        # External WSGI servers skip the application's 413 gate, so the body
+        # reader has to reject a negative length instead of calling read(-1).
+        environ: dict[str, Any] = {}
+        wsgiref.util.setup_testing_defaults(environ)
+        environ["CONTENT_LENGTH"] = "-1"
+        environ["wsgi.input"] = BytesIO(b"")
+        with pytest.raises(RuntimeError, match="Invalid content length"):
+            httputils.read_raw_request_body(self.configuration, dict(environ))
 
     def test_orphan_item_cache_file_is_removed(self) -> None:
         collection = self._collection()

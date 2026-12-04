@@ -667,7 +667,14 @@ class Application(ApplicationPartDelete, ApplicationPartHead,
 
         if self._internal_server:
             # Verify content length
-            content_length = int(environ.get("CONTENT_LENGTH") or 0)
+            try:
+                content_length = int(environ.get("CONTENT_LENGTH") or 0)
+            except ValueError:
+                content_length = -1
+            if content_length < 0:
+                logger.info("Invalid request body length: %r",
+                            environ.get("CONTENT_LENGTH"))
+                return response(*httputils.BAD_REQUEST)
             if content_length:
                 if (self._max_content_length > 0 and
                         content_length > self._max_content_length):
