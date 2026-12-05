@@ -1430,6 +1430,10 @@ Even for simple filter setups, it is recommended to set it in order to get usern
 as they are stored in LDAP and to avoid inconsistencies in the upper-/lower-case spelling of the
 login names.
 
+The attribute used must contain exactly one value, and this value must uniquely identify the
+DN of the user. If this is not the case, authentication of the users affected by such an
+insecure LDAP configuration will fail.
+
 Since 3.9.3, cached logins use the username returned by LDAP. In earlier versions, only backend
 authentication would return the mapped username while cached authentications would use the cached
 login name as provided by the client.
