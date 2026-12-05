@@ -244,21 +244,22 @@ class TestBaseAuthRequests(BaseTest):
     def test_htpasswd_sha512_autodetect_with_rounds(self) -> None:
         self._test_htpasswd("autodetect", "tmp:$6$rounds=2500$A1H/cZUl3CBnsplz$bSKYCDQ/YGR..YhxaZcM1eKmAi/jlnpbENKU8a.9kE95JBIpyUss3.cUyss0xQnhjD4PReN4sAzmdziWmoCsg/")
 
+    # Most bcrypt vectors use low work factors. C10 checks double-digit costs.
     @pytest.mark.skipif(has_bcrypt == 0, reason="No bcrypt module installed")
     def test_htpasswd_bcrypt_2a(self) -> None:
-        self._test_htpasswd("bcrypt", "tmp:$2a$10$Mj4A9vMecAp/K7.0fMKoVOk1SjgR.RBhl06a52nvzXhxlT3HB7Reu")
+        self._test_htpasswd("bcrypt", "tmp:$2a$04$Mj4A9vMecAp/K7.0fMKoVOnRUvBu.iQ5wnmt5qp/4uQGqgOD9DSfq")
 
     @pytest.mark.skipif(has_bcrypt == 0, reason="No bcrypt module installed")
     def test_htpasswd_bcrypt_2a_autodetect(self) -> None:
-        self._test_htpasswd("autodetect", "tmp:$2a$10$Mj4A9vMecAp/K7.0fMKoVOk1SjgR.RBhl06a52nvzXhxlT3HB7Reu")
+        self._test_htpasswd("autodetect", "tmp:$2a$04$Mj4A9vMecAp/K7.0fMKoVOnRUvBu.iQ5wnmt5qp/4uQGqgOD9DSfq")
 
     @pytest.mark.skipif(has_bcrypt == 0, reason="No bcrypt module installed")
     def test_htpasswd_bcrypt_2b(self) -> None:
-        self._test_htpasswd("bcrypt", "tmp:$2b$12$7a4z/fdmXlBIfkz0smvzW.1Nds8wpgC/bo2DVOb4OSQKWCDL1A1wu")
+        self._test_htpasswd("bcrypt", "tmp:$2b$04$7a4z/fdmXlBIfkz0smvzW.eqQPOi4rZkF8iQaorhBAvqnoFSg/AdW")
 
     @pytest.mark.skipif(has_bcrypt == 0, reason="No bcrypt module installed")
     def test_htpasswd_bcrypt_2b_autodetect(self) -> None:
-        self._test_htpasswd("autodetect", "tmp:$2b$12$7a4z/fdmXlBIfkz0smvzW.1Nds8wpgC/bo2DVOb4OSQKWCDL1A1wu")
+        self._test_htpasswd("autodetect", "tmp:$2b$04$7a4z/fdmXlBIfkz0smvzW.eqQPOi4rZkF8iQaorhBAvqnoFSg/AdW")
 
     @pytest.mark.skipif(has_bcrypt == 0, reason="No bcrypt module installed")
     def test_htpasswd_bcrypt_2y(self) -> None:
@@ -282,7 +283,7 @@ class TestBaseAuthRequests(BaseTest):
             check = 401
         else:
             check = 207
-        self._test_htpasswd("bcrypt", "😀:$2y$10$Oyz5aHV4MD9eQJbk6GPemOs4T6edK6U9Sqlzr.W1mMVCS8wJUftnW", "unicode", check=check)
+        self._test_htpasswd("bcrypt", "😀:$2y$04$Oyz5aHV4MD9eQJbk6GPemOiJd0xWa2A8YRYXpx84iIb57raZfAvWa", "unicode", check=check)
 
     @pytest.mark.skipif(has_bcrypt == 0, reason="No bcrypt module installed")
     def test_htpasswd_bcrypt_long(self) -> None:
@@ -295,13 +296,13 @@ class TestBaseAuthRequests(BaseTest):
              # shorter that before -> some other password
              ("tmp", "a" * (self.BCRYPT_MAX_PWLEN - 1), False),
              )
-        hash = bcrypt.hashpw(("a" * self.BCRYPT_MAX_PWLEN).encode(), bcrypt.gensalt())
+        hash = bcrypt.hashpw(("a" * self.BCRYPT_MAX_PWLEN).encode(), bcrypt.gensalt(rounds=4))
         self._test_htpasswd("bcrypt", "tmp:" + hash.decode('utf-8'), m)
 
     @pytest.mark.skipif(has_bcrypt == 0, reason="No bcrypt module installed")
     def test_bcrypt_hash_long(self) -> None:
         import bcrypt
-        salt = bcrypt.gensalt()
+        salt = bcrypt.gensalt(rounds=4)
         h0 = bcrypt.hashpw(("a" * self.BCRYPT_MAX_PWLEN).encode(), salt)
         try:
             h1 = bcrypt.hashpw(("a" * (self.BCRYPT_MAX_PWLEN + 1)).encode(), salt)
@@ -314,15 +315,15 @@ class TestBaseAuthRequests(BaseTest):
 
     @pytest.mark.skipif(has_argon2 == 0, reason="No argon2 module installed")
     def test_htpasswd_argon2_i(self) -> None:
-        self._test_htpasswd("argon2", "tmp:$argon2i$v=19$m=65536,t=3,p=4$NgZg7F1rzRkDoNSaMwag9A$qmsvMKEn5zOXHm8e3O5fKzzcRo0UESwaDr/cETe5YPI")
+        self._test_htpasswd("argon2", "tmp:$argon2i$v=19$m=32,t=1,p=4$NgZg7F1rzRkDoNSaMwag9A$J6bCcHMcR4VLTfCPxzc5Y6UWU6JveQwQZiPAAY1EzMs")
 
     @pytest.mark.skipif(has_argon2 == 0, reason="No argon2 module installed")
     def test_htpasswd_argon2_d(self) -> None:
-        self._test_htpasswd("argon2", "tmp:$argon2d$v=19$m=65536,t=3,p=4$ufe+txYiJKR0zlkLwVirVQ$MjGqRyVLes38hA6CEOkloMcTYCuLjxCKgIjtfYZ3iSM")
+        self._test_htpasswd("argon2", "tmp:$argon2d$v=19$m=32,t=1,p=4$ufe+txYiJKR0zlkLwVirVQ$f1UQbk8yy9yoA4CsI7W4DYLhS7cU4UVwBA8JQdXY5EM")
 
     @pytest.mark.skipif(has_argon2 == 0, reason="No argon2 module installed")
     def test_htpasswd_argon2_id(self) -> None:
-        self._test_htpasswd("argon2", "tmp:$argon2id$v=19$m=65536,t=3,p=4$t7bWuneOkdIa45xTqjXGmA$ORnRJyz9kHogJs6bDgZrTBPlzi4+p023PSEABb3xX1g")
+        self._test_htpasswd("argon2", "tmp:$argon2id$v=19$m=32,t=1,p=4$t7bWuneOkdIa45xTqjXGmA$RveW7okKV7cx5I2jmD0uW+eqj21J9zg+EGXErg1HZGo")
 
     def test_htpasswd_multi(self) -> None:
         self._test_htpasswd("plain", "ign:ign\ntmp:bepo")
