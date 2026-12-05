@@ -1,9 +1,9 @@
 # Changelog
 
-## 3.9.3.dev
+## 3.9.3
 * Fix: [rights] from_file: the rights file is read as UTF-8, with or without a BOM, like configuration files. It used to be read with the locale encoding, so on Windows with a legacy code page, or another non-UTF-8 locale, a non-ASCII rule failed to load or silently did not match. A rights file saved in a legacy encoding has to be converted to UTF-8
 * Fix: configuration files are read as UTF-8, with or without a BOM. They used to be read with the locale encoding, so on Windows with a legacy code page (cp1252, cp949), or another non-UTF-8 locale, a non-ASCII value failed to load or was decoded to different characters. A configuration file saved in a legacy encoding has to be converted to UTF-8
-+ Add: [auth] configurable upper and lower bounds for constant execution time padding for failed logins
+* Add: [auth] configurable upper and lower bounds for constant execution time padding for failed logins
 * Change: dependency PyPI/libpass replaced with PyPI/passlib >= 1.9.6
 * Add: [auth] option to limit concurrent authentication backend calls with configurable limits for total active and waiting requests, active checks per login, and wait time
 * Change: [auth] when both `cache_logins` and `concurrency_limit_enabled` are enabled, cache hits bypass the limiter and concurrent requests with the same credentials are coordinated so only one calls the backend
