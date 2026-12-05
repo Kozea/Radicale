@@ -213,6 +213,31 @@ class Auth(auth.BaseAuth):
             user_dn = user_entry[0]
             logger.debug("_login2 found LDAP user DN %s", user_dn)
 
+            if self._ldap_user_attr:
+                """Check that ldap_user_attr does contain exactly one value"""
+                if len(user_entry[1][self._ldap_user_attr]) != 1:
+                    logger.debug("_login2 ldap_user_attribute in DN '%s' does not contain exactly one value", user_dn)
+                    return auth.NO_LOGIN_NO_GROUPS
+
+                """Check that we only have exactly one account which has the value of ldap_user_attr"""
+                wildcard_ldap_filter = self._ldap_filter.format('*')
+                logger.debug("_login2 wildcard_ldap_filter = '%s'", wildcard_ldap_filter)
+                user_attr_value = user_entry[1][self._ldap_user_attr][0]
+                user_attr_value = user_attr_value.decode('utf-8')
+                res = conn.search_s(
+                    self._ldap_base,
+                    self.ldap.SCOPE_SUBTREE,
+                    filterstr="(&{0}({1}={2}))".format(
+                        wildcard_ldap_filter,
+                        self.ldap.filter.escape_filter_chars(self._ldap_user_attr),
+                        self.ldap.filter.escape_filter_chars(user_attr_value)),
+                    attrlist=['1.1']
+                )
+                """User could not be found unambiguously"""
+                if len(res) != 1:
+                    logger.debug("_login2 ldap_user_attr value '%s' does not uniquely identify DN '%s'", user_attr_value, user_dn)
+                    return auth.NO_LOGIN_NO_GROUPS
+
             """Let's collect the groups of the user."""
             groupDNs = []
             if self._ldap_groups_attr:
@@ -343,6 +368,38 @@ class Auth(auth.BaseAuth):
         user_entry = conn.response[0]
         user_dn = user_entry['dn']
         logger.debug("_login3 found LDAP user DN %s", user_dn)
+
+        if self._ldap_user_attr:
+            """Check that ldap_user_attr does contain exactly one value"""
+            if isinstance(user_entry['attributes'][self._ldap_user_attr], list):
+                if len(user_entry['attributes'][self._ldap_user_attr]) != 1:
+                    logger.debug("_login3 ldap_user_attribute in DN '%s' does not contain exactly one value", user_dn)
+                    return auth.NO_LOGIN_NO_GROUPS
+
+            """Check that we only have exactly one account which has the value of ldap_user_attr"""
+            wildcard_ldap_filter = self._ldap_filter.format('*')
+            if isinstance(user_entry['attributes'][self._ldap_user_attr], list):
+                user_attr_value = user_entry['attributes'][self._ldap_user_attr][0]
+            else:
+                user_attr_value = user_entry['attributes'][self._ldap_user_attr]
+
+            try:
+                conn.search(
+                    search_base=self._ldap_base,
+                    search_filter="(&{0}({1}={2}))".format(
+                        wildcard_ldap_filter,
+                        self.ldap3.utils.conv.escape_filter_chars(self._ldap_user_attr),
+                        self.ldap3.utils.conv.escape_filter_chars(user_attr_value)),
+                    search_scope=self.ldap3.SUBTREE,
+                    attributes=['1.1']
+                )
+            except Exception as e:
+                logger.error("_login3 LDAP search for %s=%s failed: %s", self._ldap_user_attr, user_attr_value, e)
+                return auth.NO_LOGIN_NO_GROUPS
+            """User could not be found unambiguously"""
+            if len(conn.entries) != 1:
+                logger.debug("_login3 ldap_user_attr value '%s' does not uniquely identify DN '%s'", user_attr_value, user_dn)
+                return auth.NO_LOGIN_NO_GROUPS
 
         """Let's collect the groups of the user."""
         groupDNs = []
