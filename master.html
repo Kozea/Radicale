@@ -941,7 +941,8 @@ on command line.</p>
 <p>Radicale can be configured with a configuration file or with command
 line arguments.</p>
 <p>Configuration files have INI-style syntax comprising key-value pairs
-grouped into sections with section headers enclosed in brackets.</p>
+grouped into sections with section headers enclosed in brackets. They
+are read as UTF-8 (a leading BOM is ignored).</p>
 <p>An example configuration file looks like:</p>
 <div class="sourceCode" id="cb41"><pre class="sourceCode ini"><code class="sourceCode ini"><span id="cb41-1"><a aria-hidden="true" href="#cb41-1" tabindex="-1"></a><span class="kw">[server]</span></span>
 <span id="cb41-2"><a aria-hidden="true" href="#cb41-2" tabindex="-1"></a><span class="co"># Bind all addresses</span></span>
@@ -3095,7 +3096,7 @@ books that are direct children of the path <code>/USERNAME/</code>.</p>
 <p>This section describes the format of the rights file for the
 <code>from_file</code> authentication backend. The configuration option
 <code>file</code> in the <code>rights</code> section must point to the
-rights file.</p>
+rights file. The file is read as UTF-8 (a leading BOM is ignored).</p>
 <p>The recommended rights method is <code>owner_only</code>. If access
 is granted to calendars and address books outside the home directory of
 users (that's <code>/USERNAME/</code>), clients will not detect these
