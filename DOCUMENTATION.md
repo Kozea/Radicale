@@ -770,6 +770,7 @@ command line arguments.
 
 Configuration files have INI-style syntax comprising key-value pairs
 grouped into sections with section headers enclosed in brackets.
+They are read as UTF-8 (a leading BOM is ignored).
 
 An example configuration file looks like:
 
@@ -3107,7 +3108,8 @@ Note: requires config/option `permit_delete_collection = True`
 
 This section describes the format of the rights file for the `from_file`
 authentication backend. The configuration option `file` in the `rights`
-section must point to the rights file.
+section must point to the rights file. The file is read as UTF-8
+(a leading BOM is ignored).
 
 The recommended rights method is `owner_only`. If access is granted
 to calendars and address books outside the home directory of users

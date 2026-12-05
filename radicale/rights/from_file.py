@@ -55,7 +55,7 @@ class Rights(rights.BaseRights):
         self._log_rights_rule_doesnt_match_on_debug = configuration.get("logging", "rights_rule_doesnt_match_on_debug")
         rights_config_parser = configparser.ConfigParser()
         try:
-            with open(self._filename, "r") as f:
+            with open(self._filename, "r", encoding="utf-8-sig") as f:
                 rights_config_parser.read_file(f)
             logger.debug("Read rights file")
         except Exception as e:

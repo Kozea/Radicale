@@ -22,11 +22,14 @@ import datetime
 import logging
 import os
 
+import pytest
 import vobject
 
 from radicale import xmlutils
+from radicale.rights import from_file
 from radicale.tests import BaseTest
-from radicale.tests.helpers import busy_event_uid, get_file_content
+from radicale.tests.helpers import (DefaultEncodingOpen, busy_event_uid,
+                                    get_file_content)
 
 
 def _supported_report_name(supported):
@@ -145,6 +148,32 @@ permissions: R""")
         self._test_rights("from_file", "user@domain.test", "/domain.test/", "r", 207)
         self._test_rights("from_file", "user@domain.test", "/tmp/", "r", 403)
         self._test_rights("from_file", "user@domain.test", "/other/", "r", 403)
+
+    @pytest.mark.parametrize("collection, encoding", [
+        ("Łukasz-✨", "utf-8"),
+        ("café", "utf-8"),
+        ("café", "utf-8-sig")])
+    def test_from_file_utf8(self, monkeypatch: pytest.MonkeyPatch,
+                            collection: str, encoding: str) -> None:
+        rights_file_path = os.path.join(self.colpath, "rights")
+        with open(rights_file_path, "w", encoding=encoding) as f:
+            f.write("""[owner]
+user: .+
+collection: {user}(/.*)?
+permissions: RrWw
+[shared]
+user: tmp
+collection: %s(/.*)?
+permissions: Rr""" % collection)
+        # Simulate a legacy locale encoding such as cp1252 or cp949
+        open_ = DefaultEncodingOpen("cp1252")
+        monkeypatch.setattr(from_file, "open", open_, raising=False)
+        self.configure({"rights": {"file": rights_file_path}})
+        # Allowed by the non-ASCII rule, but the collection does not exist
+        self._test_rights("from_file", "tmp", "/%s/sub" % collection, "r", 404)
+        self._test_rights("from_file", "tmp", "/custom/sub", "r", 403)
+        # Every configure() in _test_rights loads the rights file again
+        assert open_.calls > 0
 
     def test_from_file_limited_get(self):
         rights_file_path = os.path.join(self.colpath, "rights")

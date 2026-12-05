@@ -23,7 +23,7 @@ from typing import List, Tuple
 import pytest
 
 from radicale import config, types
-from radicale.tests.helpers import configuration_to_dict
+from radicale.tests.helpers import DefaultEncodingOpen, configuration_to_dict
 
 
 class TestConfig:
@@ -41,7 +41,7 @@ class TestConfig:
         parser = RawConfigParser()
         parser.read_dict(config_dict)
         config_path = os.path.join(self.colpath, name)
-        with open(config_path, "w") as f:
+        with open(config_path, "w", encoding="utf-8") as f:
             parser.write(f)
         return config_path
 
@@ -64,6 +64,21 @@ class TestConfig:
             assert os.path.isabs(paths[i][0])
             assert os.path.basename(paths[i][0]) == name
             assert paths[i][1] is ignore_if_missing
+
+    @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig"])
+    def test_load_utf8(self, monkeypatch: pytest.MonkeyPatch,
+                       encoding: str) -> None:
+        folder = os.path.join(self.colpath, "Łukasz ✨")
+        config_path = os.path.join(self.colpath, "config")
+        with open(config_path, "wb") as f:
+            f.write(("[storage]\nfilesystem_folder = %s\n" % folder
+                     ).encode(encoding))
+        # Simulate a legacy locale encoding such as cp1252 or cp949
+        open_ = DefaultEncodingOpen("cp1252")
+        monkeypatch.setattr(config, "open", open_, raising=False)
+        configuration = config.load([(config_path, False)])
+        assert open_.calls == 1
+        assert configuration.get("storage", "filesystem_folder") == folder
 
     def test_load_empty(self) -> None:
         config_path = self._write_config({}, "config")
