@@ -45,6 +45,20 @@ except ModuleNotFoundError:
     skip_ldap3 = True
     pass
 
+if skip_ldap3:
+    starttls_failures = []
+else:
+    starttls_failures = [
+        ldap3.core.exceptions.LDAPStartTLSError("reader tls"),
+        # A server refusing StartTLS is raised by Connection.extended() as an
+        # LDAPOperationResult subclass, not as LDAPStartTLSError.
+        ldap3.core.exceptions.LDAPProtocolErrorResult(
+            result=2, description="protocolError"),
+        ldap3.core.exceptions.LDAPUnavailableCriticalExtensionResult(
+            result=12, description="unavailableCriticalExtension"),
+        OSError("connection reset during handshake"),
+    ]
+
 # Presence check for test_ldap2_login. That test skips when python-ldap
 # is not installed. The test installs its own ldap module and does not
 # use this import.
@@ -650,16 +664,7 @@ class TestAuthServers(BaseTest):
             assert "invalidCredentials" in caplog.text
 
     @pytest.mark.skipif(skip_ldap3 is True, reason="No LDAP module 'ldap3' found")
-    @pytest.mark.parametrize("failure", [
-        ldap3.core.exceptions.LDAPStartTLSError("reader tls"),
-        # A server refusing StartTLS is raised by Connection.extended() as an
-        # LDAPOperationResult subclass, not as LDAPStartTLSError.
-        ldap3.core.exceptions.LDAPProtocolErrorResult(
-            result=2, description="protocolError"),
-        ldap3.core.exceptions.LDAPUnavailableCriticalExtensionResult(
-            result=12, description="unavailableCriticalExtension"),
-        OSError("connection reset during handshake"),
-    ])
+    @pytest.mark.parametrize("failure", starttls_failures)
     def test_ldap3_reader_starttls_failure_is_fatal(self, caplog, failure) -> None:
         """A failed reader StartTLS must not continue into bind() without TLS."""
         caplog.set_level(logging.DEBUG)
