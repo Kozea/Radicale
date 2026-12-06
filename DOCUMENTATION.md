@@ -304,6 +304,16 @@ mkdir -p /var/cache/radicale && chown -R radicale:radicale /var/cache/radicale
 Copy the example file `radicale.service` from sub-directory `contrib/systemd`
 to `/etc/systemd/system/radicale.service` and modify to your local needs if required.
 
+The unit is hardened with systemd sandboxing:
+
+* Radicale can write only to `/var/lib/radicale/` and `/var/cache/radicale/`.
+  Add other storage paths to `ReadWritePaths=`.
+* A storage [hook](#hook) runs in the same sandbox. System calls such as
+  `chown` or `ioprio_set` (`ionice`) fail with `Operation not permitted`.
+* `SystemCallFilter=` requires systemd 239 or newer. Some directives need up
+  to systemd 247 and are ignored with a warning on older versions.
+* Override settings with `systemctl edit radicale`.
+
 In this system-wide implementation, Radicale will load the configuration from the file `/etc/radicale/config`.
 
 To enable and manage the service run:
@@ -334,6 +344,9 @@ Restart=on-failure
 [Install]
 WantedBy=default.target
 ```
+
+This is a minimal unit. The hardened `contrib/systemd/radicale.service` is
+for the system-wide setup above and does not work as a user unit.
 
 In this user-specific configuration, Radicale will load the configuration from
 the file `~/.config/radicale/config`.
