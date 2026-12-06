@@ -80,7 +80,7 @@ except ModuleNotFoundError:
 
 has_requests = True
 try:
-    import requests
+    import requests  # noqa: F401
 except ModuleNotFoundError:
     has_requests = False
     pass
