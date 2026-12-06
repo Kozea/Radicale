@@ -107,6 +107,15 @@ deps = [
 ]
 commands = [["pytest", "-r", "s", "--log-level", "5", "--cov", "--cov-report=term", "--cov-report=xml", "."]]
 
+[tool.tox.env.py_minimal]
+description = "Server: run 'pytest' (without extra modules)"
+deps = [
+    "pytest",
+    "pytest-cov",
+    "waitress",
+]
+commands = [["pytest", "-r", "s", "--log-level", "5", "--cov", "--cov-report=term", "--cov-report=xml", "."]]
+
 [tool.tox.env.py]
 description = "Server: run 'pytest'"
 extras = ["test"]
