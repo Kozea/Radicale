@@ -41,9 +41,23 @@ on:
 
 jobs:
 
+  test-ubuntu-python-newest-minimal:
+    name: Test minimal (Py:3.15 Ub:26)
+    needs: lint
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.15'
+      - name: Install Test dependencies
+        run: pip install tox
+      - name: Test with newest Python on latest Ubuntu
+        run: tox -c pyproject.toml -e py_minimal
+
   test-ubuntu-python-newest:
     name: Test (Py:3.15 Ub:26)
-    needs: lint
+    needs: [test-ubuntu-python-newest-minimal, coveralls-dryrun]
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v5
@@ -228,7 +242,7 @@ jobs:
 
   coveralls-dryrun:
     name: Coveralls:DryRun (Py:3.15 Ub:26)
-    needs: test-ubuntu-python-newest
+    needs: test-ubuntu-python-newest-minimal
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v5
