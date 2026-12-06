@@ -78,6 +78,13 @@ except ModuleNotFoundError:
     skip_pam = True
     pass
 
+has_requests = True
+try:
+    import requests
+except ModuleNotFoundError:
+    has_requests = False
+    pass
+
 
 def _principal(test: BaseTest, login: str, check: int = 207, *,
                path: str = "/") -> str:
@@ -911,6 +918,7 @@ class TestAuthServers(BaseTest):
             assert _principal(self, "owner:secret", check=401) == ""
         assert box.connections[-1].auth_calls
 
+    @pytest.mark.skipif(has_requests is False, reason="No 'requests' module installed")
     def test_oauth2(self) -> None:
         with pytest.raises(RuntimeError, match="OAuth2 token endpoint"):
             self.configure({"auth": {"type": "oauth2", "oauth2_token_endpoint": ""}})
