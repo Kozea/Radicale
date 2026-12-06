@@ -114,7 +114,7 @@ deps = [
     "pytest-cov",
     "waitress",
 ]
-commands = [["pytest", "-r", "s", "--log-level", "5", "--cov", "--cov-report=term", "--cov-report=xml", "."]]
+commands = [["pytest", "-r", "s", "."]]
 
 [tool.tox.env.py]
 description = "Server: run 'pytest'"
