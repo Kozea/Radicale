@@ -549,6 +549,20 @@ others. To make sure this is the case, run (as <code>root</code>):</p>
 sub-directory <code>contrib/systemd</code> to
 <code>/etc/systemd/system/radicale.service</code> and modify to your
 local needs if required.</p>
+<p>The unit is hardened with systemd sandboxing:</p>
+<ul>
+<li>Radicale can write only to <code>/var/lib/radicale/</code> and
+<code>/var/cache/radicale/</code>. Add other storage paths to
+<code>ReadWritePaths=</code>.</li>
+<li>A storage <a href="#hook">hook</a> runs in the same sandbox. System
+calls such as <code>chown</code> or <code>ioprio_set</code>
+(<code>ionice</code>) fail with
+<code>Operation not permitted</code>.</li>
+<li><code>SystemCallFilter=</code> requires systemd 239 or newer. Some
+directives need up to systemd 247 and are ignored with a warning on
+older versions.</li>
+<li>Override settings with <code>systemctl edit radicale</code>.</li>
+</ul>
 <p>In this system-wide implementation, Radicale will load the
 configuration from the file <code>/etc/radicale/config</code>.</p>
 <p>To enable and manage the service run:</p>
@@ -574,6 +588,9 @@ configuration from the file <code>/etc/radicale/config</code>.</p>
 <span id="cb20-7"><a aria-hidden="true" href="#cb20-7" tabindex="-1"></a></span>
 <span id="cb20-8"><a aria-hidden="true" href="#cb20-8" tabindex="-1"></a><span class="kw">[Install]</span></span>
 <span id="cb20-9"><a aria-hidden="true" href="#cb20-9" tabindex="-1"></a><span class="dt">WantedBy</span><span class="ot">=</span><span class="st">default.target</span></span></code></pre></div>
+<p>This is a minimal unit. The hardened
+<code>contrib/systemd/radicale.service</code> is for the system-wide
+setup above and does not work as a user unit.</p>
 <p>In this user-specific configuration, Radicale will load the
 configuration from the file <code>~/.config/radicale/config</code>. You
 should set the configuration option <code>filesystem_folder</code> in
