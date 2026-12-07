@@ -107,6 +107,7 @@
 * Fix: auth/login-cache: partially missing thread-safety
 * Extension: contrib/Apache reference config supports now also HTTP2
 * Extension: HTTP version added to request log
+* Add: contrib/systemd: default radicale.service unit
 
 ## 3.8.3
 * Fix: [group] htgroup: fix not working htgroup_cache=True
