@@ -2508,7 +2508,7 @@ Default: `{}`
 
 ##### itip_owner_reply_to
 
-_(>= 3.9.2.dev)_
+_(>= 3.9.2)_
 
 When enabled, add a `Reply-To` header to outgoing iTIP invitations, updates, and
 cancellations using the authenticated actor's explicit entry in
