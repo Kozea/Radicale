@@ -98,6 +98,23 @@ class BaseTest:
                     check: Optional[int] = None, **kwargs
                     ) -> Tuple[int, Dict[str, str], bytes]:
         """Send a request and return the undecoded response body."""
+        environ = self.request_environ(method, path, data, **kwargs)
+        status = headers = None
+
+        def start_response(status_: str, headers_: List[Tuple[str, str]]
+                           ) -> None:
+            nonlocal status, headers
+            status = int(status_.split()[0])
+            headers = dict(headers_)
+        answers = list(self.application(environ, start_response))
+        assert status is not None and headers is not None
+        assert check is None or status == check, "%d != %d" % (status, check)
+
+        return status, headers, answers[0] if answers else b""
+
+    def request_environ(self, method: str, path: str, data: Optional[str] = None,
+                        **kwargs) -> Dict[str, Any]:
+        """The WSGI environ of a request, for a test that calls the application itself."""
         login = kwargs.pop("login", None)
         if login is not None and not isinstance(login, str):
             raise TypeError("login argument must be %r, not %r" %
@@ -140,18 +157,7 @@ class BaseTest:
             environ["CONTENT_LENGTH"] = str(len(data_bytes))
         environ["wsgi.errors"] = sys.stderr
         wsgiref.util.setup_testing_defaults(environ)
-        status = headers = None
-
-        def start_response(status_: str, headers_: List[Tuple[str, str]]
-                           ) -> None:
-            nonlocal status, headers
-            status = int(status_.split()[0])
-            headers = dict(headers_)
-        answers = list(self.application(environ, start_response))
-        assert status is not None and headers is not None
-        assert check is None or status == check, "%d != %d" % (status, check)
-
-        return status, headers, answers[0] if answers else b""
+        return environ
 
     @staticmethod
     def parse_responses(text: str) -> RESPONSES:

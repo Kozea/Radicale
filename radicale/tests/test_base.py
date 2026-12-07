@@ -29,7 +29,8 @@ import plistlib
 import posixpath
 import sys
 import urllib
-from typing import Any, Callable, ClassVar, Iterable, List, Optional, Tuple
+from typing import (Any, Callable, ClassVar, Dict, Iterable, List, Optional,
+                    Tuple)
 
 try:
     from compression import zstd
@@ -1220,6 +1221,38 @@ permissions: RrWw""")
     def test_head(self) -> None:
         _, headers, answer = self.request("HEAD", "/", check=302)
         assert int(headers.get("Content-Length", "0")) > 0 and not answer
+
+    def test_a_response_without_a_body_yields_a_chunk(self) -> None:
+        """A bodyless response yields one empty chunk, not an empty iterable.
+
+        A WSGI application may return an empty iterable, but hypercorn's wrapper sends
+        `http.response.start` with the first chunk and drops the head when there is none, so
+        the request fails as `UnexpectedMessageError` and the client gets a 500 (#2445). Every
+        answer built from `None` takes this path: HEAD, 204, 201 and OPTIONS.
+
+        """
+        self.mkcalendar("/calendar.ics/")
+        event = get_file_content("event1.ics")
+        self.put("/calendar.ics/event1.ics", event)
+        event2 = get_file_content("event2.ics")
+        for method, path, data, kwargs, expected in (
+                ("HEAD", "/calendar.ics/event1.ics", None, {}, 200),
+                ("OPTIONS", "/", None, {}, 200),
+                ("PUT", "/calendar.ics/event1.ics", event, {"http_if_match": "*"}, 204),
+                ("PUT", "/calendar.ics/event2.ics", event2, {}, 201)):
+            status: List[int] = []
+            headers: List[Dict[str, str]] = []
+
+            def start_response(status_: str, headers_: List[Tuple[str, str]]) -> None:
+                status.append(int(status_.split()[0]))
+                headers.append(dict(headers_))
+            answers = list(self.application(
+                self.request_environ(method, path, data, **kwargs), start_response))
+            assert answers == [b""]
+            assert status == [expected]
+            if method == "HEAD":
+                assert int(headers[0].get("Content-Length", "0")) > 0
+                assert "ETag" in headers[0]
 
     def test_options(self) -> None:
         _, headers, _ = self.request("OPTIONS", "/", check=200)

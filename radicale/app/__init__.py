@@ -274,9 +274,11 @@ class Application(ApplicationPartDelete, ApplicationPartHead,
                 headers = [*raw_headers, ("Content-Length", str(len(answer)))]
                 answers = [answer]
             start_response(status_text, headers)
+        # Hypercorn's WSGI wrapper sends the response head with the first chunk, so a response
+        # without a body has to yield one empty chunk (#2445). One chunk writes no body.
         if environ.get("REQUEST_METHOD") == "HEAD":
-            return []
-        return answers
+            return [b""]
+        return answers or [b""]
 
     def _handle_request(self, environ: types.WSGIEnviron
                         ) -> _IntermediateResponse:
