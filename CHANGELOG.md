@@ -1,6 +1,7 @@
 # Changelog
 
 ## 3.9.4.dev
+* Adjust: contrib/systemd: harden default radicale.service unit
 
 ## 3.9.3
 * Fix: [rights] from_file: the rights file is read as UTF-8, with or without a BOM, like configuration files. It used to be read with the locale encoding, so on Windows with a legacy code page, or another non-UTF-8 locale, a non-ASCII rule failed to load or silently did not match. A rights file saved in a legacy encoding has to be converted to UTF-8
