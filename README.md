@@ -21,6 +21,10 @@ For the complete documentation, please visit
 
 How the source tree is put together is in [docs/README.md](docs/README.md).
 
+Don't want to run it yourself? [CoreHost](https://corehost.io/p/radicale?utm_source=github&utm_medium=readme) runs Radicale for you as a managed app, with automatic updates and nightly backups, in Australia, the US and Poland.
+
+<a href="https://corehost.io/p/radicale?utm_source=github&utm_medium=readme"><picture><source media="(prefers-color-scheme: dark)" srcset="https://api.corehost.io/public/v1/apps/radicale/badge/price?theme=dark"><img alt="Radicale on CoreHost: from US$1.50/mo" src="https://api.corehost.io/public/v1/apps/radicale/badge/price?theme=light"></picture></a>
+
 Additional hints can be found
 * [Radicale Wiki](https://github.com/Kozea/Radicale/wiki)
 * [Radicale Issues](https://github.com/Kozea/Radicale/issues)
