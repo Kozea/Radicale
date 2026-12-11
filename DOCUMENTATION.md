@@ -2969,6 +2969,7 @@ Radicale has been tested with:
   [Open Calendar](https://github.com/algoo/open-calendar/)
 * [Natel](https://natel.app/) (web, contacts only)
 * [pimsync](https://pimsync.whynothugo.nl/) ([pimsync/Radicale](https://github.com/Kozea/Radicale/wiki/Client-pimsync))
+* [Deckloud Calendar](https://deckloud.com/calendar/) (CalDAV: calendars and tasks)
 
 Many clients do not support the creation of new calendars and address books.
 You can use Radicale's web interface
