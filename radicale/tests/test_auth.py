@@ -207,6 +207,50 @@ class TestBaseAuthRequests(BaseTest):
         assert caplog.messages.count(self.WARNING_AUTODETECT_UNSUPPORTED % ("tmp", 2)) == 1
         assert not [line for line in caplog.messages if digest in line]
 
+    HASH_BCRYPT = "$2y$05$oD7hbiQFQlvCM7zoalo/T.MssV3VNTRI3w5KDnj8NTUKJNWfVpvRq"
+    HASH_ARGON2 = "$argon2id$v=19$m=32,t=1,p=4$t7bWuneOkdIa45xTqjXGmA$RveW7okKV7cx5I2jmD0uW+eqj21J9zg+EGXErg1HZGo"
+
+    def _test_htpasswd_autodetect_changed_after_start(self, cache: bool, start: str, *steps: str) -> None:
+        """Start with htpasswd content ``start`` (user "tmp", password
+           "bepo"), then replace the content of the file by each of ``steps``:
+           an entry of user "tmp" has to accept the password "bepo" and to
+           refuse the stored value, without entry the login is refused."""
+        self.configure({"auth": {"htpasswd_cache": str(cache)}})
+        self._test_htpasswd("autodetect", start)
+        for content in steps:
+            with open(os.path.join(self.colpath, ".htpasswd"), "w", encoding=self.configuration.get("encoding", "stock")) as f:
+                f.write(content)
+            digest = dict(line.split(":", maxsplit=1) for line in content.split("\n")).get("tmp")
+            self.propfind("/", check=207 if digest else 401, login="tmp:bepo")
+            if digest:
+                self.propfind("/", check=401, login="tmp:%s" % digest)
+
+    @pytest.mark.skipif(has_bcrypt == 0, reason="No bcrypt module installed")
+    def test_htpasswd_autodetect_bcrypt_added_after_start(self) -> None:
+        self._test_htpasswd_autodetect_changed_after_start(False, "tmp:bepo", "ign:ign\ntmp:" + self.HASH_BCRYPT)
+
+    @pytest.mark.skipif(has_bcrypt == 0, reason="No bcrypt module installed")
+    def test_htpasswd_autodetect_bcrypt_added_after_start_cache(self) -> None:
+        self._test_htpasswd_autodetect_changed_after_start(True, "tmp:bepo", "ign:ign\ntmp:" + self.HASH_BCRYPT)
+
+    @pytest.mark.skipif(has_argon2 == 0, reason="No argon2 module installed")
+    def test_htpasswd_autodetect_argon2_added_after_start(self) -> None:
+        self._test_htpasswd_autodetect_changed_after_start(False, "tmp:bepo", "ign:ign\ntmp:" + self.HASH_ARGON2)
+
+    @pytest.mark.skipif(has_argon2 == 0, reason="No argon2 module installed")
+    def test_htpasswd_autodetect_argon2_added_after_start_cache(self) -> None:
+        self._test_htpasswd_autodetect_changed_after_start(True, "tmp:bepo", "ign:ign\ntmp:" + self.HASH_ARGON2)
+
+    @pytest.mark.skipif(has_bcrypt == 0 or has_argon2 == 0, reason="No bcrypt or no argon2 module installed")
+    def test_htpasswd_autodetect_argon2_added_after_start_with_bcrypt(self) -> None:
+        for cache in (False, True):
+            self._test_htpasswd_autodetect_changed_after_start(cache, "tmp:" + self.HASH_BCRYPT, "tmp:" + self.HASH_ARGON2, "tmp:" + self.HASH_BCRYPT)
+
+    @pytest.mark.skipif(has_bcrypt == 0, reason="No bcrypt module installed")
+    def test_htpasswd_autodetect_bcrypt_removed_and_added_again(self) -> None:
+        for cache in (False, True):
+            self._test_htpasswd_autodetect_changed_after_start(cache, "tmp:bepo", "ign:ign\ntmp:" + self.HASH_BCRYPT, "ign:ign", "ign:ign\ntmp:" + self.HASH_BCRYPT)
+
     def test_htpasswd_plain_password_split(self) -> None:
         self._test_htpasswd("plain", "tmp:be:po", (
             ("tmp", "be:po", True), ("tmp", "bepo", False)))

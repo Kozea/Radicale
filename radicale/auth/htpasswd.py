@@ -143,7 +143,7 @@ class Auth(auth.BaseAuth):
                 self._verify = functools.partial(self._bcrypt, bcrypt)
             else:
                 self._verify = self._autodetect
-                if self._htpasswd_bcrypt_use:
+                if self._has_bcrypt:
                     self._verify_bcrypt = functools.partial(self._bcrypt, bcrypt)
 
         if self._encryption == "argon2" or self._encryption == "autodetect":
@@ -169,7 +169,7 @@ class Auth(auth.BaseAuth):
                 self._verify = functools.partial(self._argon2, argon2)
             else:
                 self._verify = self._autodetect
-                if self._htpasswd_argon2_use:
+                if self._has_argon2:
                     self._verify_argon2 = functools.partial(self._argon2, argon2)
 
         if not hasattr(self, '_verify'):
