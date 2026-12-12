@@ -509,6 +509,143 @@ permissions: RrWw""")
         event = get_file_content("event_full_day_rrule_until_5000y.ics")
         self.put("/calendar.ics/event_full_day_rrule_until_5000y.ics", event)
 
+    @pytest.mark.parametrize("line, stored", [
+        # control: the rule is rejected when it is sent as a property
+        ("RRULE:FREQ=SECONDLY;COUNT=100000000", None),
+        ("ATTENDEE;ENCODING=QUOTED-PRINTABLE:x=0D=0A"
+         "RRULE:FREQ=3DSECONDLY;COUNT=3D100000000", None),
+        ("ATTENDEE;QUOTED-PRINTABLE:x=0A"
+         "RRULE:FREQ=3DSECONDLY;COUNT=3D100000000", None),
+        # the name of the encoding in a folded line
+        ("ATTENDEE;ENCODING=QUOTED-PRINT\n ABLE:x=0D=0A"
+         "RRULE:FREQ=3DSECONDLY;COUNT=3D100000000", None),
+        # a carriage return ends a line when the stored item is read
+        ("ATTENDEE;ENCODING=QUOTED-PRINTABLE:x=0D"
+         "RRULE:FREQ=3DSECONDLY;COUNT=3D100000000", None),
+        ("ATTENDEE:x\rRRULE:FREQ=SECONDLY;COUNT=100000000", None),
+        ("ATTENDEE;ENCODING=QUOTED-PRINTABLE:x=0D=0A"
+         "END:VEVENT=0D=0ABEGIN:VEVENT=0D=0AUID:other", None),
+        ("URL;ENCODING=QUOTED-PRINTABLE:x=0D=0AEND:VEVENT=0D=0A"
+         "END:VCALENDAR=0D=0ABEGIN:VCALENDAR=0D=0ABEGIN:VEVENT", None),
+        ("ATTENDEE;ENCODING=QUOTED-PRINTABLE:x=0D=0AATTENDEE:y", None),
+        ("ATTENDEE;ENCODING=QUOTED-PRINTABLE:x=0D=0Awithout colon", None),
+        # a line break at the end of the value adds an empty line
+        ("ATTENDEE;ENCODING=QUOTED-PRINTABLE:mailto:a=40example.org=0D=0A",
+         None),
+        # in a component of the event
+        ("BEGIN:X-NESTED\nATTENDEE;ENCODING=QUOTED-PRINTABLE:x=0D=0A"
+         "X-ADDED:1\nEND:X-NESTED", None),
+        # vobject continues a line that ends with "=" and contains the name
+        # of the encoding anywhere
+        ("ATTENDEE;X-A=quoted-printable:foo=\n"
+         "RRULE:FREQ=SECONDLY;COUNT=100000000", None),
+        # in the name of a component
+        ("BEGIN:X-N\rRRULE:FREQ=SECONDLY;COUNT=100000000\nX-A:1\n"
+         "END:X-N\rRRULE:FREQ=SECONDLY;COUNT=100000000", None),
+        ("BEGIN;ENCODING=QUOTED-PRINTABLE:X-N=0D=0AX-ADDED:1\nX-A:1\n"
+         "END;ENCODING=QUOTED-PRINTABLE:X-N=0D=0AX-ADDED:1", None),
+        # a carriage return in the value of a parameter: no property is
+        # added, but the stored item cannot be parsed
+        ("ATTENDEE;CN=a\rRRULE;X=1:FREQ=SECONDLY;COUNT=100000000", None),
+        # controls: the line break of a text value is escaped in the stored
+        # item, and a value without a line break is stored as it is
+        ("DESCRIPTION;ENCODING=QUOTED-PRINTABLE:line1=0D=0Aline2",
+         "DESCRIPTION:line1\\nline2"),
+        ("ATTENDEE;ENCODING=QUOTED-PRINTABLE:mailto:a=40example.org",
+         "ATTENDEE:mailto:a@example.org"),
+        # ... also when vobject folds the line
+        ("DESCRIPTION;ENCODING=QUOTED-PRINTABLE:%s=0D=0A%s"
+         % ("a" * 100, "b" * 100),
+         "DESCRIPTION:%s\\n%s" % ("a" * 100, "b" * 100)),
+    ])
+    def test_add_event_line_break_in_value(
+            self, line: str, stored: Optional[str]) -> None:
+        """Test that a line break in a value, in a parameter or in the
+        name of a component cannot add a property or make the stored item
+        unreadable."""
+        self.mkcalendar("/calendar.ics/")
+        event = get_file_content("event_full_day_rrule_until_2y.ics").replace(
+            "RRULE:FREQ=DAILY;UNTIL=20080101", line)
+        assert line in event
+        if stored is None:
+            self.put("/calendar.ics/event.ics", event, check=400)
+            self.get("/calendar.ics/event.ics", check=404)
+        else:
+            self.put("/calendar.ics/event.ics", event)
+            _, answer = self.get("/calendar.ics/event.ics")
+            answer = answer.replace("\r\n ", "")
+            assert [text for text in answer.splitlines()
+                    if text.startswith(line.split(";")[0])] == [stored]
+
+    @pytest.mark.parametrize("skip_broken_item", [True, False])
+    def test_get_event_line_break_in_value(self, skip_broken_item: bool
+                                           ) -> None:
+        """Test that an item file with a line break in a value, as it was
+        stored before, is a broken item."""
+        self.configure({"storage": {"skip_broken_item": skip_broken_item}})
+        self.mkcalendar("/calendar.ics/")
+        event = get_file_content("event_full_day_rrule_until_2y.ics")
+        self.put("/calendar.ics/good.ics", event.replace(
+            "UID:event_full_day_rrule_until_2y", "UID:good"))
+        with open(os.path.join(self.colpath, "collection-root",
+                               "calendar.ics", "event.ics"), "w",
+                  newline="") as f:
+            f.write(event.replace("RRULE:FREQ=DAILY;UNTIL=20080101",
+                                  "ATTENDEE:x\rRRULE:FREQ=DAILY;COUNT=5"))
+        if skip_broken_item:
+            self.get("/calendar.ics/event.ics", check=404)
+            _, answer = self.get("/calendar.ics/")
+            assert "UID:good" in answer and "ATTENDEE" not in answer
+        else:
+            self.get("/calendar.ics/event.ics", check=500)
+            self.get("/calendar.ics/", check=500)
+
+    def test_add_event_without_uid_quoted_printable(self) -> None:
+        """Test that an event without UID is rejected with a
+        quoted-printable value as well.
+
+        Control, rejected before: serializing the whole event to check its
+        line breaks would add the UID.
+        """
+        self.mkcalendar("/calendar.ics/")
+        event = get_file_content("event_full_day_rrule_until_2y.ics").replace(
+            "UID:event_full_day_rrule_until_2y",
+            "DESCRIPTION;ENCODING=QUOTED-PRINTABLE:line1=0D=0Aline2")
+        assert "UID:" not in event and "QUOTED-PRINTABLE" in event
+        self.put("/calendar.ics/event.ics", event, check=400)
+
+    def test_add_contact_line_break_in_value(self) -> None:
+        """Test that a line break in a value cannot add a property to a
+        contact."""
+        card = "\r\n".join([
+            "BEGIN:VCARD", "VERSION:3.0", "UID:%s", "FN:Contact",
+            "N:Contact;;;;", "%s", "END:VCARD", ""])
+        good = card % ("good", "GEO:1;2")
+        bad = card % ("bad", "GEO;ENCODING=QUOTED-PRINTABLE:1=0D=0ATEL:123")
+        self.create_addressbook("/contacts.vcf/")
+        self.put("/contacts.vcf/contact.vcf", good)
+        self.put("/contacts.vcf/contact.vcf", bad, check=400)
+        _, answer = self.get("/contacts.vcf/contact.vcf")
+        assert "UID:good" in answer and "TEL" not in answer
+        # every contact of a whole address book is checked
+        for cards in (good + bad, bad + good):
+            self.put("/contacts.vcf/", cards, check=400)
+        _, answer = self.get("/contacts.vcf/")
+        assert "UID:good" in answer and "TEL" not in answer
+
+    def test_add_contact_quoted_printable_line_break(self) -> None:
+        """Test that a vCard 2.1 note with a line break is stored with the
+        line break escaped, as before."""
+        self.create_addressbook("/contacts.vcf/")
+        self.put("/contacts.vcf/contact.vcf", "\r\n".join([
+            "BEGIN:VCARD", "VERSION:2.1", "UID:contact", "FN:Contact",
+            "N;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:=C3=96zg=C3=BCr;A",
+            "NOTE;ENCODING=QUOTED-PRINTABLE:line1=0D=0AEMAIL:b=40example.org",
+            "END:VCARD", ""]))
+        _, answer = self.get("/contacts.vcf/contact.vcf")
+        assert "NOTE:line1\\nEMAIL:b@example.org" in answer.splitlines()
+        assert not any(text.startswith("EMAIL") for text in answer.splitlines())
+
     @pytest.mark.skipif(not utils.vobject_has_no_AttributeError(), reason="vobject <= 0.9.9 has issues with event")
     def test_add_event_with_exdate_without_rrule(self) -> None:
         """Test event with EXDATE but not having RRULE."""
