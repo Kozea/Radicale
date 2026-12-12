@@ -156,6 +156,33 @@ class TestBaseAuthRequests(BaseTest):
             check = 401
         self._test_htpasswd("plain", "😀:🔑", "unicode", check=check)
 
+    @pytest.mark.parametrize("validate_type", ["no-unicode", "unicode-none"])
+    def test_htpasswd_no_unicode_plain_unicode(self, validate_type: str
+                                               ) -> None:
+        """user with chars above U+00FF is not permitted"""
+        self.configure({"server": {"validate_user_value": validate_type}})
+        self._test_htpasswd("plain", "😀:🔑", "unicode", check=401)
+        # first char above U+00FF
+        self._test_htpasswd("plain", "x\u0100:bepo", (
+            ("x\u0100", "bepo", True), ("tmp", "bepo", False)), check=401)
+
+    @pytest.mark.parametrize("validate_type", ["no-unicode", "unicode-none"])
+    def test_htpasswd_no_unicode_plain_latin1(self, validate_type: str
+                                              ) -> None:
+        """user with chars up to U+00FF is permitted"""
+        self.configure({"server": {"validate_user_value": validate_type}})
+        if not pathutils.path_supports_unicode(self.colpath):
+            pytest.skip("storage folder does not support unicode")
+        self._test_htpasswd("plain", "x\u00ff:bepo", (
+            ("x\u00ff", "bepo", True), ("tmp", "bepo", False)), check=207)
+
+    @pytest.mark.parametrize("validate_type", ["no-unicode", "unicode-none"])
+    def test_htpasswd_no_unicode_plain_ascii(self, validate_type: str
+                                             ) -> None:
+        """user with ASCII chars is permitted"""
+        self.configure({"server": {"validate_user_value": validate_type}})
+        self._test_htpasswd("plain", "tmp:bepo", "ascii", check=207)
+
     def test_htpasswd_invalid_user_start_with_at(self) -> None:
         """user start with @ is not permitted"""
         self._test_htpasswd("plain", "@domain.example:test", (

@@ -1103,6 +1103,73 @@ permissions: RrWw""")
         self.get(path1, check=404)
         self.get(path2, check=200)
 
+    @pytest.mark.parametrize("validate_type", ["no-unicode", "unicode-none"])
+    def test_mkcalendar_no_unicode(self, validate_type: str) -> None:
+        """Create a calendar with and without chars above U+00FF."""
+        self.configure({"server": {"validate_path_value": validate_type}})
+        self.mkcalendar("/日本.ics/", check=400)
+        self.propfind("/日本.ics/", check=400)
+        # first char above U+00FF
+        self.mkcalendar("/x\u0100.ics/", check=400)
+        self.mkcalendar("/calendar.ics/", check=201)
+        self.propfind("/calendar.ics/", check=207)
+        if pathutils.path_supports_unicode(self.colpath):
+            # Latin-1 chars up to U+00FF are permitted
+            self.mkcalendar("/caf\u00e9.ics/", check=201)
+            self.mkcalendar("/x\u00ff.ics/", check=201)
+            self.propfind("/x\u00ff.ics/", check=207)
+
+    @pytest.mark.parametrize("option", [
+        "validate_user_value", "validate_path_value"])
+    @pytest.mark.parametrize("validate_type", [
+        "unicode-none", "no-unicode", None])
+    def test_validate_value_alias_warning(self, option: str,
+                                          validate_type: Optional[str],
+                                          caplog) -> None:
+        """Former spelling is reported on start, once and only for it."""
+        caplog.set_level(logging.WARNING)
+        caplog.clear()
+        if validate_type is None:
+            self.configure({})
+        else:
+            self.configure({"server": {option: validate_type}})
+        messages = [message for message in caplog.messages
+                    if "former spelling" in message]
+        if validate_type == "unicode-none":
+            assert len(messages) == 1
+            assert ("[server] %s = 'unicode-none' is the former spelling of 'no-unicode'" % option) in messages[0]
+            assert "names with characters above U+00FF are refused now" in messages[0]
+        else:
+            assert messages == []
+
+    @pytest.mark.parametrize("validate_type", ["no-unicode", "unicode-none"])
+    def test_move_no_unicode_dst_reject(self, validate_type: str) -> None:
+        """Move a item."""
+        self.configure({"server": {"validate_path_value": validate_type}})
+        self.mkcalendar("/calendar.ics/")
+        event = get_file_content("event1.ics")
+        path1 = "/calendar.ics/event1.ics"
+        path2 = "/calendar.ics/event日2.ics"
+        self.put(path1, event)
+        self.request("MOVE", path1, check=400,
+                     HTTP_DESTINATION="http://127.0.0.1/"+path2)
+        self.get(path1, check=200)
+        self.get(path2, check=400)
+
+    @pytest.mark.parametrize("validate_type", ["no-unicode", "unicode-none"])
+    def test_move_no_unicode_dst_pass(self, validate_type: str) -> None:
+        """Move a item."""
+        self.configure({"server": {"validate_path_value": validate_type}})
+        self.mkcalendar("/calendar.ics/")
+        event = get_file_content("event1.ics")
+        path1 = "/calendar.ics/event1.ics"
+        path2 = "/calendar.ics/event2.ics"
+        self.put(path1, event)
+        self.request("MOVE", path1, check=201,
+                     HTTP_DESTINATION="http://127.0.0.1/"+path2)
+        self.get(path1, check=404)
+        self.get(path2, check=200)
+
     def test_move_strict_unicode_dst(self) -> None:
         """Move a item."""
         self.configure({"server": {"validate_path_value": "strict"}})
