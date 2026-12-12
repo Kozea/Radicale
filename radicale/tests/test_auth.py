@@ -51,6 +51,9 @@ class TestBaseAuthRequests(BaseTest):
 
     BCRYPT_MAX_PWLEN = htpasswd.Auth.BCRYPT_MAX_PWLEN
 
+    ERROR_AUTODETECT_UNSUPPORTED = "hash method not supported or hash malformed, value starting with '$<id>$' or '{<scheme>}' is not compared as plaintext"
+    WARNING_AUTODETECT_UNSUPPORTED = "htpasswd file contains unsupported or malformed hash for login: '%s' (line: %d / login will be rejected, a plaintext password starting with '$<id>$' or '{<scheme>}' requires htpasswd_encryption = plain)"
+
     # test for available bcrypt module
     try:
         import bcrypt
@@ -111,6 +114,98 @@ class TestBaseAuthRequests(BaseTest):
 
     def test_htpasswd_plain_autodetect(self) -> None:
         self._test_htpasswd("autodetect", "tmp:bepo")
+
+    def test_htpasswd_plain_autodetect_no_hash_marker(self, caplog) -> None:
+        # not marked as hash by "$<id>$..." or "{<scheme>}...": plaintext
+        caplog.set_level(logging.DEBUG)
+        for password in ("$bepo", "be$po$", "$$bepo", "$1$", "$be po$x", "$be.po$x", "$-bepo$x", "{bepo", "{}bepo", "be{po}", "{SHA}", "{be po}x", "{-bepo}x"):
+            self._test_htpasswd("autodetect", "tmp:%s" % password, (
+                ("tmp", password, True), ("tmp", "bepo", False)))
+        assert not [line for line in caplog.messages if "unsupported or malformed hash" in line]
+
+    def test_htpasswd_plain_hash_marker(self, caplog) -> None:
+        # "plain": a value marked as hash is the password, nothing reported
+        caplog.set_level(logging.DEBUG)
+        for password in ("{SHA}bepo", "$1$bepo"):
+            self._test_htpasswd("plain", "tmp:%s" % password, (
+                ("tmp", password, True), ("tmp", "bepo", False)))
+        assert not [line for line in caplog.messages if "unsupported or malformed hash" in line]
+
+    def _test_htpasswd_autodetect_rejected(self, caplog, digest: str, error: str, htpasswd_extra: str = "") -> None:
+        """Test that neither the password "bepo" nor the stored value is
+           accepted for user "tmp", that the reason is logged on login, that
+           the entry is reported when the file is read on start and that
+           none of the log lines of this test contains the stored value."""
+        caplog.set_level(logging.DEBUG)
+        caplog.clear()
+        self._test_htpasswd("autodetect", "tmp:%s%s" % (digest, htpasswd_extra), (
+            ("tmp", "bepo", False), ("tmp", digest, False),
+            ("tmp", digest.strip(), False)))
+        expected = "Login verification failed for user: 'tmp' (htpasswd/autodetect) with error '%s'" % error
+        assert caplog.messages.count(expected) == 3
+        assert caplog.messages.count(self.WARNING_AUTODETECT_UNSUPPORTED % ("tmp", 1)) == 1
+        assert not [line for line in caplog.messages if digest.strip() in line]
+
+    def test_htpasswd_autodetect_unsupported_sha1(self, caplog) -> None:
+        # htpasswd -s
+        self._test_htpasswd_autodetect_rejected(caplog, "{SHA}UWRS3uSJJq2itZQEUyIH8rRajCM=", self.ERROR_AUTODETECT_UNSUPPORTED)
+
+    def test_htpasswd_autodetect_unsupported_yescrypt(self, caplog) -> None:
+        # example value in yescrypt format, not a hash of "bepo"
+        self._test_htpasswd_autodetect_rejected(caplog, "$y$j9T$F5Jx5fExrKuPp53xLKQ..1$X3DX6M94c7o.9agCG9G317fhZg9SqC.5i5rd.RhAtQ7", self.ERROR_AUTODETECT_UNSUPPORTED)
+
+    def test_htpasswd_autodetect_unsupported_marker(self, caplog) -> None:
+        # example values (not hashes of "bepo"): multi-character <id> and
+        # <scheme>, lower case and each of the non-alphanumeric characters
+        for digest in ("$1$short$3LLzyyDKL3Tyhm/NQhPDs1",
+                       "$sha1$40000$jtNX3nZ2$hBNaIXkt4wBI2o5rsi8KejSjNqIq",
+                       "$pbkdf2-sha256$29000$x$y",
+                       "$md5,rounds=5000$GUBv0xjJ$mSwgIswdjlTY0YxV7HBVm0",
+                       "$dynamic_82$x$y",
+                       "$2y$05$abc",
+                       "{SSHA}6qPzyJjtvtOSHWTzmqnVxhJCd7ZzaG9ydA==",
+                       "{sha}UWRS3uSJJq2itZQEUyIH8rRajCM=",
+                       "{PBKDF2-SHA256}x",
+                       "{SHA256.HEX}x",
+                       "{X_Y}x"):
+            self._test_htpasswd_autodetect_rejected(caplog, digest, self.ERROR_AUTODETECT_UNSUPPORTED)
+
+    def test_htpasswd_autodetect_unsupported_md5_short_salt(self, caplog) -> None:
+        # valid MD5-APR1 hash of "bepo", accepted by "md5", but not detected
+        # by "autodetect" (salt shorter than 8 characters): has to be rejected
+        self._test_htpasswd("md5", "tmp:$apr1$abc$4oD7VOc0IL50B1X7VJFww0")
+        self._test_htpasswd_autodetect_rejected(caplog, "$apr1$abc$4oD7VOc0IL50B1X7VJFww0", self.ERROR_AUTODETECT_UNSUPPORTED)
+
+    def test_htpasswd_autodetect_leading_whitespace_rejected(self, caplog) -> None:
+        # valid hash behind whitespace: "sha512" strips the value, "autodetect"
+        # does not detect the method and has to reject it
+        self._test_htpasswd_autodetect_rejected(caplog, "\t $6$3Qhl8r6FLagYdHYa$UCH9yXCed4A.J9FQsFPYAOXImzZUMfvLa0lwcWOxWYLOF5sE/lF99auQ4jKvHY2vijxmefl7G6kMqZ8JPdhIJ/", self.ERROR_AUTODETECT_UNSUPPORTED)
+
+    def test_htpasswd_autodetect_malformed_sha256(self, caplog) -> None:
+        # salt longer than 16 characters
+        self._test_htpasswd_autodetect_rejected(caplog, "$5$i4Ni4TQq6L5FKss5X$ilpTjkmnxkwZeV35GB9cYSsDXTALBn6KtWRJAzNlCL/", self.ERROR_AUTODETECT_UNSUPPORTED)
+
+    def test_htpasswd_autodetect_malformed_sha512(self, caplog) -> None:
+        # salt longer than 16 characters
+        self._test_htpasswd_autodetect_rejected(caplog, "$6$3Qhl8r6FLagYdHYaX$UCH9yXCed4A.J9FQsFPYAOXImzZUMfvLa0lwcWOxWYLOF5sE/lF99auQ4jKvHY2vijxmefl7G6kMqZ8JPdhIJ/", self.ERROR_AUTODETECT_UNSUPPORTED)
+
+    def test_htpasswd_autodetect_length_not_matching_bcrypt(self, caplog) -> None:
+        # only BCRYPT-like entry in the file, works also without bcrypt module
+        self._test_htpasswd_autodetect_rejected(caplog, "$2y$05$oD7hbiQFQlvCM7zoalo/T.MssV3VNTRI3w5KDnj8NTUKJNWfVpvRqX", "hash length not matching for BCRYPT: 61")
+
+    def test_htpasswd_autodetect_unsupported_cache_reread(self, caplog) -> None:
+        # entry is also reported when the cached file is read again
+        caplog.set_level(logging.DEBUG)
+        digest = "{SHA}UWRS3uSJJq2itZQEUyIH8rRajCM="
+        self.configure({"auth": {"htpasswd_cache": "True"}})
+        self._test_htpasswd("autodetect", "tmp:bepo")
+        assert not [line for line in caplog.messages if "unsupported or malformed hash" in line]
+        with open(os.path.join(self.colpath, ".htpasswd"), "w", encoding=self.configuration.get("encoding", "stock")) as f:
+            f.write("ign:ign\ntmp:%s" % digest)
+        for password in ("bepo", digest):
+            self.propfind("/", check=401, login="tmp:%s" % password)
+        assert caplog.messages.count(self.WARNING_AUTODETECT_UNSUPPORTED % ("tmp", 2)) == 1
+        assert not [line for line in caplog.messages if digest in line]
 
     def test_htpasswd_plain_password_split(self) -> None:
         self._test_htpasswd("plain", "tmp:be:po", (
@@ -244,6 +339,33 @@ class TestBaseAuthRequests(BaseTest):
     def test_htpasswd_sha512_autodetect_with_rounds(self) -> None:
         self._test_htpasswd("autodetect", "tmp:$6$rounds=2500$A1H/cZUl3CBnsplz$bSKYCDQ/YGR..YhxaZcM1eKmAi/jlnpbENKU8a.9kE95JBIpyUss3.cUyss0xQnhjD4PReN4sAzmdziWmoCsg/")
 
+    def _test_htpasswd_autodetect_hash(self, caplog, digest: str) -> None:
+        """Test that the password "bepo" is accepted for user "tmp", the
+           stored hash is not and the entry is not reported as unsupported."""
+        caplog.set_level(logging.DEBUG)
+        self._test_htpasswd("autodetect", "tmp:%s" % digest, (
+            ("tmp", "bepo", True), ("tmp", digest, False),
+            ("tmp", "tmp", False), ("tmp", "", False)))
+        assert not [line for line in caplog.messages if "unsupported or malformed hash" in line]
+
+    def test_htpasswd_sha256_autodetect_short_salt(self, caplog) -> None:
+        self._test_htpasswd_autodetect_hash(caplog, "$5$short$dlFe73QftAtQ4kbCZGMRybg1W5fvpDKkCVAp1B3AwE3")
+
+    def test_htpasswd_sha256_autodetect_short_salt_with_rounds(self, caplog) -> None:
+        self._test_htpasswd_autodetect_hash(caplog, "$5$rounds=2500$short$FWzHT9yqXdpbZWzoYN8AO2laBNs2N7yZ0oUOxF1m0u7")
+
+    def test_htpasswd_sha256_autodetect_empty_salt(self, caplog) -> None:
+        self._test_htpasswd_autodetect_hash(caplog, "$5$$hX7DQSt2VBnrbtLxSeE/cjRs/b4OBW/y8uRccBDeDU/")
+
+    def test_htpasswd_sha512_autodetect_short_salt(self, caplog) -> None:
+        self._test_htpasswd_autodetect_hash(caplog, "$6$short$VrWq3sVYdM8vXkXXUNuI7JB1QMTN4B7AtfAcSBpHGyQS5P.xQfSQ2raq/eyd19utZ4TOVhx/PEAlo6VE3qoF4.")
+
+    def test_htpasswd_sha512_autodetect_short_salt_with_rounds(self, caplog) -> None:
+        self._test_htpasswd_autodetect_hash(caplog, "$6$rounds=2500$short$lpUQsoV2d3vlsXkcnpA1gQAcb.e/NX8M72/.OLPiS4FtRmA09TtPEiB2cVKBgLtSWGVfTHb81NKjuFsBwb.VM1")
+
+    def test_htpasswd_sha512_autodetect_empty_salt(self, caplog) -> None:
+        self._test_htpasswd_autodetect_hash(caplog, "$6$$vGi9HfPeA/JYYKXjooqAkyfiUN688MJSITYU1dzKAwgzwX7fECCq8UHJb8f2SoZkXfbYrXB5/WCgNR3xSzSau1")
+
     # Most bcrypt vectors use low work factors. C10 checks double-digit costs.
     @pytest.mark.skipif(has_bcrypt == 0, reason="No bcrypt module installed")
     def test_htpasswd_bcrypt_2a(self) -> None:
@@ -276,6 +398,16 @@ class TestBaseAuthRequests(BaseTest):
     @pytest.mark.skipif(has_bcrypt == 0, reason="No bcrypt module installed")
     def test_htpasswd_bcrypt_C10_autodetect(self) -> None:
         self._test_htpasswd("autodetect", "tmp:$2y$10$bZsWq06ECzxqi7RmulQvC.T1YHUnLW2E3jn.MU2pvVTGn1dfORt2a")
+
+    @pytest.mark.skipif(has_bcrypt == 0, reason="No bcrypt module installed")
+    def test_htpasswd_bcrypt_autodetect_not_reported(self, caplog) -> None:
+        self._test_htpasswd_autodetect_hash(caplog, "$2y$05$oD7hbiQFQlvCM7zoalo/T.MssV3VNTRI3w5KDnj8NTUKJNWfVpvRq")
+
+    @pytest.mark.skipif(has_bcrypt == 0, reason="No bcrypt module installed")
+    def test_htpasswd_bcrypt_autodetect_length_not_matching(self, caplog) -> None:
+        # with a second, valid BCRYPT entry: BCRYPT is enabled on autodetect
+        digest = "$2y$05$oD7hbiQFQlvCM7zoalo/T.MssV3VNTRI3w5KDnj8NTUKJNWfVpvRqX"
+        self._test_htpasswd_autodetect_rejected(caplog, digest, "hash length not matching for BCRYPT: 61", "\nign:$2y$05$oD7hbiQFQlvCM7zoalo/T.MssV3VNTRI3w5KDnj8NTUKJNWfVpvRq")
 
     @pytest.mark.skipif(has_bcrypt == 0, reason="No bcrypt module installed")
     def test_htpasswd_bcrypt_unicode(self) -> None:
@@ -324,6 +456,10 @@ class TestBaseAuthRequests(BaseTest):
     @pytest.mark.skipif(has_argon2 == 0, reason="No argon2 module installed")
     def test_htpasswd_argon2_id(self) -> None:
         self._test_htpasswd("argon2", "tmp:$argon2id$v=19$m=32,t=1,p=4$t7bWuneOkdIa45xTqjXGmA$RveW7okKV7cx5I2jmD0uW+eqj21J9zg+EGXErg1HZGo")
+
+    @pytest.mark.skipif(has_argon2 == 0, reason="No argon2 module installed")
+    def test_htpasswd_argon2_id_autodetect(self, caplog) -> None:
+        self._test_htpasswd_autodetect_hash(caplog, "$argon2id$v=19$m=32,t=1,p=4$t7bWuneOkdIa45xTqjXGmA$RveW7okKV7cx5I2jmD0uW+eqj21J9zg+EGXErg1HZGo")
 
     def test_htpasswd_multi(self) -> None:
         self._test_htpasswd("plain", "ign:ign\ntmp:bepo")

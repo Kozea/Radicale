@@ -49,6 +49,10 @@ When bcrypt is installed:
 When argon2 is installed:
     - ARGON2     (python -c 'from passlib.hash import argon2; print(argon2.using(type="ID").hash("password"))')
 
+With ``htpasswd_encryption = autodetect`` a value matching none of the hash
+methods is compared as plain-text, unless it is marked as hash by "$<id>$" or
+"{<scheme>}" (unsupported method or malformed hash): such a login is rejected.
+
 """
 
 import functools
@@ -67,6 +71,13 @@ from radicale import auth, config, logger
 class Auth(auth.BaseAuth):
 
     BCRYPT_MAX_PWLEN = 72
+
+    # autodetect: value is marked as hash by "$<id>$" (crypt) or "{<scheme>}"
+    # (LDAP/RFC 2307 style), optionally after whitespace and each followed by
+    # at least one character
+    # <id>: letters, digits and "_,=-" / <scheme>: letters, digits and "._-",
+    # both starting with a letter or digit
+    _AUTODETECT_HASH_MARKER = r"^\s*(\$[A-Za-z0-9][A-Za-z0-9_,=-]*\$|\{[A-Za-z0-9][A-Za-z0-9._-]*\})."
 
     _filename: str
     _encoding: str
@@ -169,11 +180,6 @@ class Auth(auth.BaseAuth):
         """Check if ``hash_value`` and ``password`` match, plain method."""
         return ("PLAIN", hmac.compare_digest(hash_value.encode(), password.encode()))
 
-    def _plain_fallback(self, method_orig, hash_value: bytes, password: bytes) -> tuple[str, bool]:
-        """Check if ``hash_value`` and ``password`` match, plain method / fallback in case of hash length is not matching on autodetection."""
-        info = "PLAIN/fallback as hash length not matching for " + method_orig + ": " + str(len(hash_value))
-        return (info, hmac.compare_digest(hash_value, password))
-
     def _bcrypt(self, bcrypt: Any, hash_value: str, password: str) -> tuple[str, bool]:
         pw = password.encode()
         hv = hash_value.encode()
@@ -182,10 +188,7 @@ class Auth(auth.BaseAuth):
             logger.warning(
                 "Bcrypt passwords can not be longer than %d characters, truncated",
                 self.BCRYPT_MAX_PWLEN)
-        if self._encryption == "autodetect" and len(hv) != 60:
-            return self._plain_fallback("BCRYPT", hv, pw)
-        else:
-            return ("BCRYPT", bcrypt.checkpw(password=pw, hashed_password=hv))
+        return ("BCRYPT", bcrypt.checkpw(password=pw, hashed_password=hv))
 
     def _argon2(self, argon2: Any, hash_value: str, password: str) -> tuple[str, bool]:
         return ("ARGON2", argon2.verify(password, hash_value.strip()))
@@ -199,22 +202,47 @@ class Auth(auth.BaseAuth):
     def _sha512(self, hash_value: str, password: str) -> tuple[str, bool]:
         return ("SHA-512", sha512_crypt.verify(password, hash_value.strip()))
 
-    def _autodetect(self, hash_value: str, password: str) -> tuple[str, bool]:
+    def _autodetect_method(self, hash_value: str) -> str:
+        """Detect the method of ``hash_value``: a supported hash method,
+        "UNSUPPORTED" (marked as hash, but matching no supported method)
+        or "PLAIN"."""
         if re.match(r"^\$apr1\$[A-Za-z0-9/.]{8}\$[A-Za-z0-9/.]{22}", hash_value):
-            # MD5-APR1
-            return self._md5apr1(hash_value, password)
+            return "MD5-APR1"
         elif re.match(r"^\$2(a|b|x|y)?\$[0-9]{2}\$[A-Za-z0-9/.]{53}", hash_value):
-            # BCRYPT
-            return self._verify_bcrypt(hash_value, password)
+            return "BCRYPT"
         elif re.match(r"^\$argon2(i|d|id)\$", hash_value):
-            # ARGON2
+            return "ARGON2"
+        elif re.match(r"^\$5\$(rounds=[0-9]+\$)?[A-Za-z0-9/.]{0,16}\$[A-Za-z0-9/.]{42}", hash_value):
+            # salt: 0 to 16 characters
+            return "SHA-256"
+        elif re.match(r"^\$6\$(rounds=[0-9]+\$)?[A-Za-z0-9/.]{0,16}\$[A-Za-z0-9/.]{85}", hash_value):
+            # salt: 0 to 16 characters
+            return "SHA-512"
+        elif re.match(self._AUTODETECT_HASH_MARKER, hash_value):
+            # e.g. "{SHA}...", "$y$..." or a malformed hash of a supported method
+            return "UNSUPPORTED"
+        else:
+            return "PLAIN"
+
+    def _autodetect(self, hash_value: str, password: str) -> tuple[str, bool]:
+        # a value marked as hash is never compared as plaintext, otherwise
+        # the stored hash itself would be the valid password
+        # (raise ValueError instead, hash is not part of the message by intention)
+        method = self._autodetect_method(hash_value)
+        if method == "MD5-APR1":
+            return self._md5apr1(hash_value, password)
+        elif method == "BCRYPT":
+            if len(hash_value) != 60:
+                raise ValueError("hash length not matching for BCRYPT: %d" % len(hash_value))
+            return self._verify_bcrypt(hash_value, password)
+        elif method == "ARGON2":
             return self._verify_argon2(hash_value, password)
-        elif re.match(r"^\$5\$(rounds=[0-9]+\$)?[A-Za-z0-9/.]{16}\$[A-Za-z0-9/.]{42}", hash_value):
-            # SHA-256
+        elif method == "SHA-256":
             return self._sha256(hash_value, password)
-        elif re.match(r"^\$6\$(rounds=[0-9]+\$)?[A-Za-z0-9/.]{16}\$[A-Za-z0-9/.]{85}", hash_value):
-            # SHA-512
+        elif method == "SHA-512":
             return self._sha512(hash_value, password)
+        elif method == "UNSUPPORTED":
+            raise ValueError("hash method not supported or hash malformed, value starting with '$<id>$' or '{<scheme>}' is not compared as plaintext")
         else:
             return self._plain(hash_value, password)
 
@@ -286,6 +314,10 @@ class Auth(auth.BaseAuth):
                                                 logger.warning("htpasswd file contains argon2 digest login: '%s' (line: %d / ignored because module is not loaded)", login, line_num)
                                                 skip = True
                                                 htpasswd_ok = False
+                                    if self._encryption == "autodetect" and suppress is False:
+                                        method = self._autodetect_method(digest)
+                                        if method == "UNSUPPORTED" or (method == "BCRYPT" and len(digest) != 60):
+                                            logger.warning("htpasswd file contains unsupported or malformed hash for login: '%s' (line: %d / login will be rejected, a plaintext password starting with '$<id>$' or '{<scheme>}' requires htpasswd_encryption = plain)", login, line_num)
                             if skip is False:
                                 htpasswd[login] = digest
                                 entries += 1
