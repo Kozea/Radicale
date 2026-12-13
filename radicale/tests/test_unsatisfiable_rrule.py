@@ -146,3 +146,23 @@ def test_put_of_satisfiable_rrule_still_passes():
         "DURATION:PT1H\r\nRRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=29;COUNT=1\r\n"
         "END:VEVENT\r\n"))
     check_and_sanitize_items([text], max_vevent_rrule_occurrence=50000, tag="VCALENDAR")
+
+
+def _event(*lines, dtstart="20250101T100000Z"):
+    return vobject.readOne(_ics(
+        "BEGIN:VEVENT\r\nUID:test@example.com\r\nDTSTAMP:20250101T000000Z\r\n"
+        "DTSTART:" + dtstart + "\r\n" + "".join(line + "\r\n" for line in lines) +
+        "END:VEVENT\r\n"))
+
+
+def _put(vobject_item, limit=10000):
+    check_and_sanitize_items([vobject_item], max_vevent_rrule_occurrence=limit, tag="VCALENDAR")
+
+
+def test_put_count_stops_one_past_the_limit():
+    # The UNTIL estimate sees 10000 days, but BYHOUR and BYMINUTE make 14.4
+    # million occurrences.
+    with pytest.raises(ValueError, match=r": 10001 \(limit: 10000\)"):
+        _put(_event("RRULE:FREQ=DAILY;BYHOUR=" + ",".join(map(str, range(24))) +
+                    ";BYMINUTE=" + ",".join(map(str, range(60))) + ";UNTIL=20520519T000000Z",
+                    dtstart="20250101T000000Z"))

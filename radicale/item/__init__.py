@@ -32,7 +32,7 @@ import math
 import os
 import re
 from hashlib import sha256
-from itertools import chain
+from itertools import chain, islice
 from typing import (Any, Callable, List, MutableMapping, Optional, Sequence,
                     Tuple, Union)
 
@@ -333,7 +333,9 @@ def check_and_sanitize_items(
                     infinite = True
 
                 if infinite is False:
-                    rrule_entries = len(list(rruleset))
+                    # stop counting one past the limit
+                    rrule_entries = len(list(islice(rruleset,
+                                                    max_vevent_rrule_occurrence + 1 if max_vevent_rrule_occurrence > 0 else None)))
                     if max_vevent_rrule_occurrence > 0 and rrule_entries > max_vevent_rrule_occurrence:
                         logger.warning("Recurrence rule %r entries in %s in object %r: %d (calculated/REJECTED/limit: %d)", component.rrule.value, component.name, component_uid, rrule_entries, max_vevent_rrule_occurrence)
                         raise ValueError("Too many recurrence rule entries in %s in object %r: %d (limit: %d)"
