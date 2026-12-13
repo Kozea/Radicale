@@ -577,6 +577,85 @@ permissions: RrWw""")
             assert [text for text in answer.splitlines()
                     if text.startswith(line.split(";")[0])] == [stored]
 
+    @pytest.mark.parametrize("lines, status", [
+        # control: the rule is rejected when it is a property of the event
+        (["RRULE:FREQ=SECONDLY;COUNT=100000000"], 400),
+        # a component without a name, also with a group, with a PROFILE,
+        # next to another component and inside one
+        (["BEGIN:", "RRULE:FREQ=SECONDLY;COUNT=100000000", "END:"], 400),
+        (["BEGIN:X-N", "END:X-N", "BEGIN:",
+          "RRULE:FREQ=SECONDLY;COUNT=100000000", "END:"], 400),
+        (["BEGIN:", "RRULE:FREQ=SECONDLY;COUNT=100000000", "END:",
+          "BEGIN:X-N", "END:X-N"], 400),
+        (["g.BEGIN:", "RRULE:FREQ=SECONDLY;COUNT=100000000", "g.END:"], 400),
+        (["BEGIN:", "PROFILE:X-P", "RRULE:FREQ=SECONDLY;COUNT=100000000",
+          "END:X-P"], 400),
+        (["BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:-PT1H", "BEGIN:",
+          "X-ADDED:1", "END:", "END:VALARM"], 400),
+        # control: a component with a name keeps its properties
+        (["BEGIN:X-N", "RRULE:FREQ=SECONDLY;COUNT=100000000", "END:X-N"],
+         201),
+    ])
+    def test_add_event_component_without_name(
+            self, lines: List[str], status: int,
+            caplog: pytest.LogCaptureFixture) -> None:
+        """Test that a component without a name cannot add its properties
+        to the event."""
+        self.mkcalendar("/calendar.ics/")
+        event = get_file_content("event_full_day_rrule_until_2y.ics").replace(
+            "RRULE:FREQ=DAILY;UNTIL=20080101", "\n".join(lines))
+        assert lines[-1] in event
+        self.put("/calendar.ics/event.ics", event, check=status)
+        rejected = "Component without BEGIN" in caplog.text
+        if status == 201:
+            _, answer = self.get("/calendar.ics/event.ics")
+            assert "BEGIN:X-N\r\nRRULE:" in answer
+            assert not rejected
+        else:
+            self.get("/calendar.ics/event.ics", check=404)
+            assert rejected is (len(lines) > 1)
+
+    def test_add_event_inside_item_without_begin(self) -> None:
+        """Test that a calendar inside an item without BEGIN is rejected.
+
+        The item was stored as the calendar inside, with a rule that is
+        rejected when the calendar is sent as it is. The VALUE property
+        is needed for that: without it the item failed later by accident.
+        """
+        self.mkcalendar("/calendar.ics/")
+        calendar = "\r\n".join([
+            "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:x", "VALUE:1",
+            "BEGIN:VEVENT", "UID:event", "DTSTART:20200101T000000Z",
+            "RRULE:FREQ=SECONDLY;COUNT=100000000", "END:VEVENT",
+            "END:VCALENDAR", ""])
+        self.put("/calendar.ics/event.ics", calendar, check=400)
+        self.put("/calendar.ics/event.ics",
+                 "PROFILE:VCALENDAR\r\n" + calendar, check=400)
+        self.get("/calendar.ics/event.ics", check=404)
+
+    def test_add_contact_component_without_name(self) -> None:
+        """Test that a component without a name cannot add its properties
+        to a contact."""
+        card = "\r\n".join([
+            "BEGIN:VCARD", "VERSION:3.0", "UID:%s", "FN:Contact",
+            "N:Contact;;;;", "%s", "END:VCARD", ""])
+        good = card % ("good", "NOTE:1")
+        bad = card % ("bad", "BEGIN:\r\nTEL:123\r\nEND:")
+        self.create_addressbook("/contacts.vcf/")
+        self.put("/contacts.vcf/contact.vcf", good)
+        self.put("/contacts.vcf/contact.vcf", bad, check=400)
+        # every contact of a whole address book is checked
+        for cards in (good + bad, bad + good):
+            self.put("/contacts.vcf/", cards, check=400)
+        _, answer = self.get("/contacts.vcf/")
+        assert "UID:good" in answer and "TEL" not in answer
+        # a contact that itself starts without BEGIN was stored without
+        # BEGIN and END, as an item that cannot be read again
+        self.put("/contacts.vcf/profile.vcf", "\r\n".join([
+            "PROFILE:VCARD", "VERSION:3.0", "UID:profile", "FN:Contact",
+            "N:Contact;;;;", "END:VCARD", ""]), check=400)
+        self.get("/contacts.vcf/profile.vcf", check=404)
+
     @pytest.mark.parametrize("skip_broken_item", [True, False])
     def test_get_event_line_break_in_value(self, skip_broken_item: bool
                                            ) -> None:

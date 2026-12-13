@@ -122,6 +122,23 @@ def _check_line_breaks(component: vobject.base.Component) -> None:
         _check_line_breaks(child)
 
 
+def _check_begin(component: vobject.base.Component) -> None:
+    """Raise ``ValueError`` if ``component`` or a component inside it is
+    written without BEGIN and END.
+
+    vobject does that for a component that started with a BEGIN without a
+    value, or with PROFILE or properties instead of BEGIN. The properties
+    and components of a component inside the item then belong to the
+    component around it in the stored item, where none of the checks has
+    seen them, and an item without BEGIN is stored without its name.
+
+    """
+    if not component.useBegin:
+        raise ValueError("Component without BEGIN, or BEGIN without a value")
+    for child in component.components():
+        _check_begin(child)
+
+
 def read_components(s: str) -> List[vobject.base.Component]:
     """Wrapper for vobject.readComponents"""
     # Workaround for bug in InfCloud
@@ -143,6 +160,7 @@ def read_components(s: str) -> List[vobject.base.Component]:
     vobject_items = list(vobject.readComponents(s, allowQP=True))
     for vobject_item in vobject_items:
         _check_line_breaks(vobject_item)
+        _check_begin(vobject_item)
     return vobject_items
 
 
