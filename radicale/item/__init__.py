@@ -351,6 +351,23 @@ def check_and_sanitize_items(
                                          % (component.name, component_uid, rrule_entries, max_vevent_rrule_occurrence))
                     else:
                         logger.debug("Recurrence rule %r entries in %s in object %r: %d (calculated/PASSED/limit: %d)", component.rrule.value, component.name, component_uid, rrule_entries, max_vevent_rrule_occurrence)
+            elif hasattr(component, "exrule"):
+                # generic check by vobject
+                try:
+                    component.getrruleset()
+                except Exception as e:
+                    raise ValueError("Invalid recurrence rules in %s in object %r"
+                                     % (component.name, component_uid)) from e
+                # vobject adds the EXRULE lines to the rule set without an RRULE too, and dateutil scans each of them
+                _dtstart_probe = radicale_filter.rrule_probe_start(component)
+                if _dtstart_probe is not None:
+                    _unsatisfiable = next(radicale_filter.unsatisfiable_rules(
+                        [line.value for line in component.contents["exrule"]], _dtstart_probe), None)
+                    if _unsatisfiable is not None:
+                        logger.error("Recurrence rule %r in %s in object %r REJECTED, rule never matches (unsatisfiable date-level parts)",
+                                     _unsatisfiable, component.name, component_uid)
+                        raise ValueError("Recurrence rule line in %s in object %r never matches"
+                                         % (component.name, component_uid))
     elif tag == "VADDRESSBOOK":
         # https://tools.ietf.org/html/rfc6352#section-5.1
         object_uids = set()

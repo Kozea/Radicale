@@ -244,3 +244,30 @@ def test_report_of_vtodo_without_dtstart_is_probed_from_due(caplog):
     caplog.set_level(logging.WARNING, logger="radicale")
     assert _starts(vobject.readOne(_VTODO_DUE_ONLY), "VTODO") == []
     assert "unsatisfiable recurrence rule" in caplog.text
+
+
+# --- the EXRULE lines of a component without RRULE are probed --------------
+
+@pytest.mark.parametrize("exrule,message", [
+    ("FREQ=DAILY;BYMONTH=2;BYMONTHDAY=31", "never matches"),
+    ("FREQ=YEARLY;BYMONTH=x", "Invalid recurrence rules"),
+    # The probe evaluates it, and finds that it never matches.
+    ("FREQ=YEARLY;BYDAY=XX", "Invalid recurrence rules"),
+    ("FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=28", None),
+])
+def test_put_of_exrule_without_rrule(exrule, message):
+    vobject_item = _event("RDATE:20250201T100000Z", "EXRULE:" + exrule)
+    if message is None:
+        _put(vobject_item)
+    else:
+        with pytest.raises(ValueError, match=message):
+            _put(vobject_item)
+
+
+def test_put_of_exrule_without_rrule_in_vtodo_is_probed_from_due():
+    with pytest.raises(ValueError, match="never matches"):
+        _put(vobject.readOne(_ics(
+            "BEGIN:VTODO\r\nUID:todo@example.com\r\n"
+            "DTSTAMP:20250101T000000Z\r\nDUE:20250101T100000Z\r\n"
+            "RDATE:20250201T100000Z\r\nEXRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=31\r\n"
+            "END:VTODO\r\n")))
