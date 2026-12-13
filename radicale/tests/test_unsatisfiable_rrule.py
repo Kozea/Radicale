@@ -17,6 +17,7 @@
 """Unsatisfiable recurrence rules are rejected and never expanded."""
 
 import datetime
+import logging
 
 import dateutil.rrule
 import pytest
@@ -199,3 +200,39 @@ def test_unsatisfiable_rules_probes_every_rule():
              "FREQ=YEARLY;BYMONTH=x", "FREQ=MONTHLY;BYMONTHDAY=31;BYMONTH=4"]
     # A rule the probe cannot evaluate is not yielded.
     assert list(unsatisfiable_rules(rules, datetime.date(2025, 1, 1))) == [rules[0], rules[3]]
+
+
+# --- a VTODO without DTSTART starts at DUE ----------------------------------
+
+def _starts(vobject_item, child_name="VEVENT"):
+    seen = []
+    visit_time_ranges(vobject_item, child_name, lambda s, e, r: seen.append(s) or False,
+                      lambda _start: False)
+    return seen
+
+
+_VTODO_DUE_ONLY = _ics("BEGIN:VTODO\r\nUID:todo@example.com\r\n"
+                       "DTSTAMP:20250101T000000Z\r\nDUE:20250101T100000Z\r\n"
+                       "RRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=31;COUNT=1\r\n"
+                       "END:VTODO\r\n")
+
+
+def test_put_of_vtodo_without_dtstart_is_probed_from_due():
+    with pytest.raises(ValueError, match="has no occurrences"):
+        _put(vobject.readOne(_VTODO_DUE_ONLY))
+
+
+def test_put_of_vtodo_without_dtstart_probes_later_lines_from_due():
+    with pytest.raises(ValueError, match="never matches"):
+        _put(vobject.readOne(_ics(
+            "BEGIN:VTODO\r\nUID:todo@example.com\r\n"
+            "DTSTAMP:20250101T000000Z\r\nDUE:20250101T100000Z\r\n"
+            "RRULE:FREQ=WEEKLY;COUNT=3\r\n"
+            "RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30\r\n"
+            "END:VTODO\r\n")))
+
+
+def test_report_of_vtodo_without_dtstart_is_probed_from_due(caplog):
+    caplog.set_level(logging.WARNING, logger="radicale")
+    assert _starts(vobject.readOne(_VTODO_DUE_ONLY), "VTODO") == []
+    assert "unsatisfiable recurrence rule" in caplog.text

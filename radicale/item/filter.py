@@ -220,6 +220,18 @@ def probe_rrule_satisfiable(rrule_value: str, dtstart: date) -> bool:
     return False
 
 
+def rrule_probe_start(component: vobject.base.Component) -> Optional[date]:
+    """The date the recurrence rules of ``component`` start on, as in
+    vobject: DTSTART, or DUE for a VTODO without DTSTART."""
+    start = getattr(component, "dtstart", None)
+    if start is None and component.name == "VTODO":
+        start = getattr(component, "due", None)
+    if start is None:
+        return None
+    value = start.value
+    return value.date() if isinstance(value, datetime) else value
+
+
 def unsatisfiable_rules(rules: Iterable[str], dtstart: date) -> Iterator[str]:
     """Yield those of ``rules`` that never match (see
     ``probe_rrule_satisfiable``). A rule the probe cannot evaluate
@@ -452,14 +464,11 @@ def visit_time_ranges(vobject_item: vobject.base.Component, child_name: str,
         # nothing, so the occurrence cap in _capped_iter never trips,
         # while dateutil internally scans toward the far future.
         for rrule in child.contents.get("rrule", []):
-            dtstart_comp = getattr(child, "dtstart", None)
-            if dtstart_comp is None:
+            dtstart_probe = rrule_probe_start(child)
+            if dtstart_probe is None:
                 continue
-            dtstart_value = dtstart_comp.value
-            dtstart_probe = (dtstart_value.date() if isinstance(dtstart_value, datetime)
-                             else dtstart_value)
             if not probe_rrule_satisfiable(rrule.value, dtstart_probe):
-                logger.warning("item/filter: unsatisfiable recurrence rule %r (no occurrence within %d years of DTSTART), skipping expansion",
+                logger.warning("item/filter: unsatisfiable recurrence rule %r (no occurrence within %d years of its start), skipping expansion",
                                rrule.value, RRULE_PROBE_YEARS)
                 return (), False
         infinite = False
