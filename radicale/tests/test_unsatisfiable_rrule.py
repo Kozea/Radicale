@@ -18,11 +18,13 @@
 
 import datetime
 
+import dateutil.rrule
 import pytest
 import vobject
 
 from radicale.item import Item, check_and_sanitize_items
-from radicale.item.filter import probe_rrule_satisfiable, visit_time_ranges
+from radicale.item.filter import (_rrule_weekno_matches,
+                                  probe_rrule_satisfiable, visit_time_ranges)
 
 
 def _ics(event_body: str) -> str:
@@ -52,9 +54,28 @@ def _visit(body, range_fn, infinity_fn):
     ("FREQ=MONTHLY;BYMONTHDAY=30;BYMONTH=2;COUNT=1", datetime.date(2025, 1, 1)),
     # Time-level frequency with unsatisfiable date parts.
     ("FREQ=MINUTELY;BYMONTHDAY=31;BYMONTH=2;COUNT=1", datetime.date(2025, 1, 1)),
+    # The last ISO week of a year never falls in June.
+    ("FREQ=YEARLY;BYWEEKNO=-1;BYMONTH=6", datetime.date(2025, 1, 1)),
+    # dateutil maps a negative week only into the year it counts back in,
+    # so the days of the next year's week 1 at the end of December never
+    # match -52.
+    ("FREQ=YEARLY;BYWEEKNO=-52;BYMONTH=12;BYMONTHDAY=29,30,31", datetime.date(2025, 1, 1)),
 ])
 def test_probe_rejects_unsatisfiable_rules(rrule, dtstart):
     assert not probe_rrule_satisfiable(rrule, dtstart)
+
+
+def test_probe_matches_byweekno_as_dateutil_does():
+    # 1992 has 53 ISO weeks; dateutil puts 1994-01-01, in ISO week 52 of
+    # 1993, in week 53, and 1995-01-01, in ISO week 52 of 1994, in week 52.
+    start, end = datetime.datetime(1992, 1, 1), datetime.datetime(1995, 1, 31)
+    for weeks in [[w] for w in range(-53, 54) if w] + [[-1, 53], [1, -52]]:
+        expanded = {d.date() for d in dateutil.rrule.rrule(
+            dateutil.rrule.DAILY, byweekno=weeks, dtstart=start, until=end)}
+        day = start.date()
+        while day <= end.date():
+            assert _rrule_weekno_matches(day, weeks) == (day in expanded), (day, weeks)
+            day += datetime.timedelta(days=1)
 
 
 @pytest.mark.parametrize("rrule,dtstart", [
@@ -69,6 +90,10 @@ def test_probe_rejects_unsatisfiable_rules(rrule, dtstart):
     ("FREQ=DAILY;INTERVAL=30;BYMONTH=2;COUNT=1", datetime.date(2025, 1, 1)),
     # WKST other than MO with BYWEEKNO: probe skips the week check.
     ("FREQ=YEARLY;BYWEEKNO=53;WKST=SU;COUNT=1", datetime.date(2025, 1, 1)),
+    # December 28 is always in the last ISO week (2029-12-28 is a Friday).
+    ("FREQ=YEARLY;BYWEEKNO=-1;BYMONTH=12;BYMONTHDAY=28;BYDAY=FR", datetime.date(2025, 1, 1)),
+    # A January 3 that is a Sunday is in the last ISO week of the year before.
+    ("FREQ=YEARLY;BYWEEKNO=-1;BYMONTH=1;BYMONTHDAY=3", datetime.date(2025, 1, 1)),
 ])
 def test_probe_accepts_satisfiable_rules(rrule, dtstart):
     assert probe_rrule_satisfiable(rrule, dtstart)

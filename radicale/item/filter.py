@@ -144,6 +144,29 @@ def _rrule_weekdays(byday: list) -> list:
     return result
 
 
+def _rrule_weekno_matches(day: date, weeks: list) -> bool:
+    """Whether dateutil matches ``day`` with BYWEEKNO ``weeks`` (WKST=MO)."""
+    iso_year, iso_week, _ = day.isocalendar()
+    if iso_year == day.year:
+        # A negative week counts back from the last ISO week of the year,
+        # which always contains December 28.
+        year_weeks = date(iso_year, 12, 28).isocalendar()[1]
+        return iso_week in {w if w > 0 else year_weeks + 1 + w for w in weeks}
+    if iso_year > day.year:
+        # dateutil matches the days of the next year's week 1 only for 1,
+        # not for a negative week.
+        return 1 in weeks
+    # The days in the last week of the year before match -1, or that
+    # week's number as dateutil counts it from the length of the day's
+    # year, which differs from ISO for some years (e.g. 53 for 1994-01-01,
+    # in ISO week 52 of 1993). When the year before starts on a Tuesday to
+    # Thursday, dateutil counts it from that year instead, which gives the
+    # same number for every day in such a last week.
+    first_week_start = (7 - date(day.year, 1, 1).weekday()) % 7
+    last_weeks = 52 + (365 + calendar.isleap(day.year) - first_week_start) % 7 // 4
+    return -1 in weeks or last_weeks in weeks
+
+
 def _rrule_date_matches(day: date, parts: dict) -> bool:
     if "BYMONTH" in parts and day.month not in _rrule_ints(parts["BYMONTH"]):
         return False
@@ -164,7 +187,7 @@ def _rrule_date_matches(day: date, parts: dict) -> bool:
         # ISO week numbers assume WKST=MO; skip the probe for other WKST
         # (the occurrence cap remains the guard there).
         if (parts.get("WKST", ["MO"])[0].upper() == "MO"
-                and day.isocalendar()[1] not in _rrule_ints(parts["BYWEEKNO"])):
+                and not _rrule_weekno_matches(day, _rrule_ints(parts["BYWEEKNO"]))):
             return False
     if "BYDAY" in parts and _RRULE_WEEKDAYS[day.weekday()] not in _rrule_weekdays(parts["BYDAY"]):
         return False
