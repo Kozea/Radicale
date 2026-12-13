@@ -213,6 +213,8 @@ def probe_rrule_satisfiable(rrule_value: str, dtstart: date) -> bool:
         months = (_rrule_ints(parts["BYMONTH"]) if "BYMONTH" in parts
                   else range(1, 13))
         for month in months:
+            if not 1 <= month <= 12:
+                continue  # dateutil accepts such a BYMONTH and never matches it
             _, month_days = calendar.monthrange(year, month)
             for day_of_month in range(1, month_days + 1):
                 if _rrule_date_matches(date(year, month, day_of_month), parts):
