@@ -271,3 +271,12 @@ def test_put_of_exrule_without_rrule_in_vtodo_is_probed_from_due():
             "DTSTAMP:20250101T000000Z\r\nDUE:20250101T100000Z\r\n"
             "RDATE:20250201T100000Z\r\nEXRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=31\r\n"
             "END:VTODO\r\n")))
+
+
+@pytest.mark.parametrize("lines", [
+    ("RRULE:FREQ=WEEKLY;COUNT=3", "RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30"),
+    ("RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30", "RRULE:FREQ=WEEKLY;COUNT=3"),
+])
+def test_report_leaves_a_line_the_probe_raises_on_to_dateutil(lines):
+    # From DTSTART in 9700 the probe runs past the year 9999.
+    assert len(_starts(_event(*lines, dtstart="97000101T100000Z"))) == 3

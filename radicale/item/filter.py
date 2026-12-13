@@ -465,13 +465,14 @@ def visit_time_ranges(vobject_item: vobject.base.Component, child_name: str,
         # never match (see probe_rrule_satisfiable): the generator yields
         # nothing, so the occurrence cap in _capped_iter never trips,
         # while dateutil internally scans toward the far future.
-        for rrule in child.contents.get("rrule", []):
-            dtstart_probe = rrule_probe_start(child)
-            if dtstart_probe is None:
-                continue
-            if not probe_rrule_satisfiable(rrule.value, dtstart_probe):
+        dtstart_probe = rrule_probe_start(child)
+        if dtstart_probe is not None:
+            # a line the probe cannot evaluate is left to dateutil
+            unsatisfiable = next(unsatisfiable_rules(
+                [rrule.value for rrule in child.contents.get("rrule", [])], dtstart_probe), None)
+            if unsatisfiable is not None:
                 logger.warning("item/filter: unsatisfiable recurrence rule %r (no occurrence within %d years of its start), skipping expansion",
-                               rrule.value, RRULE_PROBE_YEARS)
+                               unsatisfiable, RRULE_PROBE_YEARS)
                 return (), False
         infinite = False
         for rrule in child.contents.get("rrule", []):
