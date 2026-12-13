@@ -337,8 +337,9 @@ def check_and_sanitize_items(
                                          % (component.name, component_uid))
                 # check limit (last resort)
                 infinite = False
-                if (";UNTIL=" not in component.rrule.value and
-                        ";COUNT=" not in component.rrule.value):
+                # vobject merges every RRULE line into one set: it is infinite if any line is
+                if any(";UNTIL=" not in ";" + line.value.upper() and ";COUNT=" not in ";" + line.value.upper()
+                       for line in component.contents["rrule"]):
                     infinite = True
 
                 # vobject has no rule set without DTSTART or DUE

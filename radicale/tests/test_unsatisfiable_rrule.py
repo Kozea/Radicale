@@ -284,8 +284,27 @@ def test_report_leaves_a_line_the_probe_raises_on_to_dateutil(lines):
 
 # --- the rule set is counted only when there is one --------------------------
 
-@pytest.mark.parametrize("rrule", ["RRULE:FREQ=DAILY;COUNT=3"])
+# The lower-case spelling was taken for infinite. It is taken for finite
+# since the comparison ignores case, so it reaches the check for a
+# missing rule set.
+@pytest.mark.parametrize("rrule", ["RRULE:FREQ=DAILY;COUNT=3", "RRULE:freq=daily;count=3"])
 def test_put_of_vtodo_without_start_is_accepted(rrule):
     # vobject has no rule set without DTSTART or DUE.
     _put(vobject.readOne(_ics("BEGIN:VTODO\r\nUID:todo@example.com\r\n"
                               "DTSTAMP:20250101T000000Z\r\n" + rrule + "\r\nEND:VTODO\r\n")))
+
+
+# --- the rule set is infinite if any RRULE line is --------------------------
+
+def test_put_of_infinite_later_line_is_not_counted():
+    _put(_event("RRULE:FREQ=WEEKLY;COUNT=1", "RRULE:FREQ=SECONDLY"))
+
+
+@pytest.mark.parametrize("first_line", [
+    # dateutil reads the parts in any case and order, so this set is finite.
+    "RRULE:COUNT=1;FREQ=WEEKLY",
+    "RRULE:freq=weekly;count=1",
+])
+def test_put_of_finite_rule_set_is_counted(first_line):
+    with pytest.raises(ValueError, match=r": 10001 \(limit: 10000\)"):
+        _put(_event(first_line, "RRULE:FREQ=MINUTELY;COUNT=20000"))
