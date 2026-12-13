@@ -220,6 +220,19 @@ def probe_rrule_satisfiable(rrule_value: str, dtstart: date) -> bool:
     return False
 
 
+def unsatisfiable_rules(rules: Iterable[str], dtstart: date) -> Iterator[str]:
+    """Yield those of ``rules`` that never match (see
+    ``probe_rrule_satisfiable``). A rule the probe cannot evaluate
+    (malformed, or probed past the year 9999) is not yielded."""
+    for rule in rules:
+        try:
+            satisfiable = probe_rrule_satisfiable(rule, dtstart)
+        except (ValueError, IndexError):
+            satisfiable = True  # left to vobject and dateutil
+        if not satisfiable:
+            yield rule
+
+
 def comp_match(item: "item.Item", filter_: ET.Element, level: int = 0,
                max_occurrences: int = 0) -> bool:
     """Check whether the ``item`` matches the comp ``filter_``.

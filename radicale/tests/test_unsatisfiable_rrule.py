@@ -24,7 +24,8 @@ import vobject
 
 from radicale.item import Item, check_and_sanitize_items
 from radicale.item.filter import (_rrule_weekno_matches,
-                                  probe_rrule_satisfiable, visit_time_ranges)
+                                  probe_rrule_satisfiable, unsatisfiable_rules,
+                                  visit_time_ranges)
 
 
 def _ics(event_body: str) -> str:
@@ -166,3 +167,35 @@ def test_put_count_stops_one_past_the_limit():
         _put(_event("RRULE:FREQ=DAILY;BYHOUR=" + ",".join(map(str, range(24))) +
                     ";BYMINUTE=" + ",".join(map(str, range(60))) + ";UNTIL=20520519T000000Z",
                     dtstart="20250101T000000Z"))
+
+
+# --- every RRULE and EXRULE line is probed ----------------------------------
+
+@pytest.mark.parametrize("line", [
+    "RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30;COUNT=1",
+    # An EXRULE that never matches excludes nothing, but dateutil scans it.
+    "EXRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30",
+])
+def test_put_of_unsatisfiable_later_line_is_rejected(line):
+    with pytest.raises(ValueError, match="never matches"):
+        _put(_event("RRULE:FREQ=WEEKLY;COUNT=3", line))
+
+
+@pytest.mark.parametrize("line", [
+    "RRULE:FREQ=YEARLY;BYMONTH=x",
+    "RRULE:FREQ=YEARLY;BYWEEKNO=1;WKST=",
+    # The probe evaluates these, and finds that they never match.
+    "RRULE:FREQ=YEARLY;BYMONTH=",
+    "RRULE:FREQ=YEARLY;BYDAY=XX",
+    "EXRULE:FREQ=YEARLY;BYMONTHDAY=",
+])
+def test_put_of_malformed_later_line_is_reported_by_vobject(line):
+    with pytest.raises(ValueError, match="Invalid recurrence rules"):
+        _put(_event("RRULE:FREQ=WEEKLY;COUNT=3", line))
+
+
+def test_unsatisfiable_rules_probes_every_rule():
+    rules = ["FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30", "FREQ=DAILY",
+             "FREQ=YEARLY;BYMONTH=x", "FREQ=MONTHLY;BYMONTHDAY=31;BYMONTH=4"]
+    # A rule the probe cannot evaluate is not yielded.
+    assert list(unsatisfiable_rules(rules, datetime.date(2025, 1, 1))) == [rules[0], rules[3]]
