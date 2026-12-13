@@ -341,7 +341,8 @@ def check_and_sanitize_items(
                         ";COUNT=" not in component.rrule.value):
                     infinite = True
 
-                if infinite is False:
+                # vobject has no rule set without DTSTART or DUE
+                if infinite is False and rruleset is not None:
                     # stop counting one past the limit
                     rrule_entries = len(list(islice(rruleset,
                                                     max_vevent_rrule_occurrence + 1 if max_vevent_rrule_occurrence > 0 else None)))

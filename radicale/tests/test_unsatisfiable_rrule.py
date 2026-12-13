@@ -280,3 +280,12 @@ def test_put_of_exrule_without_rrule_in_vtodo_is_probed_from_due():
 def test_report_leaves_a_line_the_probe_raises_on_to_dateutil(lines):
     # From DTSTART in 9700 the probe runs past the year 9999.
     assert len(_starts(_event(*lines, dtstart="97000101T100000Z"))) == 3
+
+
+# --- the rule set is counted only when there is one --------------------------
+
+@pytest.mark.parametrize("rrule", ["RRULE:FREQ=DAILY;COUNT=3"])
+def test_put_of_vtodo_without_start_is_accepted(rrule):
+    # vobject has no rule set without DTSTART or DUE.
+    _put(vobject.readOne(_ics("BEGIN:VTODO\r\nUID:todo@example.com\r\n"
+                              "DTSTAMP:20250101T000000Z\r\n" + rrule + "\r\nEND:VTODO\r\n")))
