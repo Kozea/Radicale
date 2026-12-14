@@ -25,6 +25,7 @@
 import contextlib
 import copy
 import datetime
+import itertools
 import logging
 import posixpath
 import socket
@@ -657,7 +658,12 @@ def _expand(
         # that event should be included as it is still ongoing. If no
         # extra point is generated then it was a no-op.
         rstart = start - duration if duration and duration.total_seconds() > 0 else start
-        recurrences = rruleset.between(rstart, end, inc=True, count=max_occurrence)
+        # rruleset.between() ignores its count argument and builds the
+        # whole list first, so stop the iteration at the limit instead
+        recurrences = list(itertools.islice(
+            itertools.takewhile(lambda recurrence: recurrence <= end,
+                                rruleset.xafter(rstart, inc=True)),
+            max_occurrence or None))
         if max_occurrence and len(recurrences) >= max_occurrence:
             # this shouldn't be > and if it's == then assume a limit
             # was hit and ignore that maybe some would be filtered out

@@ -24,8 +24,12 @@ Radicale tests with expand requests.
 """
 
 import os
-from typing import ClassVar, List, Optional
+from datetime import datetime
+from typing import ClassVar, Iterator, List, Optional
+from unittest import mock
 from xml.etree import ElementTree
+
+import dateutil.rrule
 
 from radicale.log import logger
 from radicale.tests import BaseTest
@@ -369,6 +373,27 @@ permissions: RrWw""")
             "20060501T000000Z",
             check=400
         )
+
+    def test_report_with_expand_property_max_occur_stops_early(self) -> None:
+        """Test that expand stops generating occurrences at the limit"""
+        self.configure({"reporting": {"max_expand_occurrence": 100}})
+        request = self._req_with_expand(
+            "event_daily_rrule_forever", "20060103T000000Z", "21060103T000000Z")
+        original_iter = getattr(dateutil.rrule.rrule, "_iter")
+        generated = 0
+
+        def counting_iter(rule: dateutil.rrule.rrule) -> Iterator[datetime]:
+            nonlocal generated
+            for occurrence in original_iter(rule):
+                generated += 1
+                yield occurrence
+
+        with mock.patch.object(dateutil.rrule.rrule, "_iter", counting_iter):
+            status, _, _ = self.request(
+                "REPORT", "/calendar.ics/", request, check=400)
+        assert status == 400
+        # 100 years of a daily event are more than 36000 occurrences
+        assert 0 < generated <= 200
 
     def test_report_with_max_occur(self) -> None:
         """Test report with too many vevents"""
