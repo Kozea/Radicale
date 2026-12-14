@@ -24,11 +24,14 @@ is imported here, so the server starts without them.
 """
 
 import importlib.util
+import os
+from typing import Optional
 
 from radicale import config
 from radicale import rights as rights_
 from radicale import storage as storage_
 from radicale.log import logger
+from radicale.push import vapid
 
 MIN_MAX_LIFETIME = 3 * 24 * 3600
 REQUIRED_MODULES = ("pywebpush", "py_vapid")
@@ -46,6 +49,7 @@ class Push:
     merge_delay: float
     subject: str
     allow_private_targets: bool
+    vapid_keys: Optional["vapid.VapidKeys"]
 
     def __init__(self, configuration: config.Configuration,
                  storage: storage_.BaseStorage,
@@ -73,3 +77,19 @@ class Push:
                 "later; on Python 3.9 push stays unavailable. Set "
                 "enabled = auto or false. WebDAV-Push is disabled",
                 ", ".join(missing))
+        self.vapid_keys = None
+        if self.enabled:
+            folder = os.path.join(
+                configuration.get("storage", "filesystem_folder"),
+                ".Radicale.push")
+            try:
+                self.vapid_keys = vapid.VapidKeys.load_or_create(folder)
+            except Exception:
+                logger.error(
+                    "[push] cannot load or create the VAPID key %r, "
+                    "WebDAV-Push is disabled. If the key file is corrupt, "
+                    "delete it to generate a new one (this invalidates "
+                    "existing subscriptions); the exception below gives the "
+                    "cause",
+                    os.path.join(folder, vapid.KEY_FILE), exc_info=True)
+                self.enabled = False
