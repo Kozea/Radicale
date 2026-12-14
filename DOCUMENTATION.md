@@ -1796,6 +1796,13 @@ _(>= 3.8.0)_
 
 Path to the htgroup file.
 
+Members are matched against the user name after authentication, i.e. after
+`lc_username`, `uc_username`, `urldecode_username` and `strip_domain` and after
+any renaming by the authentication backend (e.g. `ldap_user_attribute`), not
+against the login as sent by the client.
+Members are separated by spaces, so a user name that contains a space cannot
+be a member of a group.
+
 Default: `/etc/radicale/groups`
 
 ##### htgroup_cache

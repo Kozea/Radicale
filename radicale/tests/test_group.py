@@ -110,6 +110,78 @@ permissions: r
         self.propfind("/", check=check,
                       login="%s:%s" % ("tmp", "bepo"))
 
+    @pytest.mark.parametrize("option, user, login", [
+        ("lc_username", "user1", "USER1"),
+        ("uc_username", "USER1", "user1"),
+        ("strip_domain", "user1", "user1@example.com"),
+        ("urldecode_username", "user1", "%75ser1"),
+    ])
+    def test_htgroup_lookup_by_user_not_login(self, option: str, user: str, login: str) -> None:
+        """A login that only becomes ``user`` through a username option keeps the groups of ``user``."""
+        htpasswd_file_path = os.path.join(self.colpath, ".htpasswd_lookup")
+        with open(htpasswd_file_path, "w") as f:
+            f.write("%s:userpw\n" % user)
+        htgroup_file_path = os.path.join(self.colpath, ".htgroup_lookup")
+        with open(htgroup_file_path, "w") as f:
+            f.write("group1:%s\n" % user)
+        rights_file_path = os.path.join(self.colpath, "rights_group_first")
+        with open(rights_file_path, "w") as f:
+            f.write("""\
+# first match wins: members of group1 are read-only
+[group1ReadOnly]
+groups: group1
+collection: .*
+permissions: Rr
+
+[owner]
+user: .+
+collection: {user}(/.*)?
+permissions: RrWw
+""")
+        self.configure({"auth": {"type": "htpasswd",
+                                 "delay": 0,
+                                 "htpasswd_filename": htpasswd_file_path,
+                                 "htpasswd_encryption": "plain",
+                                 option: "True"},
+                        "group": {"type": "htgroup",
+                                  "htgroup_filename": htgroup_file_path},
+                        "rights": {"type": "from_file",
+                                   "file": rights_file_path},
+                        "server": {"delay_on_error": 0}})
+        # the htpasswd file knows only ``user``: this login needs the option
+        assert login != user
+        # in group1: read-only instead of the owner rule
+        self.mkcalendar("/%s/calendar.ics/" % user, check=403,
+                        login="%s:userpw" % login)
+
+    def test_htgroup_group_rule_before_owner_rule(self) -> None:
+        """Control with the same rules as above: the owner rule for a user in no group, the group rule for a member."""
+        rights_file_path = os.path.join(self.colpath, "rights_group_first")
+        with open(rights_file_path, "w") as f:
+            f.write("""\
+[group1ReadOnly]
+groups: group1
+collection: .*
+permissions: Rr
+
+[owner]
+user: .+
+collection: {user}(/.*)?
+permissions: RrWw
+""")
+        self.configure({"auth": {"type": "htpasswd",
+                                 "delay": 0,
+                                 "htpasswd_filename": self.htpasswd_file_path,
+                                 "htpasswd_encryption": "plain"},
+                        "group": {"type": "htgroup",
+                                  "htgroup_filename": self.htgroup_file_path},
+                        "rights": {"type": "from_file",
+                                   "file": rights_file_path},
+                        "server": {"delay_on_error": 0}})
+        self.mkcalendar("/user2/calendar.ics/", login="user2:user2pw")
+        self.mkcalendar("/user1/calendar.ics/", check=403,
+                        login="user1:user1pw")
+
     @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() == logging.INFO, reason="requires loglevel DEBUG")
     def test_htgroup_simple(self, caplog) -> None:
         caplog.set_level(logging.DEBUG)

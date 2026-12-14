@@ -155,6 +155,43 @@ permissions: RrWw""")
             assert (prefix is None or
                     headers.get("Location") == prefix + "/.web")
 
+    def test_unsafe_script_name(self) -> None:
+        """SCRIPT_NAME with "//", a backslash or a control character."""
+        for script_name in [
+                "//evil.example.com", "///evil.example.com",
+                "//evil.example.com/", "/\\evil.example.com",
+                "/\t/evil.example.com", "/\n/evil.example.com",
+                "/radicale//evil.example.com", "/radicale\\evil.example.com",
+                "/radicale\r", "/radicale\x00", "/radicale\x1f",
+                "/radicale\x7f"]:
+            for path in ["/", "/.web", "/.web//", "/.well-known/caldav",
+                         "/.well-known/carddav"]:
+                _, headers, _ = self.request(
+                    "GET", path, check=500, SCRIPT_NAME=script_name)
+                assert "Location" not in headers
+
+    def test_unsafe_http_x_script_name(self) -> None:
+        """HTTP_X_SCRIPT_NAME with "//", a backslash or a control character."""
+        for script_name in [
+                "//evil.example.com", "///evil.example.com",
+                "//evil.example.com/", "/\\evil.example.com",
+                "/\t/evil.example.com", "/\n/evil.example.com",
+                "/radicale//evil.example.com", "/radicale\\evil.example.com",
+                "/radicale\r", "/radicale\x00", "/radicale\x1f",
+                "/radicale\x7f"]:
+            for path in ["/", "/.web", "/.web//", "/.well-known/caldav",
+                         "/.well-known/carddav"]:
+                _, headers, _ = self.request(
+                    "GET", path, check=400, HTTP_X_SCRIPT_NAME=script_name)
+                assert "Location" not in headers
+
+    def test_http_x_script_name_other_characters(self) -> None:
+        """HTTP_X_SCRIPT_NAME with a space, percent-encoding, non-ASCII or two segments is kept."""
+        for script_name in ["/a b", "/a%2f%2fb", "/caf\xe9", "/a/b"]:
+            _, headers, _ = self.request("GET", "/", check=302,
+                                         HTTP_X_SCRIPT_NAME=script_name)
+            assert headers.get("Location") == script_name + "/.web"
+
     def test_sanitized_path(self) -> None:
         """GET request with unsanitized paths."""
         for path, sane_path in [
