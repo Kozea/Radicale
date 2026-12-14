@@ -1182,9 +1182,18 @@ Format: OpenSSL cipher list (see also "man openssl-ciphers")</p>
 <li><code>none</code></li>
 <li><code>minimal</code> (control and some special chars)</li>
 <li><code>unicode-letter</code> (unicode letters)</li>
-<li><code>no-unicode</code> (no unicode)</li>
+<li><code>no-unicode</code> (no character above U+00FF: Latin-1
+characters such as <code>&eacute;</code> pass, the special chars of
+<code>minimal</code> are only checked if the storage cannot store
+them)</li>
 <li><code>strict</code> (reduced ASCII set)</li>
 </ul>
+<p><code>no-unicode</code> is accepted since 3.9.4.
+<code>unicode-none</code> is an alias of it: up to 3.9.3 it was the only
+accepted spelling and behaved like <code>none</code>. Now users with a
+character above U+00FF in the name can no longer log in
+(<code>401</code>); set <code>none</code> to keep the former
+behaviour.</p>
 <p>Default: <code>minimal</code></p>
 </section>
 <section class="level5" id="validate_path_value">
@@ -1195,9 +1204,18 @@ Format: OpenSSL cipher list (see also "man openssl-ciphers")</p>
 <li><code>none</code></li>
 <li><code>minimal</code> (control and some special chars)</li>
 <li><code>unicode-letter</code> (unicode letters)</li>
-<li><code>no-unicode</code> (no unicode)</li>
+<li><code>no-unicode</code> (no character above U+00FF: Latin-1
+characters such as <code>&eacute;</code> pass, the special chars of
+<code>minimal</code> are only checked if the storage cannot store
+them)</li>
 <li><code>strict</code> (reduced ASCII set)</li>
 </ul>
+<p><code>no-unicode</code> is accepted since 3.9.4.
+<code>unicode-none</code> is an alias of it: up to 3.9.3 it was the only
+accepted spelling and behaved like <code>none</code>. Now requests
+addressing an existing collection or item with a character above U+00FF
+in the name by its own URL are refused (<code>400</code>); set
+<code>none</code> to keep the former behaviour.</p>
 <p>Default: <code>minimal</code></p>
 </section>
 </section>
