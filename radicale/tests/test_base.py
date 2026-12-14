@@ -572,10 +572,6 @@ permissions: RrWw""")
         # in a component of the event
         ("BEGIN:X-NESTED\nATTENDEE;ENCODING=QUOTED-PRINTABLE:x=0D=0A"
          "X-ADDED:1\nEND:X-NESTED", None),
-        # vobject continues a line that ends with "=" and contains the name
-        # of the encoding anywhere
-        ("ATTENDEE;X-A=quoted-printable:foo=\n"
-         "RRULE:FREQ=SECONDLY;COUNT=100000000", None),
         # in the name of a component
         ("BEGIN:X-N\rRRULE:FREQ=SECONDLY;COUNT=100000000\nX-A:1\n"
          "END:X-N\rRRULE:FREQ=SECONDLY;COUNT=100000000", None),

@@ -94,9 +94,9 @@ def _check_line_breaks(component: vobject.base.Component) -> None:
     values of parameters and the name of a component as they are. The
     rest of that value then is a line of its own in the stored item: a
     property or a component that none of the checks has seen. A value can
-    get the line break from quoted-printable ("=0D=0A", "=0A", "=0D", or a
-    line that ends with "=", contains "quoted-printable" and is continued
-    by the next one). A single
+    get the line break from quoted-printable ("=0D=0A", "=0A", "=0D"; with
+    vobject 0.9.9 also from a line that ends with "=", contains
+    "quoted-printable" and is continued by the next one). A single
     carriage return can also be sent as it is: it does not end a line for
     the parser used here, but it does when the stored item is read.
 
