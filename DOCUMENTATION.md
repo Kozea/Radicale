@@ -175,7 +175,7 @@ The `users` file can be created and managed with
 Note: some OSes or distributions contain outdated versions of `htpasswd` (< 2.4.59) without
 support for SHA-256 or SHA-512 (e.g. Ubuntu LTS 22).
 In these cases, use `htpasswd`'s command line option `-B` for the  `bcrypt` hash method (recommended),
-or stay with the insecure (not recommended) MD5 (default) or SHA-1 (command line option `-s`).
+or stay with the insecure (not recommended) MD5 (default). SHA-1 (command line option `-s`) is not supported by Radicale.
 
 Note: support of SHA-256 and SHA-512 was introduced with 3.1.9
 
@@ -1299,6 +1299,29 @@ Available methods:
 
 * `autodetect` _(>= 3.1.9)_  
   Automatically detect the encryption method used per user entry.
+  A value that matches none of the hash methods above is compared as plaintext,
+  unless it is marked as a hash _(>= 3.9.4)_: it starts, optionally after
+  whitespace, with `$<id>$` (like `$y$...`, `$1$...`; `<id>` starts with a letter
+  or digit, followed by letters, digits and `_,=-`) or with `{<scheme>}` (like
+  `{SHA}...`; `<scheme>` starts with a letter or digit, followed by letters,
+  digits and `._-`), and at least one more character follows.
+  Such an entry is of an unsupported method (e.g. yescrypt, SHA-1, md5-crypt)
+  or malformed (also: whitespace in front of a hash): the login is rejected
+  with an error in the log. The same applies to a BCRYPT hash longer than
+  60 characters. These entries are reported with a warning when the file is
+  read on start (and when it is read again with `htpasswd_cache`). Before, the
+  stored hash itself was accepted as the password of that user.
+  Create such entries again with a supported method.
+  A plaintext password that starts this way is rejected as well: it has to be
+  stored hashed, or `htpasswd_encryption = plain` has to be used.
+  A valid MD5 hash with a salt shorter than 8 characters is not detected:
+  it is rejected and requires `htpasswd_encryption = md5`.
+
+  Limit: a hash that is not marked this way can not be told from a plaintext
+  password, the stored value is still accepted as the password of that user.
+  This applies to traditional DES crypt (`htpasswd -d`), a bare hex digest and
+  a hash behind any other prefix (like `!` or `*` of a locked account in
+  `/etc/shadow`, or a quote character).
 
 Default: `md5` _(< 3.3.0)_ / `autodetect` _(>= 3.3.0)_
 
@@ -1825,6 +1848,13 @@ Default: `none`
 _(>= 3.8.0)_
 
 Path to the htgroup file.
+
+Members are matched against the user name after authentication, i.e. after
+`lc_username`, `uc_username`, `urldecode_username` and `strip_domain` and after
+any renaming by the authentication backend (e.g. `ldap_user_attribute`), not
+against the login as sent by the client.
+Members are separated by spaces, so a user name that contains a space cannot
+be a member of a group.
 
 Default: `/etc/radicale/groups`
 

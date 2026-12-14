@@ -216,6 +216,9 @@
 # Value: plain | bcrypt | md5 | sha256 | sha512 | argon2 | autodetect
 # bcrypt requires the installation of 'bcrypt' module.
 # argon2 requires the installation of 'argon2-cffi' module.
+# autodetect: an entry of no supported hash method is compared as plaintext, but rejected
+#  if marked as hash by '$<id>$' or '{<scheme>}' at the beginning of the value, optionally after whitespace
+#  (e.g. '$y$...', '{SHA}...'), see DOCUMENTATION.md
 #htpasswd_encryption = autodetect
 
 # Enable caching of htpasswd file based on size and mtime_ns
