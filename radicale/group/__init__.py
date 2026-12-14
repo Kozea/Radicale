@@ -61,7 +61,8 @@ class BaseGroup:
     def _groups(self, login: str) -> Set[str]:
         """Retrieve set of groups of a user
 
-        ``login`` the login name
+        ``login`` the name of the authenticated user (as returned by the
+        authentication backend, not the login as sent by the client)
 
         """
 
