@@ -129,7 +129,7 @@ class TestSubscriptionStore:
         assert s.get(sub.id) is None
         assert s.remove(sub.id) is False
 
-    def test_prune_removes_expired_and_three_day_stale(
+    def test_prune_removes_expired_and_three_day_failing(
             self, tmp_path: Any) -> None:
         s = SubscriptionStore(str(tmp_path))
         now = 10 * DAY
@@ -139,21 +139,27 @@ class TestSubscriptionStore:
             return s.upsert(_sub(push_resource=name, expires=live,
                                  **kwargs))[0].id
 
-        # never succeeded: measured from created
-        old = add("old", created=now - 3 * DAY - 1)
-        fresh = add("fresh", created=now - 3 * DAY)
-        # succeeded: measured from last_success, not from created
-        recent = add("recent", created=0.0, last_success=now - DAY)
-        stale = add("stale", created=now, last_success=now - 3 * DAY - 1)
+        # never notified, however old: kept
+        idle = add("idle", created=0.0)
+        # failing: measured from first_failure, not from created or success
+        failing = add("failing", created=0.0, last_success=0.0,
+                      first_failure=now - 3 * DAY - 1)
+        borderline = add("borderline", created=0.0,
+                         first_failure=now - 3 * DAY)
+        recovered = add("recovered", created=0.0, last_success=now - DAY,
+                        first_failure=now - DAY)
+        old_success = add("old_success", created=0.0,
+                          last_success=now - 5 * DAY)
         expired = s.upsert(_sub(push_resource="expired", created=now,
-                                last_success=now, expires=now))[0].id
-        assert s.prune(now) == 3
+                                expires=now))[0].id
+        assert s.prune(now) == 2
         assert [s.get(i) is not None
-                for i in (old, fresh, recent, stale, expired)] == [
-            False, True, True, False, False]
+                for i in (idle, failing, borderline, recovered, old_success,
+                          expired)] == [True, False, True, True, True, False]
         assert s.prune(now) == 0
-        assert s.prune(now, stale_after=DAY / 2) == 2  # both are older
-        assert s.get(recent) is None and s.get(fresh) is None
+        assert s.prune(now, stale_after=DAY / 2) == 2  # both are failing
+        assert s.get(borderline) is None and s.get(recovered) is None
+        assert s.get(idle) is not None and s.get(old_success) is not None
 
     def test_record_success_clears_first_failure(
             self, tmp_path: Any, monkeypatch: Any) -> None:

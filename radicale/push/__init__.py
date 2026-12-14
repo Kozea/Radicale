@@ -24,17 +24,18 @@ is imported here, so the server starts without them.
 """
 
 import dataclasses
+import functools
 import importlib.util
 import os
 import time
 from email.utils import formatdate
-from typing import Iterable, Optional
+from typing import Callable, Iterable, Optional
 
 from radicale import config, pathutils
 from radicale import rights as rights_
 from radicale import storage as storage_
 from radicale.log import logger
-from radicale.push import security, vapid
+from radicale.push import security, vapid, worker
 from radicale.push.store import Subscription, SubscriptionStore
 from radicale.push.xml import InvalidSubscription, RegisterRequest
 
@@ -66,6 +67,11 @@ class Push:
     allow_private_targets: bool
     vapid_keys: Optional["vapid.VapidKeys"]
     store: Optional[SubscriptionStore]
+    worker: Optional["worker.Worker"]
+    # The sync token of a collection path (stripped form), None for none.
+    token_for: Callable[[str], Optional[str]]
+    # Whether the owner of a subscription may still read its collection.
+    may_read: Callable[[Subscription], bool]
 
     def __init__(self, configuration: config.Configuration,
                  storage: storage_.BaseStorage,
@@ -95,6 +101,12 @@ class Push:
                 ", ".join(missing))
         self.vapid_keys = None
         self.store = None
+        self.worker = None
+        self.token_for = lambda path: None
+        self.may_read = lambda sub: True
+        self._send: worker.Send = functools.partial(
+            worker.default_send, vapid=None, subject=self.subject,
+            allow_private=self.allow_private_targets)
         if self.enabled:
             folder = os.path.join(
                 configuration.get("storage", "filesystem_folder"),
@@ -112,6 +124,20 @@ class Push:
                 self.enabled = False
             else:
                 self.store = SubscriptionStore(folder)
+                self._send = functools.partial(
+                    worker.default_send, vapid=self.vapid_keys,
+                    subject=self.subject,
+                    allow_private=self.allow_private_targets)
+                self.worker = worker.Worker(
+                    self.store, self.vapid_keys,
+                    lambda sub, payload, headers: self._send(
+                        sub, payload, headers),
+                    lambda path: self.token_for(path),
+                    lambda sub: self.may_read(sub), self.merge_delay)
+
+    def stop(self) -> None:
+        if self.worker is not None:
+            self.worker.stop()
 
     def topic_for(self, path: str) -> str:
         assert self.vapid_keys is not None

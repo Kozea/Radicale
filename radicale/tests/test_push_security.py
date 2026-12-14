@@ -153,3 +153,25 @@ def test_overlong_label_with_real_resolver_is_refused() -> None:
     # with or without the handler in check_push_url (see the test above).
     with pytest.raises(ValueError):
         security.check_push_url("https://%s.example.org/a" % ("a" * 64), True)
+
+
+def test_http_is_accepted_only_with_allow_http(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    resolver(monkeypatch, "127.0.0.1")
+    security.check_push_url("http://127.0.0.1:8080/a", True, True)
+    with pytest.raises(ValueError, match="https URL"):
+        security.check_push_url("http://127.0.0.1:8080/a", True)
+    with pytest.raises(ValueError, match="https URL"):
+        security.check_push_url("ftp://127.0.0.1:8080/a", True, True)
+
+
+@pytest.mark.parametrize("address, public", [
+    ("93.184.216.34", True), ("127.0.0.1", False), ("::1", False),
+    ("::ffff:10.0.0.1", False), ("fe80::1%en0", False),
+    ("2606:4700::1111", True)])
+def test_check_public_address(address: str, public: bool) -> None:
+    if public:
+        security.check_public_address(address)
+    else:
+        with pytest.raises(ValueError, match="not a public address"):
+            security.check_public_address(address)

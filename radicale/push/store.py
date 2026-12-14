@@ -47,7 +47,8 @@ from radicale.log import logger
 SUBSCRIPTIONS_FILE = "subscriptions.json"
 LOCK_FILE = ".Radicale.lock"
 STALE_AFTER = 259200.0  # 3 days
-# Prune staleness is 3 days, so an hourly last_success is precise enough.
+# Only first_failure and the expiry decide what prune drops, but last_success
+# is kept for information; an hourly granularity is enough for that.
 SUCCESS_GRANULARITY = 3600.0
 
 
@@ -262,16 +263,18 @@ class SubscriptionStore:
             return list(seen.values())
 
     def prune(self, now: float, stale_after: float = STALE_AFTER) -> int:
-        """Drop expired and stale subscriptions; return how many.
+        """Drop expired and failing subscriptions; return how many.
 
-        A subscription is stale when its last success, or its creation if it
-        never succeeded, is more than ``stale_after`` seconds before ``now``.
+        A subscription is dropped when it has expired, or when it has failed
+        without a success since for more than ``stale_after`` seconds (its
+        ``first_failure``, which a success clears). A subscription that was
+        never notified, because nothing changed, is kept.
 
         """
         with self._locked() as subs:
-            kept = [s for s in subs if s.expires > now and
-                    now - (s.created if s.last_success is None
-                           else s.last_success) <= stale_after]
+            kept = [s for s in subs if s.expires > now and (
+                s.first_failure is None or
+                now - s.first_failure <= stale_after)]
             removed = len(subs) - len(kept)
             self._dirty = removed > 0
             subs[:] = kept
