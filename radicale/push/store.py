@@ -25,7 +25,8 @@ lock, because the worker thread has no request to hold that for. The lock is
 not reentrant, so no method calls another public method.
 
 Every operation, reads included, takes the exclusive lock (a read may move a
-corrupt file aside), so callers must keep store calls off the request thread.
+corrupt file aside). Registering and unregistering run on the request thread
+by design (one short lock); sending notifications must stay off it.
 An OSError, for example from moving a corrupt file aside, propagates; callers
 treat a store error as "push off".
 
@@ -186,18 +187,20 @@ class SubscriptionStore:
     def upsert(self, sub: Subscription) -> Tuple[Subscription, bool]:
         """Store ``sub`` and return it with its id and whether it is new.
 
-        The same ``(path, push_resource)`` replaces the stored subscription,
-        keeping its id. The id of ``sub`` itself is ignored. Every other field
-        comes from ``sub``, so ``created``, ``last_success`` and
-        ``first_failure`` are reset. The caller passes the sanitised
-        collection path here and to ``for_path`` (exact string match).
+        The same ``(user, path, push_resource)`` replaces the stored
+        subscription, keeping its id; another user's subscription with the
+        same push resource and path is never touched. The id of ``sub``
+        itself is ignored. Every other field comes from ``sub``, so
+        ``created``, ``last_success`` and ``first_failure`` are reset. The
+        caller passes the sanitised collection path here and to
+        ``for_path`` (exact string match).
 
         """
         with self._locked() as subs:
             self._dirty = True
             for i, old in enumerate(subs):
-                if (old.path, old.push_resource) == (
-                        sub.path, sub.push_resource):
+                if (old.user, old.path, old.push_resource) == (
+                        sub.user, sub.path, sub.push_resource):
                     subs[i] = dataclasses.replace(sub, id=old.id)
                     return subs[i], False
             new = dataclasses.replace(sub, id=secrets.token_urlsafe(16))

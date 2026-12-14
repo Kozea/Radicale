@@ -71,6 +71,21 @@ class ApplicationPartDelete(ApplicationBase):
     def do_DELETE(self, environ: types.WSGIEnviron, base_prefix: str,
                   path: str, user: str, user_groups: set, request_info: dict) -> types.WSGIResponse:
         """Manage DELETE request."""
+        if self._push.enabled and path.startswith("/.push/"):
+            if not user:
+                return httputils.NOT_ALLOWED
+            try:
+                status = self._push.unregister(
+                    user, path[len("/.push/"):].rstrip("/"))
+            except Exception:
+                # Push must never crash a request.
+                logger.error("Cannot remove a push registration",
+                             exc_info=True)
+                return httputils.INTERNAL_SERVER_ERROR
+            if status == 204:
+                return client.NO_CONTENT, {}, None, None
+            return (httputils.NOT_ALLOWED if status == 403
+                    else httputils.NOT_FOUND)
         actor = user
         permissions_filter = None
         share = None

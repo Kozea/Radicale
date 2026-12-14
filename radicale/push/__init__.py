@@ -23,18 +23,33 @@ is imported here, so the server starts without them.
 
 """
 
+import dataclasses
 import importlib.util
 import os
-from typing import Optional
+import time
+from email.utils import formatdate
+from typing import Iterable, Optional
 
-from radicale import config
+from radicale import config, pathutils
 from radicale import rights as rights_
 from radicale import storage as storage_
 from radicale.log import logger
-from radicale.push import vapid
+from radicale.push import security, vapid
+from radicale.push.store import Subscription, SubscriptionStore
+from radicale.push.xml import InvalidSubscription, RegisterRequest
 
 MIN_MAX_LIFETIME = 3 * 24 * 3600
+DEFAULT_LIFETIME = 30 * 24 * 3600
+MAX_PUSH_RESOURCE_LENGTH = 2048
+MAX_PROPERTY_NAMES = 50
 REQUIRED_MODULES = ("pywebpush", "py_vapid")
+
+
+@dataclasses.dataclass
+class RegisterResult:
+    status: int  # 201 for a new subscription, 204 for an update
+    location: str
+    expires: float
 
 
 def load(configuration: config.Configuration,
@@ -50,6 +65,7 @@ class Push:
     subject: str
     allow_private_targets: bool
     vapid_keys: Optional["vapid.VapidKeys"]
+    store: Optional[SubscriptionStore]
 
     def __init__(self, configuration: config.Configuration,
                  storage: storage_.BaseStorage,
@@ -78,6 +94,7 @@ class Push:
                 "enabled = auto or false. WebDAV-Push is disabled",
                 ", ".join(missing))
         self.vapid_keys = None
+        self.store = None
         if self.enabled:
             folder = os.path.join(
                 configuration.get("storage", "filesystem_folder"),
@@ -93,6 +110,8 @@ class Push:
                     "cause",
                     os.path.join(folder, vapid.KEY_FILE), exc_info=True)
                 self.enabled = False
+            else:
+                self.store = SubscriptionStore(folder)
 
     def topic_for(self, path: str) -> str:
         assert self.vapid_keys is not None
@@ -116,3 +135,58 @@ class Push:
                 collection.is_principal):
             return "collection"
         return None
+
+    def register(self, user: str, groups: Iterable[str], path: str,
+                 request: RegisterRequest, base_prefix: str
+                 ) -> RegisterResult:
+        """Store a subscription of ``user`` for the collection ``path``.
+
+        The caller has checked that the user may subscribe. Raises
+        ``InvalidSubscription`` for a refused request; a store error
+        propagates.
+
+        """
+        assert self.store is not None
+        if len(request.push_resource) > MAX_PUSH_RESOURCE_LENGTH:
+            raise InvalidSubscription("the push resource is too long")
+        if len(request.property_names) > MAX_PROPERTY_NAMES:
+            raise InvalidSubscription("too many property names")
+        try:
+            security.check_push_url(request.push_resource,
+                                    self.allow_private_targets)
+        except ValueError as e:
+            raise InvalidSubscription(str(e)) from None
+        now = time.time()
+        lifetime: float = DEFAULT_LIFETIME
+        if request.expires is not None and request.expires > now:
+            lifetime = request.expires - now
+        expires = now + min(lifetime, self.max_lifetime)
+        sub, new = self.store.upsert(Subscription(
+            id="", user=user, groups=sorted(groups),
+            path=pathutils.strip_path(pathutils.sanitize_path(path)),
+            push_resource=request.push_resource,
+            content_encoding=request.content_encoding, p256dh=request.p256dh,
+            auth=request.auth, content_depth=request.content_depth,
+            property_depth=request.property_depth,
+            property_names=list(request.property_names), expires=expires,
+            last_success=None, first_failure=None, created=now))
+        return RegisterResult(201 if new else 204,
+                              "%s/.push/%s" % (base_prefix, sub.id), expires)
+
+    def unregister(self, user: str, sub_id: str) -> int:
+        """Remove a subscription: 204, 403 (other user) or 404."""
+        assert self.store is not None
+        sub = self.store.get(sub_id)
+        if sub is None:
+            return 404
+        if sub.expires <= time.time():
+            self.store.remove(sub_id)
+            return 404
+        if sub.user != user:
+            return 403
+        self.store.remove(sub_id)
+        return 204
+
+
+def http_date(timestamp: float) -> str:
+    return formatdate(timestamp, usegmt=True)

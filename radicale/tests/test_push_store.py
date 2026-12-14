@@ -92,6 +92,15 @@ class TestSubscriptionStore:
         assert second.auth == "other"
         assert len(s.for_path("user/cal")) == 1
 
+    def test_same_push_resource_other_user_is_separate(
+            self, tmp_path: Any) -> None:
+        s = SubscriptionStore(str(tmp_path))
+        a, new_a = s.upsert(_sub(user="a", auth="x"))
+        b, new_b = s.upsert(_sub(user="b", auth="y"))
+        assert new_a and new_b and a.id != b.id
+        assert s.get(a.id) == a and s.get(b.id) == b
+        assert (a.user, a.auth, b.user, b.auth) == ("a", "x", "b", "y")
+
     def test_same_push_resource_other_path_is_separate(
             self, tmp_path: Any) -> None:
         s = SubscriptionStore(str(tmp_path))
