@@ -1,6 +1,15 @@
 # Changelog
 
 ## 3.9.4.dev
+* Fix: `PUT` treats the recurrence rules of a component as infinite if any `RRULE` line has neither `COUNT` nor `UNTIL`, not only the first, and finds these parts in any case and position
+* Fix: `PUT` of a `VTODO` with neither `DTSTART` nor `DUE` and a finite recurrence rule no longer fails with "'NoneType' object is not iterable"
+* Fix: the `REPORT` check for recurrence rules that never match leaves a line it cannot check to the expansion instead of failing the `REPORT`
+* Fix: `PUT` also checks the `EXRULE` lines of a component without `RRULE`
+* Fix: the check for recurrence rules that never match ignores a `BYMONTH` value outside 1 to 12, as dateutil does, instead of failing with "bad month number"
+* Fix: the check for recurrence rules that never match also covers a `VTODO` without `DTSTART`, whose rules start at `DUE`
+* Fix: `PUT` also checks the later `RRULE` lines and the `EXRULE` lines for date parts that never match, not only the first `RRULE`
+* Improve: the `PUT` check of `[server] max_vevent_rrule_occurrence` stops counting occurrences one past the limit, and reports that number instead of the full count
+* Fix: the check for recurrence rules that never match matches `BYWEEKNO` as dateutil does, so it accepts a negative week (e.g. `BYWEEKNO=-1` for the last week of the year)
 * Fix: [server] type = hypercorn: a response without a body (`HEAD`, `OPTIONS`, and the `201` and `204` of a create or an update) answers `500`. Hypercorn's WSGI wrapper sends the response head with the first chunk of the body, and Radicale returned no chunk at all for those responses
 * Adjust: contrib/systemd: harden default radicale.service unit
 
