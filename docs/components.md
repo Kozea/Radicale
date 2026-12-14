@@ -2,6 +2,10 @@
 
 The replaceable parts are the packages with `INTERNAL_TYPES`: `auth`, `group`, `storage`, `rights`, `web`, `sharing`, and `hook`. Those names are listed in each package's `__init__.py`. A custom plugin is a module path in the matching `type` option. It subclasses the `Base*` class and is named `Auth`, `Group`, `Storage`, `Rights`, `Web`, `Sharing`, or `Hook`. `app/`, `item/`, and `tests/` are not selected by a `type` option.
 
+## `radicale/push/`
+
+Not selected by a `type` option. Holds the `[push] enabled` switch (`Push.enabled`), which is off when `enabled = false` or when `pywebpush` or `py_vapid` is not found, and later the WebDAV-Push code. `ApplicationBase._push` is the `Push` instance.
+
 ## `radicale/app/`
 
 HTTP methods. `Application` inherits one mixin per method file:

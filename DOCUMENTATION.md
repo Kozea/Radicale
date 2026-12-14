@@ -2769,6 +2769,59 @@ The following event has been updated.
 This is an automated message. Please do not reply.
 ```
 
+#### [push]
+
+The options of WebDAV-Push (https://bitfire.at/webdav-push) support.
+It needs the `pywebpush` and `py_vapid` libraries. Radicale depends on
+them on Python 3.10 and later. On Python 3.9 they are not installed and
+push stays off.
+
+##### enabled
+
+_(>= 3.9.4)_
+
+`auto`, `true` or `false`. `auto` turns push on if the `pywebpush` and
+`py_vapid` modules are found. `true` does the same, but logs an error
+if they are missing. `false` turns push off.
+
+Default: auto
+
+##### max_lifetime
+
+_(>= 3.9.4)_
+
+Longest lifetime of a push registration in seconds. Values below 259200
+(3 days) are raised to 259200 and a warning is logged.
+
+Default: 2592000
+
+##### merge_delay
+
+_(>= 3.9.4)_
+
+Seconds to wait so that changes in a short time make one push message.
+`0` merges nothing.
+
+Default: 5
+
+##### subject
+
+_(>= 3.9.4)_
+
+The VAPID subject claim sent to push services: a `mailto:` address or
+an https URL.
+
+Default: https://radicale.org
+
+##### allow_private_targets
+
+_(>= 3.9.4)_
+
+Allow push targets on private, loopback and link-local addresses. Keep
+it off unless the push service runs inside your network.
+
+Default: False
+
 #### [reporting]
 
 ##### max_expand_occurrence
