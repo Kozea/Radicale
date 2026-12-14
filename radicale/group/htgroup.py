@@ -138,7 +138,7 @@ class Group(group.BaseGroup):
         return (htgroup_ok, htgroup_by_member, htgroup_size, htgroup_mtime_ns)
 
     def _groups(self, login: str) -> Set[str]:
-        """Get list of groups of login
+        """Get list of groups of the authenticated user
 
         Optional: the content of the file is cached and live updates will be detected by
         comparing mtime_ns and size

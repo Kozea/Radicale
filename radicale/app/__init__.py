@@ -638,7 +638,7 @@ class Application(ApplicationPartDelete, ApplicationPartHead,
         if user:
             group_type = self.configuration.get("group", "type")
             if group_type in ["htgroup"] and login:
-                user_groups = self._group.groups(login)
+                user_groups = self._group.groups(user)
                 logger.debug("Groups received from %r: %r", group_type, ",".join(user_groups))
             elif group_type in ["from_auth"]:
                 auth_type = self.configuration.get("auth", "type")
