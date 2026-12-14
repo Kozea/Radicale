@@ -2745,7 +2745,21 @@ forgery: it must be an `https` URL without credentials, and its host must
 resolve only to public addresses. Loopback, link-local (such as the cloud
 metadata address `169.254.169.254`), private, unspecified, multicast and
 reserved addresses are refused with `P:invalid-subscription`, unless
-`allow_private_targets` is on.
+`allow_private_targets` is on. The check is repeated when a message is sent,
+and the connection is refused when it reaches a non-public address.
+
+Messages are sent by a background thread, so a push service never delays a
+request. Once its name is resolved, a push service gets 10 seconds per network
+operation and 20 seconds in all to answer (name resolution is not limited).
+Redirects are not followed and proxy settings of the environment are
+ignored. An answer of `404` or `410` removes the registration. A failure
+without answer, `429` and `5xx` is retried after 30 seconds, 2 minutes and
+10 minutes (a `Retry-After` of `429` or `503` is used when longer); other
+failures are not retried. After the third retry nothing more is sent for that message; the next
+change to the collection starts again. A registration that has failed for 3 days, without
+a successful message in between, is removed the next time messages are sent.
+A registration that nothing was sent to stays. A `Retry-After` is capped at
+one day.
 
 ##### enabled
 
