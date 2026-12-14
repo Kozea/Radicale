@@ -1035,8 +1035,10 @@ Available types are:
 * `none`
 * `minimal` (control and some special chars)
 * `unicode-letter` (unicode letters)
-* `no-unicode` (no unicode)
+* `no-unicode` (no character above U+00FF: Latin-1 characters such as `é` pass, the special chars of `minimal` are only checked if the storage cannot store them)
 * `strict` (reduced ASCII set)
+
+`no-unicode` is accepted since 3.9.4. `unicode-none` is an alias of it: up to 3.9.3 it was the only accepted spelling and behaved like `none`. Now users with a character above U+00FF in the name can no longer log in (`401`); set `none` to keep the former behaviour.
 
 Default: `minimal`
 
@@ -1049,8 +1051,10 @@ Validate path value content
 * `none`
 * `minimal` (control and some special chars)
 * `unicode-letter` (unicode letters)
-* `no-unicode` (no unicode)
+* `no-unicode` (no character above U+00FF: Latin-1 characters such as `é` pass, the special chars of `minimal` are only checked if the storage cannot store them)
 * `strict` (reduced ASCII set)
+
+`no-unicode` is accepted since 3.9.4. `unicode-none` is an alias of it: up to 3.9.3 it was the only accepted spelling and behaved like `none`. Now requests addressing an existing collection or item with a character above U+00FF in the name by its own URL are refused (`400`); set `none` to keep the former behaviour.
 
 Default: `minimal`
 

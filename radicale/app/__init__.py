@@ -183,6 +183,10 @@ class Application(ApplicationPartDelete, ApplicationPartHead,
         # Format checks
         self._validate_user_value = configuration.get("server", "validate_user_value")
         self._validate_path_value = configuration.get("server", "validate_path_value")
+        for option in ("validate_user_value", "validate_path_value"):
+            value_raw = configuration.get_raw("server", option)
+            if isinstance(value_raw, str) and value_raw in config.VALIDATE_TYPES_ALIASES:
+                logger.warning("[server] %s = %r is the former spelling of %r. Up to 3.9.3 it behaved like 'none'; names with characters above U+00FF are refused now", option, value_raw, configuration.get("server", option))
         if not self._storage._supports_unicode:
             if self._validate_user_value not in ["strict", "no-unicode"]:
                 self._validate_user_value = "no-unicode"
