@@ -62,6 +62,9 @@ SERVER_TYPES: Sequence[str] = ("builtin", "hypercorn", "cheroot")
 # The values of `[sharing] permit_create_map`: map to anyone, only to oneself, or not at all.
 PERMIT_CREATE_MAP: Sequence[str] = ("true", "self", "false")
 
+# The values of `[push] enabled`.
+PUSH_ENABLED: Sequence[str] = ("auto", "true", "false")
+
 
 def positive_int(value: Any) -> int:
     value = int(value)
@@ -163,6 +166,14 @@ def permit_create_map(value: Any) -> str:
     if value not in PERMIT_CREATE_MAP:
         raise ValueError("unsupported value: %r (supported: %s)"
                          % (value, "|".join(PERMIT_CREATE_MAP)))
+    return value
+
+
+def push_enabled(value: Any) -> str:
+    value = str(value).strip().lower()
+    if value not in PUSH_ENABLED:
+        raise ValueError("unsupported value: %r (supported: %s)"
+                         % (value, "|".join(PUSH_ENABLED)))
     return value
 
 
@@ -970,6 +981,27 @@ This is an automated message. Please do not reply.""",
             "type": bool})])),
     ("headers", OrderedDict([
         ("_allow_extra", str)])),
+    ("push", OrderedDict([
+        ("enabled", {
+            "value": "auto",
+            "help": "WebDAV-Push support: auto (on if the libraries are available), true or false",
+            "type": push_enabled}),
+        ("max_lifetime", {
+            "value": "2592000",
+            "help": "longest lifetime of a push registration in seconds (at least 259200)",
+            "type": positive_int}),
+        ("merge_delay", {
+            "value": "5",
+            "help": "seconds to merge changes into one push message",
+            "type": positive_float}),
+        ("subject", {
+            "value": "https://radicale.org",
+            "help": "VAPID subject claim",
+            "type": str}),
+        ("allow_private_targets", {
+            "value": "False",
+            "help": "allow push targets on private, loopback and link-local addresses",
+            "type": bool})])),
     ("reporting", OrderedDict([
         ("max_expand_occurrence", {
             "value": "10000",

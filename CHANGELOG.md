@@ -2,6 +2,7 @@
 
 ## 3.9.4.dev
 * Improvement: shift sharing resolver-by-map skip for existing path to a later stage to suppress unexpected log entries
+* Add: [push] section to configure WebDAV-Push support. Radicale now depends on `pywebpush` and `py-vapid` on Python 3.10 and later; on Python 3.9 push stays off
 * Fix: `PUT` treats the recurrence rules of a component as infinite if any `RRULE` line has neither `COUNT` nor `UNTIL`, not only the first, and finds these parts in any case and position
 * Fix: `PUT` of a `VTODO` with neither `DTSTART` nor `DUE` and a finite recurrence rule no longer fails with "'NoneType' object is not iterable"
 * Fix: the `REPORT` check for recurrence rules that never match leaves a line it cannot check to the expansion instead of failing the `REPORT`

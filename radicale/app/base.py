@@ -25,8 +25,8 @@ from typing import Optional, Union
 from urllib.parse import unquote
 
 from radicale import (auth, config, group, hook, httputils, item, log,
-                      pathutils, rights, sharing, storage, types, utils, web,
-                      xmlutils)
+                      pathutils, push, rights, sharing, storage, types, utils,
+                      web, xmlutils)
 from radicale.log import logger
 from radicale.rights import intersect
 
@@ -177,6 +177,7 @@ class ApplicationBase:
     _validate_user_value: str
     _validate_path_format: str
     _hook: hook.BaseHook
+    _push: push.Push
 
     def _readable_me_card_uid(self, user: str, user_groups: set, path: str) -> Optional[str]:
         """Return the UID of a readable My Card target under the storage lock."""
@@ -212,6 +213,7 @@ class ApplicationBase:
         self._validate_user_value = configuration.get("server", "validate_user_value")
         self._validate_path_value = configuration.get("server", "validate_path_value")
         self._hook = hook.load(configuration)
+        self._push = push.load(configuration, self._storage, self._rights)
 
     def _read_xml_request_body(self,
                                environ: types.WSGIEnviron,

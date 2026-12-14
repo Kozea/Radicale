@@ -588,6 +588,29 @@ Content-Security-Policy = default-src 'self'; object-src 'none'
 #updated_event_template =
 
 
+[push]
+
+# WebDAV-Push (https://bitfire.at/webdav-push) support, needs the
+# pywebpush and py_vapid libraries, which come with Radicale on
+# Python 3.10 and later (not on Python 3.9)
+# auto: on if the libraries are found, true: like auto, but log an error
+# if they are missing, false: off
+#enabled = auto
+
+# Longest lifetime of a push registration in seconds, at least 259200
+# (3 days)
+#max_lifetime = 2592000
+
+# Seconds to merge changes into one push message, 0 merges nothing
+#merge_delay = 5
+
+# VAPID subject claim: a mailto: address or an https URL
+#subject = https://radicale.org
+
+# Allow push targets on private, loopback and link-local addresses
+#allow_private_targets = False
+
+
 [reporting]
 
 # When returning an expanded report, limit the number of returned
