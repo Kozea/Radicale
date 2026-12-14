@@ -26,27 +26,31 @@ import logging
 import pytest
 
 from radicale import push
+from radicale.push import vapid
 from radicale.tests import BaseTest
 
 _real_find_spec = importlib.util.find_spec
 
 
-def _hide(monkeypatch: pytest.MonkeyPatch, *names: str) -> None:
-    # Relies on radicale.push calling importlib.util.find_spec through the
-    # module attribute.
+def _hide(monkeypatch: pytest.MonkeyPatch, *missing: str) -> None:
+    """Report the push modules as present except for ``missing``.
+
+    Independent of what is really installed. Relies on radicale.push calling
+    importlib.util.find_spec through the module attribute.
+    """
     def find_spec(name, *args, **kwargs):
-        return None if name in names else _real_find_spec(
-            name, *args, **kwargs)
+        if name in push.REQUIRED_MODULES:
+            return None if name in missing else importlib.machinery.ModuleSpec(
+                name, None)
+        return _real_find_spec(name, *args, **kwargs)
     monkeypatch.setattr(importlib.util, "find_spec", find_spec)
 
 
 def _pretend_present(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Same reliance as _hide: both modules are reported as found.
-    def find_spec(name, *args, **kwargs):
-        if name in push.REQUIRED_MODULES:
-            return importlib.machinery.ModuleSpec(name, None)
-        return _real_find_spec(name, *args, **kwargs)
-    monkeypatch.setattr(importlib.util, "find_spec", find_spec)
+    # Only the configuration logic is under test, not the key.
+    _hide(monkeypatch)
+    monkeypatch.setattr(vapid.VapidKeys, "load_or_create",
+                        classmethod(lambda cls, folder: object()))
 
 
 def _clamp_warnings(caplog: pytest.LogCaptureFixture) -> list:
