@@ -519,6 +519,17 @@ class Application(ApplicationPartDelete, ApplicationPartHead,
                 logger.warning("Base prefix (from %s) must not end with '/': %r",
                                base_prefix_src, base_prefix)
                 base_prefix = base_prefix.rstrip("/")
+            # The base prefix starts the Location of redirects. A browser
+            # resolves a leading "//" or "/\" as another host, also after it
+            # removed a tab or newline in between. No valid prefix needs
+            # "//", a backslash or a control character at any position.
+            if ("//" in base_prefix or "\\" in base_prefix or
+                    any(c < " " or c == "\x7f" for c in base_prefix)):
+                logger.error("Base prefix (from %s) must not contain '//', '\\' or control characters: %r",
+                             base_prefix_src, base_prefix)
+                if base_prefix_src == "HTTP_X_SCRIPT_NAME":
+                    return response(*httputils.BAD_REQUEST)
+                return response(*httputils.INTERNAL_SERVER_ERROR)
         if base_prefix:
             logger.debug("Base prefix (from %s): %r", base_prefix_src, base_prefix)
 
