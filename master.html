@@ -1854,6 +1854,13 @@ htgroup file</a> to store groups and their members</p></li>
 <h5>htgroup_filename <a class="headerlink" href="#htgroup_filename">&para;</a></h5>
 <p><em>(&gt;= 3.8.0)</em></p>
 <p>Path to the htgroup file.</p>
+<p>Members are matched against the user name after authentication, i.e.
+after <code>lc_username</code>, <code>uc_username</code>,
+<code>urldecode_username</code> and <code>strip_domain</code> and after
+any renaming by the authentication backend (e.g.
+<code>ldap_user_attribute</code>), not against the login as sent by the
+client. Members are separated by spaces, so a user name that contains a
+space cannot be a member of a group.</p>
 <p>Default: <code>/etc/radicale/groups</code></p>
 </section>
 <section class="level5" id="htgroup_cache">
