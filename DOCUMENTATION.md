@@ -2776,6 +2776,15 @@ It needs the `pywebpush` and `py_vapid` libraries. Radicale depends on
 them on Python 3.10 and later. On Python 3.9 they are not installed and
 push stays off.
 
+With push on, `OPTIONS` adds `webdav-push` to the `DAV` header for an
+authenticated user with read access to the path. `PROPFIND` returns the
+properties `P:transports` (the VAPID public key), `P:topic` and
+`P:supported-triggers` (namespace `https://bitfire.at/webdav-push`) on
+calendars, address books and principals, when asked for them by name or
+with `propname`. The `OPTIONS` header is a hint based on the rights of
+the path. The properties are authoritative and are withheld in addition
+for anonymous, write-only, free-busy-only and token-shared access.
+
 ##### enabled
 
 _(>= 3.9.4)_
