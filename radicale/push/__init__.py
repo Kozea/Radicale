@@ -93,3 +93,26 @@ class Push:
                     "cause",
                     os.path.join(folder, vapid.KEY_FILE), exc_info=True)
                 self.enabled = False
+
+    def topic_for(self, path: str) -> str:
+        assert self.vapid_keys is not None
+        return self.vapid_keys.topic_for(path)
+
+    def capable_kind(self, collection: object) -> Optional[str]:
+        """What a resource can be subscribed for.
+
+        ``"collection"`` is a calendar, an address book or a principal. In
+        Radicale the principal (``/user/``) is also the home set, which holds
+        the calendars and address books, so it takes content updates at depth
+        1 too. The ``"principal"`` kind of ``xml.supported_triggers_element``
+        therefore has no user here. Items and other collections give ``None``,
+        as does everything while push is off.
+
+        """
+        if not self.enabled or not isinstance(
+                collection, storage_.BaseCollection):
+            return None
+        if collection.tag in ("VCALENDAR", "VADDRESSBOOK") or (
+                collection.is_principal):
+            return "collection"
+        return None
