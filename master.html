@@ -447,8 +447,8 @@ file.</p>
 SHA-512 (e.g. Ubuntu LTS 22). In these cases, use
 <code>htpasswd</code>'s command line option <code>-B</code> for the
 <code>bcrypt</code> hash method (recommended), or stay with the insecure
-(not recommended) MD5 (default) or SHA-1 (command line option
-<code>-s</code>).</p>
+(not recommended) MD5 (default). SHA-1 (command line option
+<code>-s</code>) is not supported by Radicale.</p>
 <p>Note: support of SHA-256 and SHA-512 was introduced with 3.1.9</p>
 <div class="sourceCode" id="cb8"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb8-1"><a aria-hidden="true" href="#cb8-1" tabindex="-1"></a><span class="co"># Create a new htpasswd file with the user "user1" using SHA-512 as hash method</span></span>
 <span id="cb8-2"><a aria-hidden="true" href="#cb8-2" tabindex="-1"></a><span class="ex">$</span> htpasswd <span class="at">-5</span> <span class="at">-c</span> /path/to/users user1</span>
@@ -1423,7 +1423,33 @@ Use an iterated ARGON2 digest of the password with salt. The
 installation of Python's <strong>argon2-cffi</strong> module is required
 for this to work.</p></li>
 <li><p><code>autodetect</code> <em>(&gt;= 3.1.9)</em><br>
-Automatically detect the encryption method used per user entry.</p></li>
+Automatically detect the encryption method used per user entry. A value
+that matches none of the hash methods above is compared as plaintext,
+unless it is marked as a hash <em>(&gt;= 3.9.4)</em>: it starts,
+optionally after whitespace, with <code>$&lt;id&gt;$</code> (like
+<code>$y$...</code>, <code>$1$...</code>; <code>&lt;id&gt;</code> starts
+with a letter or digit, followed by letters, digits and
+<code>_,=-</code>) or with <code>{&lt;scheme&gt;}</code> (like
+<code>{SHA}...</code>; <code>&lt;scheme&gt;</code> starts with a letter
+or digit, followed by letters, digits and <code>._-</code>), and at
+least one more character follows. Such an entry is of an unsupported
+method (e.g. yescrypt, SHA-1, md5-crypt) or malformed (also: whitespace
+in front of a hash): the login is rejected with an error in the log. The
+same applies to a BCRYPT hash longer than 60 characters. These entries
+are reported with a warning when the file is read on start (and when it
+is read again with <code>htpasswd_cache</code>). Before, the stored hash
+itself was accepted as the password of that user. Create such entries
+again with a supported method. A plaintext password that starts this way
+is rejected as well: it has to be stored hashed, or
+<code>htpasswd_encryption = plain</code> has to be used. A valid MD5
+hash with a salt shorter than 8 characters is not detected: it is
+rejected and requires <code>htpasswd_encryption = md5</code>.</p>
+<p>Limit: a hash that is not marked this way can not be told from a
+plaintext password, the stored value is still accepted as the password
+of that user. This applies to traditional DES crypt
+(<code>htpasswd -d</code>), a bare hex digest and a hash behind any
+other prefix (like <code>!</code> or <code>*</code> of a locked account
+in <code>/etc/shadow</code>, or a quote character).</p></li>
 </ul>
 <p>Default: <code>md5</code> <em>(&lt; 3.3.0)</em> /
 <code>autodetect</code> <em>(&gt;= 3.3.0)</em></p>
