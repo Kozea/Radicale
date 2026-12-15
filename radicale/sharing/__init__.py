@@ -532,15 +532,17 @@ class BaseSharing:
 
         if self.sharing_collection_by_map:
             if share is None:
-                with self._storage.acquire_lock("r", user, path=path):
-                    item = next(iter(self._storage.discover(path)), None)
-                if item is not None:
-                    logger.notice("sharing/resolver: lookup path=%r user=%r already exists (skip)", path, user)
-                    return None
-
                 share = self.sharing_collection_by_map_resolver(path, user, user_groups)
-                if share is not None and 'error' in share:
-                    return None
+                if share is not None:
+                    if 'error' in share:
+                        return None
+                    # do not overwrite existing path by resolved share
+                    with self._storage.acquire_lock("r", user, path=path):
+                        item = next(iter(self._storage.discover(path)), None)
+                    if item is not None:
+                        logger.notice("sharing/resolver: lookup path=%r user=%r already exists (skip)", path, user)
+                        return None
+
         else:
             if logger.isEnabledFor(logging.DEBUG):
                 logger.trace("sharing/map: not active")
