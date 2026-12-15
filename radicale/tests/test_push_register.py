@@ -277,6 +277,51 @@ class TestPushRegister(BaseTest):
         self._register(register_xml("https://push.example.net/x"))
         assert len(self._subscriptions()) == 2
 
+    def _fill(self, count: int, **kwargs: Any) -> None:
+        for i in range(count):
+            self._register(register_xml("https://push.example.org/e%d" % i),
+                           **kwargs)
+
+    def test_register_limit_per_user_across_collections(self) -> None:
+        self._configure()
+        self._fill(push.MAX_REGISTRATIONS)
+        self.resolved.clear()
+        # Another collection of the same user, which has none yet.
+        _, _, answer = self._register(
+            register_xml("https://push.example.org/more"), path="/user/",
+            check=403)
+        assert self._precondition(answer) == "invalid-subscription"
+        assert len(self._subscriptions()) == push.MAX_REGISTRATIONS
+        assert self.resolved == []  # refused before the DNS lookup
+
+    def test_register_limit_per_collection_across_users(self) -> None:
+        self._configure()
+        self._fill(push.MAX_REGISTRATIONS)
+        self.request("MKCOL", "/other/", check=201)
+        _, _, answer = self._register(
+            register_xml("https://push.example.org/more"), login="other:pw",
+            check=403)
+        assert self._precondition(answer) == "invalid-subscription"
+        assert len(self._subscriptions()) == push.MAX_REGISTRATIONS
+
+    def test_register_again_works_at_the_limit(self) -> None:
+        self._configure()
+        self._fill(push.MAX_REGISTRATIONS)
+        self._register(register_xml("https://push.example.org/e0"),
+                       check=204)
+        assert len(self._subscriptions()) == push.MAX_REGISTRATIONS
+
+    def test_register_limit_ignores_expired_and_freed_slots(self) -> None:
+        self._configure()
+        self._fill(push.MAX_REGISTRATIONS)
+        path = os.path.join(self.colpath, ".Radicale.push",
+                            push_store.SUBSCRIPTIONS_FILE)
+        subs = self._subscriptions()
+        subs[0]["expires"] = time.time() - 1
+        with open(path, "w") as f:
+            json.dump(subs, f)
+        self._register(register_xml("https://push.example.org/more"))
+
     def test_register_on_untagged_collection_403_push_not_available(
             self) -> None:
         self._configure()

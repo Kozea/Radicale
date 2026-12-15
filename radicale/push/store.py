@@ -220,6 +220,20 @@ class SubscriptionStore:
             subs.append(new)
             return new, True
 
+    def count_others(self, sub: Subscription) -> Tuple[int, int]:
+        """The unexpired subscriptions of ``sub.user`` and of ``sub.path``.
+
+        The one that ``upsert`` would replace is not counted.
+
+        """
+        now = _now()
+        with self._locked() as subs:
+            others = [s for s in subs if s.expires > now and (
+                s.user, s.path, s.push_resource) != (
+                    sub.user, sub.path, sub.push_resource)]
+            return (sum(s.user == sub.user for s in others),
+                    sum(s.path == sub.path for s in others))
+
     def get(self, sub_id: str) -> Optional[Subscription]:
         with self._locked() as subs:
             return next((s for s in subs if s.id == sub_id), None)

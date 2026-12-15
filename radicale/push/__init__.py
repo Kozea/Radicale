@@ -45,6 +45,7 @@ MIN_MAX_LIFETIME = 3 * 24 * 3600
 DEFAULT_LIFETIME = 30 * 24 * 3600
 MAX_PUSH_RESOURCE_LENGTH = 2048
 MAX_PROPERTY_NAMES = 50
+MAX_REGISTRATIONS = 50  # per user and per collection
 MAX_DONT_NOTIFY_IDS = 32  # more ids in Push-Dont-Notify are ignored
 REQUIRED_MODULES = ("pywebpush", "py_vapid")
 
@@ -267,17 +268,12 @@ class Push:
             raise InvalidSubscription("the push resource is too long")
         if len(request.property_names) > MAX_PROPERTY_NAMES:
             raise InvalidSubscription("too many property names")
-        try:
-            security.check_push_url(request.push_resource,
-                                    self.allow_private_targets)
-        except ValueError as e:
-            raise InvalidSubscription(str(e)) from None
         now = time.time()
         lifetime: float = DEFAULT_LIFETIME
         if request.expires is not None and request.expires > now:
             lifetime = request.expires - now
         expires = now + min(lifetime, self.max_lifetime)
-        sub, new = self.store.upsert(Subscription(
+        sub = Subscription(
             id="", user=user, groups=sorted(groups),
             path=pathutils.strip_path(pathutils.sanitize_path(path)),
             push_resource=request.push_resource,
@@ -285,7 +281,19 @@ class Push:
             auth=request.auth, content_depth=request.content_depth,
             property_depth=request.property_depth,
             property_names=list(request.property_names), expires=expires,
-            last_success=None, first_failure=None, created=now))
+            last_success=None, first_failure=None, created=now)
+        # Before the DNS lookup. Not atomic with upsert: parallel requests
+        # may pass the limit by a few.
+        if max(self.store.count_others(sub)) >= MAX_REGISTRATIONS:
+            logger.info("[push] too many registrations of %r or %r", user,
+                        sub.path)
+            raise InvalidSubscription("too many registrations")
+        try:
+            security.check_push_url(request.push_resource,
+                                    self.allow_private_targets)
+        except ValueError as e:
+            raise InvalidSubscription(str(e)) from None
+        sub, new = self.store.upsert(sub)
         return RegisterResult(201 if new else 204,
                               "%s/.push/%s" % (base_prefix, sub.id), expires)
 
