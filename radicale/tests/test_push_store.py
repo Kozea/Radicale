@@ -211,7 +211,7 @@ class TestSubscriptionStore:
         with open(_file(tmp_path), "w") as f:
             f.write('[{"id": ')
         s = SubscriptionStore(str(tmp_path))
-        with caplog.at_level(logging.ERROR):
+        with caplog.at_level(logging.ERROR, logger="radicale"):
             assert s.for_path("user/cal") == []
         assert "corrupt" in caplog.text
         corrupt = _file(tmp_path) + ".corrupt"
@@ -254,7 +254,7 @@ class TestSubscriptionStore:
         _raw(tmp_path, [_record(**bad) if isinstance(bad, dict) else bad,
                         good])
         s = SubscriptionStore(str(tmp_path))
-        with caplog.at_level(logging.WARNING):
+        with caplog.at_level(logging.WARNING, logger="radicale"):
             assert [x.id for x in s.distinct_active()] == ["good"]
         assert "malformed" in caplog.text
         assert not os.path.exists(_file(tmp_path) + ".corrupt")
@@ -285,10 +285,9 @@ class TestSubscriptionStore:
         assert a.remove(sub.id)
         assert b.get(sub.id) is None
 
-    @pytest.mark.skipif(sys.platform == "win32",
-                        reason="fork based multiprocessing is POSIX only")
     def test_real_processes_do_not_lose_writes(self, tmp_path: Any) -> None:
-        ctx = multiprocessing.get_context("fork")
+        # spawn: forking a threaded process is deprecated since Python 3.12
+        ctx = multiprocessing.get_context("spawn")
         procs = [ctx.Process(target=_upsert_many,
                              args=(str(tmp_path), "p%d-" % n, 10))
                  for n in range(3)]

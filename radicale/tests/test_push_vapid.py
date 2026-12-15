@@ -271,7 +271,7 @@ class TestPushState(BaseTest):
         os.makedirs(folder)
         with open(folder + "/vapid_private.pem", "w") as f:
             f.write("not a pem")
-        with caplog.at_level(logging.ERROR):
+        with caplog.at_level(logging.ERROR, logger="radicale"):
             self.configure(self._remote_user({"enabled": "true"}))
         assert self.application._push.enabled is False
         assert [r for r in caplog.records if r.levelno >= logging.ERROR
@@ -285,7 +285,7 @@ class TestPushState(BaseTest):
         pytest.importorskip("pywebpush")
         with open(self.colpath + "/.Radicale.push", "w") as f:
             f.write("a file where the folder should be")
-        with caplog.at_level(logging.ERROR):
+        with caplog.at_level(logging.ERROR, logger="radicale"):
             self.configure(self._remote_user({"enabled": "true"}))
         assert self.application._push.enabled is False
         assert [r for r in caplog.records if r.levelno >= logging.ERROR
@@ -301,7 +301,7 @@ class TestPushState(BaseTest):
         def link(*args: Any, **kwargs: Any) -> None:
             raise OSError(errno.EPERM, "not permitted")
         monkeypatch.setattr(os, "link", link)
-        with caplog.at_level(logging.ERROR):
+        with caplog.at_level(logging.ERROR, logger="radicale"):
             self.configure(self._remote_user({"enabled": "true"}))
         assert self.application._push.enabled is False
         assert [r for r in caplog.records if r.levelno >= logging.ERROR
@@ -318,7 +318,7 @@ class TestPushState(BaseTest):
         pytest.importorskip("pywebpush")
         os.chmod(self.colpath, 0o500)
         try:
-            with caplog.at_level(logging.ERROR):
+            with caplog.at_level(logging.ERROR, logger="radicale"):
                 self.configure({"push": {"enabled": "true"}})
         finally:
             os.chmod(self.colpath, 0o700)
