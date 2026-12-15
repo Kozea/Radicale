@@ -756,6 +756,25 @@ _(>= 3.7.0)_
 
 Verification of local sharing database
 
+##### --push-rotate-key
+
+_(>= 3.9.4)_
+
+Replace the WebDAV-Push VAPID key, then exit. Each distinct push target of
+the unexpired registrations gets a message that tells the client to register
+again; it is sent with the old key. Then all registrations are removed (they
+are bound to the old key) and a new key is written. The old key is kept as
+`vapid_private.pem.old` in the `.Radicale.push` folder of the storage; a
+second rotation overwrites that file. The
+number of clients told is printed. A failed message is logged and the
+rotation goes on. It exits with a non-zero status if push is not enabled or
+on an error.
+
+Stop Radicale before the rotation and start it again after it: a running
+server keeps the old key in memory, and a client that registers meanwhile
+registers for the old key. If the command is interrupted before the new key
+is written, run it again.
+
 ##### -C|--config <file>
 
 Load one or more specified config file(s)
