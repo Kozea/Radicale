@@ -282,6 +282,15 @@ class SubscriptionStore:
                     seen.setdefault((s.push_resource, s.p256dh, s.auth), s)
             return list(seen.values())
 
+    def clear(self) -> int:
+        """Drop every subscription; return how many there were."""
+        with self._locked() as subs:
+            count = len(subs)
+            if count:
+                self._dirty = True
+            subs.clear()
+            return count
+
     def prune(self, now: float, stale_after: float = STALE_AFTER) -> int:
         """Drop expired and failing subscriptions; return how many.
 

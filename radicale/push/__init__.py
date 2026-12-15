@@ -36,8 +36,9 @@ from radicale import config, pathutils
 from radicale import rights as rights_
 from radicale import storage as storage_
 from radicale.log import logger
-from radicale.push import security, vapid, worker
+from radicale.push import security, vapid, worker, xml
 from radicale.push.store import Subscription, SubscriptionStore
+from radicale.push.worker import Send
 from radicale.push.xml import InvalidSubscription, RegisterRequest
 
 MIN_MAX_LIFETIME = 3 * 24 * 3600
@@ -301,6 +302,54 @@ class Push:
             return 403
         self.store.remove(sub_id)
         return 204
+
+    def rotate_key(self, send: Optional[Send] = None) -> int:
+        """Replace the VAPID key; return how many subscriptions were told.
+
+        Each distinct destination gets a ``transports`` property update
+        signed with the old key, so clients register again. Then the
+        subscriptions are dropped (they are bound to the old key) and the
+        new key is written. The key is prepared before any message, so a
+        failure there changes nothing. A failed send is logged and does not
+        stop the rotation. Dropping first means a crash before the new key
+        is written leaves the old key and no subscriptions, which a rerun
+        handles. The running server holds the old key, so it must be
+        restarted.
+
+        """
+        if self.store is None or self.vapid_keys is None:
+            raise RuntimeError("WebDAV-Push is not enabled")
+        send = send or self._send
+        # Before any message: a key that cannot be prepared (no hard links)
+        # must leave the clients and the subscriptions alone.
+        publish, discard = vapid.VapidKeys.prepare_rotation(os.path.dirname(
+            self.vapid_keys.private_pem_path))
+        try:
+            payload = xml.build_push_message(
+                None, False, True, None, rotate_transports=True)
+            headers = {"Urgency": "low", "TTL": str(worker.TTL)}
+            notified = 0
+            for sub in self.store.distinct_active():
+                try:
+                    result = send(sub, payload, headers)
+                    status = result[0] if isinstance(result, tuple) else result
+                except Exception as e:
+                    # No traceback: the message may hold the secret push URL.
+                    logger.warning("[push] sending the key rotation to "
+                                   "subscription %s raised %s", sub.id,
+                                   type(e).__name__)
+                    continue
+                if 200 <= status < 300:
+                    notified += 1
+                else:
+                    logger.warning("[push] the key rotation to subscription %s "
+                                   "failed with status %d", sub.id, status)
+            self.store.clear()
+            publish()
+            return notified
+        except BaseException:
+            discard()  # no temporary key file is left behind
+            raise
 
 
 def http_date(timestamp: float) -> str:

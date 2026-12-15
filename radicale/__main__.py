@@ -33,8 +33,8 @@ import sys
 from types import FrameType
 from typing import List, Optional, cast
 
-from radicale import (VERSION, config, item, log, server, sharing, storage,
-                      types)
+from radicale import (VERSION, config, item, log, push, rights, server,
+                      sharing, storage, types)
 from radicale.log import logger
 
 
@@ -70,6 +70,9 @@ def run() -> None:
                         help="check the provided item file for errors and exit")
     parser.add_argument("--verify-sharing", action="store_true",
                         help="check the sharing database for errors and exit")
+    parser.add_argument("--push-rotate-key", action="store_true",
+                        help="replace the WebDAV-Push VAPID key, tell the "
+                        "subscribers to register again, and exit")
     parser.add_argument("-C", "--config",
                         help="use specific configuration files", nargs="*")
     parser.add_argument("-D", "--debug", action="store_const", const="debug",
@@ -222,6 +225,22 @@ def run() -> None:
         except Exception as e:
             logger.critical("An exception occurred during sharing database "
                             "verification: %s", e, exc_info=True)
+            sys.exit(1)
+        return
+
+    if args_ns.push_rotate_key:
+        logger.info("Rotating the WebDAV-Push VAPID key")
+        try:
+            push_ = push.load(configuration, storage.load(configuration),
+                              rights.load(configuration))
+            if not push_.enabled:
+                logger.critical("WebDAV-Push is not enabled, there is no "
+                                "key to rotate")
+                sys.exit(1)
+            print(push_.rotate_key())
+        except Exception as e:
+            logger.critical("An exception occurred during the VAPID key "
+                            "rotation: %s", e, exc_info=True)
             sys.exit(1)
         return
 
