@@ -243,6 +243,7 @@ class ApplicationPartPut(ApplicationBase):
              self._max_vevent_rrule_occurrence,
              )
 
+        dont_notify = self._push_dont_notify(environ, actor)
         with self._storage.acquire_lock("w", user, path=path, request="PUT", actor=actor):
             item = next(iter(self._storage.discover(path)), None)
             parent_item = next(iter(
@@ -321,6 +322,7 @@ class ApplicationPartPut(ApplicationBase):
                     return httputils.BAD_REQUEST
 
             if write_whole_collection:
+                created = not item
                 try:
                     # create_collection consumes its items iterator. Keep the
                     # prepared items so the hook can still report each one.
@@ -361,6 +363,10 @@ class ApplicationPartPut(ApplicationBase):
                     logger.warning(
                         "Bad PUT request on %r (create_collection): %s", path, e, exc_info=True)
                     return httputils.BAD_REQUEST
+                self._push_notify(dont_notify, "content", path)
+                if created:
+                    self._push_notify(dont_notify, "content",
+                                      pathutils.parent_path(path))
             else:
                 assert not isinstance(item, storage.BaseCollection)
                 prepared_item, = prepared_items
@@ -404,6 +410,7 @@ class ApplicationPartPut(ApplicationBase):
                         logger.warning(
                             "Bad PUT request on %r (upload): %s", path, e, exc_info=True)
                         return httputils.BAD_REQUEST
+                self._push_notify(dont_notify, "content", parent_item.path)
                 if (item and item.uid == prepared_item.uid):
                     logger.debug("PUT request updated existing item %r", path)
                     headers = {"ETag": etag}

@@ -2748,8 +2748,30 @@ reserved addresses are refused with `P:invalid-subscription`, unless
 `allow_private_targets` is on. The check is repeated when a message is sent,
 and the connection is refused when it reaches a non-public address.
 
-A registration gets messages for the triggers it asked for only. Content
+A change made through `PUT`, `DELETE`, `PROPPATCH`, `MKCOL`, `MKCALENDAR` or
+`MOVE` queues a message, for the triggers a registration asked for only. A
+`PROPPATCH` of a share overlay changes no collection and sends nothing. Content
 updates are always depth 1: a request for depth 0 is registered as 1.
+
+A request header `Push-Dont-Notify` leaves registrations out of the message
+for that request. `*` alone leaves all out. A list of registration URLs leaves
+out those of the user's own registrations; the first 32 distinct well-formed
+ids are read, and ids of other users count toward the 32. `*` mixed with URLs
+is ignored, as is a quoted `"*"`. Another write to the same collection within
+the merge delay still notifies.
+
+Before a message is sent, the rights of the user who registered are checked
+again, with the groups saved at registration. A user who lost the right gets no
+message, and the registration stays.
+
+Known limits: a shared collection cannot be subscribed. Deleting a principal
+does not notify the registrations below it. A registration stays on its path
+after a `MOVE` or `DELETE` of the collection, so a calendar created there later
+inherits it. A message still waiting for the merge delay is lost at shutdown.
+The sync token of a message costs a full listing of the collection.
+
+The messages are sent by a background thread, so the server must run threads
+(uWSGI needs `--enable-threads`).
 
 Messages are sent by a background thread, so a push service never delays a
 request. Once its name is resolved, a push service gets 10 seconds per network

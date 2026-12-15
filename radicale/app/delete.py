@@ -21,10 +21,10 @@
 import logging
 import xml.etree.ElementTree as ET
 from http import client
-from typing import Optional, Union
+from typing import Optional, Tuple, Union
 from urllib.parse import quote
 
-from radicale import httputils, storage, types, xmlutils
+from radicale import httputils, pathutils, storage, types, xmlutils
 from radicale.app.base import Access, ApplicationBase
 from radicale.hook import HookNotificationItem, HookNotificationItemTypes
 from radicale.log import logger
@@ -109,6 +109,7 @@ class ApplicationPartDelete(ApplicationBase):
                 if collections_share_list is not None and len(collections_share_list) > 0:
                     logger.notice("delete of a mapped collection in use (%d) is not permitted: %r", len(collections_share_list), path)
                     return httputils.CONFLICT
+        dont_notify = self._push_dont_notify(environ, actor)
         with self._storage.acquire_lock("w", user, path=path, request="DELETE", actor=actor):
             item = next(iter(self._storage.discover(path)), None)
             if not item:
@@ -144,9 +145,12 @@ class ApplicationPartDelete(ApplicationBase):
                             )
                         )
                 xml_answer = xml_delete(base_prefix, path, item)
+                push_paths: Tuple[str, ...] = (
+                    pathutils.parent_path(path), path)
             else:
                 assert item.collection is not None
                 assert item.href is not None
+                push_paths = (item.collection.path,)
                 if self._hook.enabled:
                     hook_notification_item_list.append(
                         HookNotificationItem(
@@ -164,5 +168,6 @@ class ApplicationPartDelete(ApplicationBase):
                     base_prefix, path, item.collection, item.href, share)
             for notification_item in hook_notification_item_list:  # Will be empty if hook not enabled
                 self._hook.notify(notification_item)
+            self._push_notify(dont_notify, "content", *push_paths)
             headers = {"Content-Type": "text/xml; charset=%s" % self._encoding}
             return client.OK, headers, self._xml_response(xml_answer, request_info), None
