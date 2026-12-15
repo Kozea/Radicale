@@ -208,7 +208,9 @@ class ApplicationPartProppatch(ApplicationBase):
                     return httputils.NOT_FOUND
                 if not isinstance(item, storage.BaseCollection):
                     return httputils.FORBIDDEN
-            # call API function internally and no not trigger any hook
+            # Call the API function internally and do not trigger any hook. It
+            # only writes the sharing database, so it deliberately does not
+            # notify push subscribers either.
             headers = {"DAV": httputils.DAV_HEADERS,
                        "Content-Type": "text/xml; charset=%s" % self._encoding}
             try:
@@ -239,6 +241,7 @@ class ApplicationPartProppatch(ApplicationBase):
             request_info["status"] = client.MULTI_STATUS
             return client.MULTI_STATUS, headers, self._xml_response(xml_answer, request_info), xmlutils.pretty_xml(xml_content)
 
+        dont_notify = self._push_dont_notify(environ, actor)
         with self._storage.acquire_lock("w", user, path=path, request="PROPPATCH", actor=actor):
             item = next(iter(self._storage.discover(path)), None)
             if not item:
@@ -298,5 +301,6 @@ class ApplicationPartProppatch(ApplicationBase):
                     logger.warning(
                         "Bad PROPPATCH request on %r: %s", path, e, exc_info=True)
                     return httputils.BAD_REQUEST
+            self._push_notify(dont_notify, "property", path)
             request_info["status"] = client.MULTI_STATUS
             return client.MULTI_STATUS, headers, self._xml_response(xml_answer, request_info), xmlutils.pretty_xml(xml_content)

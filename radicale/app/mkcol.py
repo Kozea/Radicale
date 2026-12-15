@@ -69,6 +69,7 @@ class ApplicationPartMkcol(ApplicationBase):
                 for share in collections_share_list:
                     if share['PathOrToken'] == path:
                         return httputils.CONFLICT
+        dont_notify = self._push_dont_notify(environ, actor)
         with self._storage.acquire_lock("w", user, path=path, request="MKCOL", actor=actor):
             item = next(iter(self._storage.discover(path)), None)
             if item:
@@ -102,4 +103,6 @@ class ApplicationPartMkcol(ApplicationBase):
                         "Bad MKCOL request on %r (type:%s): %s", path, collection_type, e, exc_info=True)
                     return httputils.BAD_REQUEST
             logger.info("MKCOL request %r (type:%s): %s", path, collection_type, "successful")
+            self._push_notify(dont_notify, "content",
+                              pathutils.parent_path(path))
             return client.CREATED, {}, None, xmlutils.pretty_xml(xml_content)
