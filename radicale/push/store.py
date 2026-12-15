@@ -41,7 +41,7 @@ import os
 import secrets
 import tempfile
 import time
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Collection, Dict, Iterator, List, Optional, Tuple
 
 from radicale import pathutils
 from radicale.log import logger
@@ -223,6 +223,12 @@ class SubscriptionStore:
     def get(self, sub_id: str) -> Optional[Subscription]:
         with self._locked() as subs:
             return next((s for s in subs if s.id == sub_id), None)
+
+    def get_many(self, sub_ids: Collection[str]) -> Dict[str, Subscription]:
+        """The stored subscriptions among ``sub_ids``, in one pass."""
+        wanted = frozenset(sub_ids)
+        with self._locked() as subs:
+            return {s.id: s for s in subs if s.id in wanted}
 
     def remove(self, sub_id: str) -> bool:
         with self._locked() as subs:

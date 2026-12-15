@@ -29,7 +29,8 @@ import importlib.util
 import os
 import time
 from email.utils import formatdate
-from typing import Callable, Iterable, Optional
+from typing import Collection, Dict, FrozenSet, Iterable, Optional, Tuple
+from urllib.parse import urlsplit
 
 from radicale import config, pathutils
 from radicale import rights as rights_
@@ -43,6 +44,7 @@ MIN_MAX_LIFETIME = 3 * 24 * 3600
 DEFAULT_LIFETIME = 30 * 24 * 3600
 MAX_PUSH_RESOURCE_LENGTH = 2048
 MAX_PROPERTY_NAMES = 50
+MAX_DONT_NOTIFY_IDS = 32  # more ids in Push-Dont-Notify are ignored
 REQUIRED_MODULES = ("pywebpush", "py_vapid")
 
 
@@ -68,10 +70,6 @@ class Push:
     vapid_keys: Optional["vapid.VapidKeys"]
     store: Optional[SubscriptionStore]
     worker: Optional["worker.Worker"]
-    # The sync token of a collection path (stripped form), None for none.
-    token_for: Callable[[str], Optional[str]]
-    # Whether the owner of a subscription may still read its collection.
-    may_read: Callable[[Subscription], bool]
 
     def __init__(self, configuration: config.Configuration,
                  storage: storage_.BaseStorage,
@@ -102,8 +100,6 @@ class Push:
         self.vapid_keys = None
         self.store = None
         self.worker = None
-        self.token_for = lambda path: None
-        self.may_read = lambda sub: True
         self._send: worker.Send = functools.partial(
             worker.default_send, vapid=None, subject=self.subject,
             allow_private=self.allow_private_targets)
@@ -135,7 +131,100 @@ class Push:
                     lambda path: self.token_for(path),
                     lambda sub: self.may_read(sub), self.merge_delay)
 
+    def token_for(self, path: str) -> Optional[str]:
+        """The sync token of a calendar or address book (stripped ``path``).
+
+        ``None`` for a principal, which is the home set and has none, and on
+        any error. Runs on the worker thread.
+
+        """
+        try:
+            with self._storage.acquire_lock("r"):
+                collection = next(iter(self._storage.discover(
+                    pathutils.unstrip_path(path, True))), None)
+                if not isinstance(collection, storage_.BaseCollection) or (
+                        not collection.tag):
+                    return None
+                return collection.sync()[0]
+        except Exception:
+            logger.error("[push] cannot get the sync token of %r", path,
+                         exc_info=True)
+            return None
+
+    def may_read(self, sub: Subscription) -> bool:
+        """Whether the owner of ``sub`` may still read its collection.
+
+        ``Access.check("r", collection)``: ``r`` on a calendar or address
+        book, ``R`` on a principal. For a path that no longer exists it is
+        ``check("r")`` without an item: ``r`` or ``R`` on the path, or ``r``
+        on its parent. Runs on the worker thread.
+
+        """
+        from radicale.app.base import Access  # circular at module level
+        path = pathutils.unstrip_path(sub.path, True)
+        # Inside the lock: the check reads the tag of the collection.
+        with self._storage.acquire_lock("r"):
+            collection = next(iter(self._storage.discover(path)), None)
+            # A collection that is gone (deleted or moved) is judged by its
+            # path alone, so its subscribers still hear of that.
+            return Access(self._rights, sub.user, set(sub.groups),
+                          path).check("r", collection)
+
+    def notify(self, path: str, kind: str, skip: Collection[str] = (),
+               skip_all: bool = False) -> None:
+        """Queue a change of the collection ``path`` (``content`` or
+        ``property``). Only queues; never changes the status of a request.
+
+        """
+        if self.worker is None:
+            return
+        try:
+            self.worker.enqueue(
+                pathutils.strip_path(pathutils.sanitize_path(path)), kind,
+                skip, skip_all)
+        except Exception:
+            logger.error("[push] cannot notify subscribers of %r", path,
+                         exc_info=True)
+
+    def parse_dont_notify(self, value: Optional[str], user: str
+                          ) -> Tuple[bool, FrozenSet[str]]:
+        """Read ``Push-Dont-Notify``: (skip all, ids of subscriptions).
+
+        ``*`` alone skips all. Anything else is a list of registration URLs
+        (``<prefix>/.push/<id>``, any prefix is accepted); malformed ones and
+        those of other users are dropped. ``*`` mixed with URLs makes the
+        header invalid.
+
+        """
+        if not value or self.store is None:
+            return False, frozenset()
+        raw = [e.strip() for e in value.split(",")]
+        if "*" in raw:  # only unquoted
+            return raw == ["*"], frozenset()
+        ids: Dict[str, None] = {}  # ordered set
+        for entry in raw:
+            try:
+                path = urlsplit(entry.strip('"').strip("<>").strip()).path
+            except ValueError:  # e.g. an unbalanced "["
+                continue
+            _, marker, sub_id = path.rpartition("/.push/")
+            if marker and sub_id and "/" not in sub_id:
+                ids[sub_id] = None
+        if not ids:
+            return False, frozenset()
+        try:
+            found = self.store.get_many(list(ids)[:MAX_DONT_NOTIFY_IDS])
+        except Exception:
+            logger.error("[push] cannot read the push registrations",
+                         exc_info=True)
+            return False, frozenset()
+        return False, frozenset(
+            i for i, sub in found.items() if sub.user == user)
+
     def stop(self) -> None:
+        # No production caller on purpose (BaseTest.teardown_method calls
+        # it): the worker is a daemon thread, and a message lost at shutdown
+        # is one clients may find by polling anyway.
         if self.worker is not None:
             self.worker.stop()
 

@@ -68,6 +68,7 @@ class ApplicationPartMkcalendar(ApplicationBase):
                         return httputils.CONFLICT
         # TODO: use this?
         # timezone = props.get("C:calendar-timezone")
+        dont_notify = self._push_dont_notify(environ, actor)
         with self._storage.acquire_lock("w", user, path=path, request="MKCALENDAR", actor=actor):
             item = next(iter(self._storage.discover(path)), None)
             if item:
@@ -102,4 +103,6 @@ class ApplicationPartMkcalendar(ApplicationBase):
                     logger.warning(
                         "Bad MKCALENDAR request on %r: %s", path, e, exc_info=True)
                     return httputils.BAD_REQUEST
+            self._push_notify(dont_notify, "content",
+                              pathutils.parent_path(path))
             return client.CREATED, {}, None, xmlutils.pretty_xml(xml_content)

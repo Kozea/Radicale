@@ -434,6 +434,7 @@ def test_reads_do_not_create_the_folder(tmp_path: Any) -> None:
     store = SubscriptionStore(str(folder))
     assert store.for_path("user/cal") == []
     assert store.get("x") is None
+    assert store.get_many(["x"]) == {}
     assert store.distinct_active() == []
     assert store.prune(0.0) == 0
     assert store.remove("x") is False

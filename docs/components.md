@@ -4,7 +4,7 @@ The replaceable parts are the packages with `INTERNAL_TYPES`: `auth`, `group`, `
 
 ## `radicale/push/`
 
-Not selected by a `type` option. Holds the `[push] enabled` switch (`Push.enabled`), which is off when `enabled = false` or when `pywebpush` or `py_vapid` is not found, and later the WebDAV-Push code. `ApplicationBase._push` is the `Push` instance.
+Not selected by a `type` option. Holds the `[push] enabled` switch (`Push.enabled`), which is off when `enabled = false` or when `pywebpush` or `py_vapid` is not found, and the WebDAV-Push code: `Push.notify` queues a change of a collection for the sender thread in `push/worker.py`, `Push.token_for` and `Push.may_read` run on that thread, and `ApplicationBase._push_dont_notify` and `_push_notify` are called by the six write paths (`PUT`, `DELETE`, `PROPPATCH`, `MKCOL`, `MKCALENDAR`, `MOVE`; a share-overlay `PROPPATCH` does not notify). `ApplicationBase._push` is the `Push` instance.
 
 ## `radicale/app/`
 
