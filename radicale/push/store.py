@@ -25,7 +25,9 @@ lock, because the worker thread has no request to hold that for. The lock is
 not reentrant, so no method calls another public method.
 
 Every operation, reads included, takes the exclusive lock (a read may move a
-corrupt file aside). Registering and unregistering run on the request thread
+corrupt file aside), except a read that finds no subscriptions file: it has
+nothing to protect, returns empty at once, and neither opens the lock file nor
+creates anything. Registering and unregistering run on the request thread
 by design (one short lock); sending notifications must stay off it.
 An OSError, for example from moving a corrupt file aside, propagates; callers
 treat a store error as "push off".
@@ -122,17 +124,27 @@ class SubscriptionStore:
         self._folder = folder
         self._path = os.path.join(folder, SUBSCRIPTIONS_FILE)
         self._lock = pathutils.RwLock(os.path.join(folder, LOCK_FILE))
-        self._dirty = False  # only touched while the lock is held
+        # Only touched while the lock is held; the path without a lock
+        # (no file, nothing to protect) must not touch it.
+        self._dirty = False
 
     @contextlib.contextmanager
-    def _locked(self) -> Iterator[List[Subscription]]:
+    def _locked(self, create: bool = False) -> Iterator[List[Subscription]]:
         """Yield the subscriptions under the write lock.
 
         The caller changes the yielded list in place. The file is rewritten
-        only when the caller reports a change through ``self._dirty``.
+        only when the caller reports a change through ``self._dirty``. Only
+        ``create`` makes the folder. Without it, a missing subscriptions file
+        (never written, folder removed by the operator, or no user ever
+        registered) means no subscriptions: that path yields an empty list
+        without taking the lock, creating anything or touching shared state.
 
         """
-        os.makedirs(self._folder, 0o700, exist_ok=True)
+        if create:
+            os.makedirs(self._folder, 0o700, exist_ok=True)
+        elif not os.path.exists(self._path):
+            yield []
+            return
         with self._lock.acquire("w"):
             subs = self._load()
             self._dirty = False
@@ -197,7 +209,7 @@ class SubscriptionStore:
         ``for_path`` (exact string match).
 
         """
-        with self._locked() as subs:
+        with self._locked(create=True) as subs:
             self._dirty = True
             for i, old in enumerate(subs):
                 if (old.user, old.path, old.push_resource) == (
@@ -215,9 +227,11 @@ class SubscriptionStore:
     def remove(self, sub_id: str) -> bool:
         with self._locked() as subs:
             kept = [s for s in subs if s.id != sub_id]
-            self._dirty = len(kept) != len(subs)
+            changed = len(kept) != len(subs)
+            if changed:
+                self._dirty = True
             subs[:] = kept
-            return self._dirty
+            return changed
 
     def for_path(self, path: str) -> List[Subscription]:
         """The unexpired subscriptions of a collection.
@@ -276,6 +290,7 @@ class SubscriptionStore:
                 s.first_failure is None or
                 now - s.first_failure <= stale_after)]
             removed = len(subs) - len(kept)
-            self._dirty = removed > 0
+            if removed:
+                self._dirty = True
             subs[:] = kept
             return removed
