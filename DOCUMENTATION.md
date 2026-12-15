@@ -767,10 +767,10 @@ the unexpired registrations gets a message that tells the client to register
 again; it is sent with the old key. Then all registrations are removed (they
 are bound to the old key) and a new key is written. The old key is kept as
 `vapid_private.pem.old` in the `.Radicale.push` folder of the storage; a
-second rotation overwrites that file. The
-number of clients told is printed. A failed message is logged and the
-rotation goes on. It exits with a non-zero status if push is not enabled or
-on an error.
+second rotation overwrites that file. The number of clients told is printed,
+and a warning is logged that a running server keeps the old key until it is
+restarted. A failed message is logged and the rotation goes on. It exits with
+a non-zero status if push is not enabled or on an error.
 
 Stop Radicale before the rotation and start it again after it: a running
 server keeps the old key in memory, and a client that registers meanwhile
@@ -2808,11 +2808,12 @@ A client registers by sending a `POST` with a `P:push-register` body to a
 calendar, an address book or a principal that it may read, with the same
 rights as for the push properties above. The answer is `201` for a new
 registration and `204` when the same user registers the same push URL
-again on the same collection. It carries an absolute `Location`
-(`<base_prefix>/.push/<id>`) and an `Expires` date, which is the requested
-date, or 30 days if there is none or the requested date is already in the
-past, and never later than `max_lifetime` from now. A client removes its registration with `DELETE` on that `Location`
-(`204`; `403` for another user's registration; `404` if unknown or expired).
+again on the same collection. It carries a `Location`
+(the path `<base_prefix>/.push/<id>`) and an `Expires` date, which is the
+requested date, or 30 days if there is none or the requested date is already
+in the past, and never later than `max_lifetime` from now. A client removes its
+registration with `DELETE` on that `Location` (`204`; `403` for another user's
+registration; `404` if unknown or expired).
 A user may hold 50 registrations and a collection may hold 50; registering
 the same push URL again on the same collection still works at the limit,
 because it replaces the old one. Expired registrations do not count. Over the
@@ -2845,7 +2846,16 @@ the merge delay still notifies.
 
 Before a message is sent, the rights of the user who registered are checked
 again, with the groups saved at registration. A user who lost the right gets no
-message, and the registration stays.
+message, and the registration stays. Only the rights are evaluated: the server
+does not check that the user still exists or still belongs to the saved groups.
+A user who was removed or disabled, or removed from a group, keeps receiving
+content messages (they carry the sync token only, no data) until the
+registration expires, when the rights rules still grant the read. A client can
+remove the registration, or `--push-rotate-key` drops all of them.
+
+A registration stores the property names of its `property-update` trigger, but
+they are not used to filter: any `PROPPATCH` of the collection sends a property
+message to every registration that asked for property updates.
 
 Known limits: a shared collection cannot be subscribed. Deleting a principal
 does not notify the registrations below it. A registration stays on its path
@@ -2853,21 +2863,18 @@ after a `MOVE` or `DELETE` of the collection, so a calendar created there later
 inherits it. A message still waiting for the merge delay is lost at shutdown.
 The sync token of a message costs a full listing of the collection.
 
-The messages are sent by a background thread, so the server must run threads
-(uWSGI needs `--enable-threads`).
-
 Messages are sent by a background thread, so a push service never delays a
-request. Once its name is resolved, a push service gets 10 seconds per network
+request and the server must run threads (uWSGI needs `--enable-threads`). Once its name is resolved, a push service gets 10 seconds per network
 operation and 20 seconds in all to answer (name resolution is not limited).
 Redirects are not followed and proxy settings of the environment are
 ignored. An answer of `404` or `410` removes the registration. A failure
 without answer, `429` and `5xx` is retried after 30 seconds, 2 minutes and
 10 minutes (a `Retry-After` of `429` or `503` is used when longer); other
-failures are not retried. After the third retry nothing more is sent for that message; the next
-change to the collection starts again. A registration that has failed for 3 days, without
-a successful message in between, is removed the next time messages are sent.
-A registration that nothing was sent to stays. A `Retry-After` is capped at
-one day.
+failures are not retried. After the third retry nothing more is sent for that
+message; the next change to the collection starts again. A registration that
+has failed for 3 days, without a successful message in between, is removed the
+next time messages are sent. A registration that nothing was sent to stays. A
+`Retry-After` is capped at one day.
 
 ##### enabled
 

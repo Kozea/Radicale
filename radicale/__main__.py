@@ -238,6 +238,8 @@ def run() -> None:
                                 "key to rotate")
                 sys.exit(1)
             print(push_.rotate_key())
+            logger.warning("A running server keeps the old VAPID key until "
+                           "it is restarted: restart Radicale now")
         except Exception as e:
             logger.critical("An exception occurred during the VAPID key "
                             "rotation: %s", e, exc_info=True)
