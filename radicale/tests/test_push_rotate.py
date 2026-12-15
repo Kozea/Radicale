@@ -316,6 +316,24 @@ class TestRotateCli:
             folder, vapid.KEY_FILE)).public_key_b64url != old
         assert store.distinct_active() == []
 
+    def test_cli_warns_that_a_running_server_keeps_the_old_key(
+            self, tmp_path: Any, caplog: Any) -> None:
+        vapid.VapidKeys.load_or_create(folder_of(tmp_path))
+        with caplog.at_level(logging.WARNING, logger="radicale"):
+            code, _ = self.run_cli(tmp_path)
+        assert code == 0
+        assert "keeps the old VAPID key until it is restarted" in caplog.text
+
+    def test_cli_does_not_warn_when_the_rotation_fails(
+            self, tmp_path: Any, monkeypatch: Any, caplog: Any) -> None:
+        def broken(self: Push, send: Any = None) -> int:
+            raise OSError("disk full")
+        monkeypatch.setattr(Push, "rotate_key", broken)
+        with caplog.at_level(logging.WARNING, logger="radicale"):
+            code, _ = self.run_cli(tmp_path)
+        assert code == 1
+        assert "keeps the old VAPID key" not in caplog.text
+
     def test_rotate_when_push_disabled_errors(
             self, tmp_path: Any, caplog: Any) -> None:
         with caplog.at_level(logging.CRITICAL, logger="radicale"):
