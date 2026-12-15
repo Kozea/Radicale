@@ -237,7 +237,7 @@ def test_repeated_trigger_kind_invalid(inner: str) -> None:
 
 
 @pytest.mark.parametrize("requested, expected", [
-    ("infinity", 1), ("Infinity", 1), ("1", 1), ("0", 0)])
+    ("infinity", 1), ("Infinity", 1), ("1", 1), ("0", 1)])
 def test_content_depth(requested: str, expected: int) -> None:
     request = parse_push_register(_register(trigger=_trigger(
         "<content-update><D:depth>%s</D:depth></content-update>"

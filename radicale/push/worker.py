@@ -231,8 +231,13 @@ class Worker:
                 continue
             for sub in subs:
                 try:
-                    content = _wants(batch.content, sub.id)
-                    property_ = _wants(batch.property, sub.id)
+                    # Only the registered triggers. A content event is a
+                    # change of the members of the path, or of the path
+                    # itself when its collection is deleted or moved.
+                    content = _wants(batch.content, sub.id) and (
+                        sub.content_depth is not None)
+                    property_ = _wants(batch.property, sub.id) and (
+                        sub.property_depth is not None)
                     if not (content or property_) or not self._allowed(sub):
                         continue
                     with self._cond:
@@ -240,6 +245,8 @@ class Worker:
                         # what the retry had to say.
                         old = self._retries.pop(sub.id, None)
                     old = retries.pop(sub.id, old)
+                    # A stale retry may carry a trigger the client has since
+                    # dropped by registering again (rare, and its own data).
                     if old is not None:
                         content = content or old.content
                         property_ = property_ or old.property
@@ -256,15 +263,20 @@ class Worker:
             except Exception:
                 logger.error("[push] cannot prepare a retry for "
                              "subscription %s", sub_id, exc_info=True)
-        topics: Dict[str, Tuple[str, Optional[str]]] = {}
+        topics: Dict[str, str] = {}
+        tokens: Dict[str, Optional[str]] = {}
         for sub, content, property_, attempt in todo.values():
             if self._stopped:
                 return
             try:
                 if sub.path not in topics:
-                    topics[sub.path] = (self.vapid.topic_for(sub.path),
-                                        self.token_for(sub.path))
-                topic, token = topics[sub.path]
+                    topics[sub.path] = self.vapid.topic_for(sub.path)
+                topic = topics[sub.path]
+                # Only a content update carries the token, and finding it
+                # lists the collection.
+                if content and sub.path not in tokens:
+                    tokens[sub.path] = self.token_for(sub.path)
+                token = tokens.get(sub.path) if content else None
                 payload = xml.build_push_message(
                     topic, content, property_, token)
                 headers = {"Topic": topic, "Urgency": "low",

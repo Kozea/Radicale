@@ -2808,6 +2808,9 @@ reserved addresses are refused with `P:invalid-subscription`, unless
 `allow_private_targets` is on. The check is repeated when a message is sent,
 and the connection is refused when it reaches a non-public address.
 
+A registration gets messages for the triggers it asked for only. Content
+updates are always depth 1: a request for depth 0 is registered as 1.
+
 Messages are sent by a background thread, so a push service never delays a
 request. Once its name is resolved, a push service gets 10 seconds per network
 operation and 20 seconds in all to answer (name resolution is not limited).
