@@ -2813,6 +2813,10 @@ again on the same collection. It carries an absolute `Location`
 date, or 30 days if there is none or the requested date is already in the
 past, and never later than `max_lifetime` from now. A client removes its registration with `DELETE` on that `Location`
 (`204`; `403` for another user's registration; `404` if unknown or expired).
+A user may hold 50 registrations and a collection may hold 50; registering
+the same push URL again on the same collection still works at the limit,
+because it replaces the old one. Expired registrations do not count. Over the
+limit the request is refused with `P:invalid-subscription`.
 Refusals are `403` with the precondition `P:invalid-subscription`,
 `P:push-not-available` or `P:no-supported-trigger`. If the registrations
 cannot be stored, or any other unexpected error happens while registering,
