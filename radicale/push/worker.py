@@ -479,10 +479,12 @@ def default_send(sub: Subscription, payload: bytes, headers: Dict[str, str],
                     raise
             return sock
 
-    class Connection(Checked, HTTPConnection):
+    # Checked only declares the attributes it reads; port clashes in type.
+    class Connection(Checked, HTTPConnection):  # type: ignore[misc]
         pass
 
-    class SecureConnection(Checked, HTTPSConnection):
+    class SecureConnection(  # type: ignore[misc]
+            Checked, HTTPSConnection):
         pass
 
     class Pool(HTTPConnectionPool):
