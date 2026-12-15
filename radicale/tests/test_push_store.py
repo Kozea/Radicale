@@ -427,3 +427,82 @@ class TestSubscriptionStore:
         finally:
             os.umask(old)
         assert os.stat(str(tmp_path / "push")).st_mode & 0o777 == 0o700
+
+
+def test_reads_do_not_create_the_folder(tmp_path: Any) -> None:
+    folder = tmp_path / "push"
+    store = SubscriptionStore(str(folder))
+    assert store.for_path("user/cal") == []
+    assert store.get("x") is None
+    assert store.distinct_active() == []
+    assert store.prune(0.0) == 0
+    assert store.remove("x") is False
+    store.record_success("x")
+    store.record_failure("x")
+    assert not folder.exists()
+    store.upsert(_sub())
+    assert folder.is_dir()
+
+
+def test_reads_without_a_file_take_no_lock(tmp_path: Any) -> None:
+    store = SubscriptionStore(str(tmp_path))
+    assert store.for_path("user/cal") == []
+    assert store.prune(0.0) == 0
+    assert store.remove("x") is False
+    assert os.listdir(str(tmp_path)) == []
+    store.upsert(_sub())
+    assert ".Radicale.lock" in os.listdir(str(tmp_path))
+    assert len(store.for_path("user/cal")) == 1
+
+
+@pytest.mark.parametrize("read", [
+    lambda store: store.remove("x"),
+    lambda store: store.prune(0.0),
+    lambda store: store.record_success("x"),
+    lambda store: store.record_failure("x"),
+    lambda store: store.for_path("user/cal"),
+], ids=["remove", "prune", "record_success", "record_failure", "for_path"])
+def test_read_that_finds_no_file_cannot_cancel_a_first_upsert(
+        tmp_path: Any, monkeypatch: pytest.MonkeyPatch,
+        read: Any) -> None:
+    """A read that decided "no file" before the first upsert, and returns
+    after it set its dirty flag, must not make the upsert skip its write."""
+    folder = tmp_path / "push"
+    store = SubscriptionStore(str(folder))
+    decided = threading.Event()
+    upserting = threading.Event()
+    reader_done = threading.Event()
+    real_exists = os.path.exists
+
+    def exists(path: Any) -> bool:
+        found = real_exists(path)
+        if threading.current_thread().name == "reader":
+            decided.set()
+            assert upserting.wait(5)
+        return found
+    real_replace = dataclasses.replace
+
+    def replace(*args: Any, **kwargs: Any) -> Any:
+        if threading.current_thread().name == "writer":
+            upserting.set()  # the upsert has set its dirty flag
+            assert reader_done.wait(5)  # the reader finishes meanwhile
+        return real_replace(*args, **kwargs)
+
+    def run_reader() -> None:
+        try:
+            read(store)
+        finally:
+            reader_done.set()
+    monkeypatch.setattr(store_module.os.path, "exists", exists)
+    monkeypatch.setattr(store_module.dataclasses, "replace", replace)
+    reader = threading.Thread(target=run_reader, name="reader")
+    reader.start()
+    assert decided.wait(5)
+    writer = threading.Thread(
+        target=lambda: store.upsert(_sub()), name="writer")
+    writer.start()
+    writer.join()
+    reader.join()
+    monkeypatch.undo()
+    assert len(store.for_path("user/cal")) == 1
+    assert os.path.exists(str(folder / "subscriptions.json"))
