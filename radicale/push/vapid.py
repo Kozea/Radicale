@@ -29,7 +29,7 @@ import hashlib
 import hmac
 import os
 import tempfile
-from typing import Any
+from typing import Any, Callable, Tuple
 
 from radicale import pathutils
 
@@ -87,30 +87,89 @@ class VapidKeys:
             key = Vapid()
             key.generate_keys()
             os.makedirs(folder, 0o700, exist_ok=True)
-            # mkstemp creates the file with mode 0600, so the key is never
-            # world-readable.
-            fd, tmp = tempfile.mkstemp(dir=folder, prefix=".vapid-")
+            tmp = cls._write_tmp(folder, key)
             try:
-                with os.fdopen(fd, "wb") as f:
-                    f.write(key.private_pem())
-                    f.flush()
-                    os.fsync(f.fileno())
                 try:
                     # Fails when another caller published a key first.
                     os.link(tmp, path)
                 except FileExistsError:
                     pass
                 except OSError as e:
-                    if e.errno not in NO_HARD_LINKS:
-                        raise
-                    raise RuntimeError(
-                        "cannot publish the VAPID key in %r: the filesystem "
-                        "must support hard links (os.link failed: %s)" %
-                        (folder, e)) from e
+                    cls._check_hard_links(folder, e)
+                    raise
             finally:
                 with contextlib.suppress(OSError):
                     os.unlink(tmp)
         return cls(path)
+
+    @classmethod
+    def prepare_rotation(cls, folder: str) -> Tuple[
+            Callable[[], "VapidKeys"], Callable[[], None]]:
+        """Prepare a new key for ``folder``: ``(publish, discard)``.
+
+        Everything that can fail (generating the key, writing it, keeping
+        the old one, hard links) happens here. The returned function only
+        renames: the old key becomes ``vapid_private.pem.old`` (replacing an
+        earlier one) and the new key replaces the key file atomically, so a
+        crash leaves the old or the new key. ``discard`` removes the
+        temporary files; ``publish`` calls it too, and the caller calls it
+        when ``publish`` is not going to run. It can be called any number of
+        times.
+
+        """
+        from py_vapid import Vapid
+        path = os.path.join(folder, KEY_FILE)
+        key = Vapid()
+        key.generate_keys()
+        tmp = cls._write_tmp(folder, key)
+        old_tmp = tmp + ".old"
+        try:
+            # The hard link keeps the old key until the new one is in place.
+            os.link(path, old_tmp)
+        except OSError as e:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
+            cls._check_hard_links(folder, e)
+            raise
+
+        def discard() -> None:
+            for leftover in (tmp, old_tmp):
+                with contextlib.suppress(OSError):
+                    os.unlink(leftover)
+
+        def publish() -> "VapidKeys":
+            try:
+                os.replace(old_tmp, path + ".old")
+                os.replace(tmp, path)
+            finally:
+                discard()
+            return cls(path)
+        return publish, discard
+
+    @staticmethod
+    def _write_tmp(folder: str, key: Any) -> str:
+        # mkstemp creates the file with mode 0600, so the key is never
+        # world-readable.
+        fd, tmp = tempfile.mkstemp(dir=folder, prefix=".vapid-")
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(key.private_pem())
+                f.flush()
+                os.fsync(f.fileno())
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
+            raise
+        return tmp
+
+    @staticmethod
+    def _check_hard_links(folder: str, e: OSError) -> None:
+        """Raise a ``RuntimeError`` when ``e`` says there are no hard links."""
+        if e.errno in NO_HARD_LINKS:
+            raise RuntimeError(
+                "cannot publish the VAPID key in %r: the filesystem "
+                "must support hard links (os.link failed: %s)" %
+                (folder, e)) from e
 
     def topic_for(self, path: str) -> str:
         """Stable 22 character topic of a collection path."""
