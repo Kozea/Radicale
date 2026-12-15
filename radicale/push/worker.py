@@ -60,10 +60,10 @@ _Skip = Optional[Tuple[bool, FrozenSet[str]]]
 def _merge_skip(current: _Skip, skip_all: bool,
                 skip: FrozenSet[str]) -> _Skip:
     if current is None or current[0]:
-        return (skip_all, skip)
+        return skip_all, skip
     if skip_all:
         return current
-    return (False, current[1] & skip)
+    return False, current[1] & skip
 
 
 class _Batch:
