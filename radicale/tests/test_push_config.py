@@ -67,7 +67,7 @@ class TestPushConfig(BaseTest):
             self, hidden: tuple, monkeypatch: pytest.MonkeyPatch,
             caplog: pytest.LogCaptureFixture) -> None:
         _hide(monkeypatch, *hidden)
-        with caplog.at_level(logging.WARNING):
+        with caplog.at_level(logging.WARNING, logger="radicale"):
             self.configure({})
         assert self.configuration.get("push", "enabled") == "auto"
         assert self.application._push.enabled is False
@@ -79,7 +79,7 @@ class TestPushConfig(BaseTest):
             self, hidden: tuple, monkeypatch: pytest.MonkeyPatch,
             caplog: pytest.LogCaptureFixture) -> None:
         _hide(monkeypatch, *hidden)
-        with caplog.at_level(logging.ERROR):
+        with caplog.at_level(logging.ERROR, logger="radicale"):
             self.configure({"push": {"enabled": "true"}})
         assert self.application._push.enabled is False
         errors = [r.getMessage() for r in caplog.records
@@ -96,7 +96,7 @@ class TestPushConfig(BaseTest):
             self, hidden: tuple, monkeypatch: pytest.MonkeyPatch,
             caplog: pytest.LogCaptureFixture) -> None:
         _hide(monkeypatch, *hidden)
-        with caplog.at_level(logging.WARNING):
+        with caplog.at_level(logging.WARNING, logger="radicale"):
             self.configure({"push": {"enabled": "false"}})
         assert self.application._push.enabled is False
         assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
@@ -123,7 +123,7 @@ class TestPushConfig(BaseTest):
             self, monkeypatch: pytest.MonkeyPatch,
             caplog: pytest.LogCaptureFixture) -> None:
         _pretend_present(monkeypatch)
-        with caplog.at_level(logging.ERROR):
+        with caplog.at_level(logging.ERROR, logger="radicale"):
             self.configure({"push": {"enabled": "true"}})
         assert self.application._push.enabled is True
         assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
@@ -147,7 +147,7 @@ class TestPushConfig(BaseTest):
 
     def test_max_lifetime_below_three_days_clamped_with_warning(
             self, caplog: pytest.LogCaptureFixture) -> None:
-        with caplog.at_level(logging.WARNING):
+        with caplog.at_level(logging.WARNING, logger="radicale"):
             self.configure({"push": {"max_lifetime": "3600"}})
         assert self.application._push.max_lifetime == 259200
         warnings = _clamp_warnings(caplog)
@@ -159,7 +159,7 @@ class TestPushConfig(BaseTest):
     @pytest.mark.parametrize("value", ["259200", "2592000"])
     def test_max_lifetime_at_or_above_minimum_kept(
             self, value: str, caplog: pytest.LogCaptureFixture) -> None:
-        with caplog.at_level(logging.WARNING):
+        with caplog.at_level(logging.WARNING, logger="radicale"):
             self.configure({"push": {"max_lifetime": value}})
         assert self.application._push.max_lifetime == int(value)
         assert not _clamp_warnings(caplog)
