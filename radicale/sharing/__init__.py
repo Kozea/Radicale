@@ -1401,8 +1401,8 @@ class BaseSharing:
 
             if PathOrToken is None:
                 return httputils.bad_request("Missing PathOrToken")
-            else:
-                PathOrToken = str(PathOrToken)
+
+            PathOrToken = str(PathOrToken)
 
             # retrieve existing share
             share = self.database_get_sharing(ShareType=ShareType, PathOrToken=PathOrToken, OnlyEnabled=False)
@@ -1630,8 +1630,8 @@ class BaseSharing:
 
             if PathOrToken is None:
                 return httputils.bad_request("Missing PathOrToken")
-            else:
-                PathOrToken = str(PathOrToken)
+
+            PathOrToken = str(PathOrToken)
 
             # check whether share exists
             share = self.database_get_sharing(ShareType=ShareType, PathOrToken=PathOrToken, OnlyEnabled=False)
@@ -1689,8 +1689,8 @@ class BaseSharing:
 
             if PathOrToken is None:
                 return httputils.bad_request("Missing PathOrToken")
-            else:
-                PathOrToken = str(PathOrToken)
+
+            PathOrToken = str(PathOrToken)
 
             share = self.database_get_sharing(ShareType=ShareType, PathOrToken=PathOrToken, OnlyEnabled=False)
             if share is None:
