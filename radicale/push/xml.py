@@ -183,8 +183,9 @@ def _expires(root: ET.Element) -> Optional[float]:
 def parse_push_register(root: ET.Element) -> RegisterRequest:
     """Read a ``push-register`` element.
 
-    The depths are reduced to what the server supports at most: content 0 or
-    1, property 0. Only unknown trigger elements are ignored.
+    The depths are reduced to what the server supports: content 1 (a request
+    for 0 is raised to 1), property 0. Only unknown trigger elements are
+    ignored.
 
     A property-update without a ``D:prop`` list, or with an empty one, gives
     ``property_names == []``, which means "the server chooses the list". Any
@@ -232,7 +233,9 @@ def parse_push_register(root: ET.Element) -> RegisterRequest:
         if len(content) > 1 or len(prop) > 1:
             raise InvalidSubscription("a trigger is given twice")
         if content:
-            content_depth = _depth(content[0], MAX_CONTENT_DEPTH)
+            # Depth 0 is not supported; draft 3.1.1 falls back to the lowest
+            # supported value.
+            content_depth = max(1, _depth(content[0], MAX_CONTENT_DEPTH))
         if prop:
             listed, property_names = _property_names(prop[0])
             if not listed or property_names:

@@ -71,7 +71,7 @@ def make_sub(store: SubscriptionStore, url: str = "https://push/1",
     values: Any = dict(
         id="", user="user", groups=["g"], path=path, push_resource=url,
         content_encoding="aes128gcm", p256dh="p", auth="a", content_depth=1,
-        property_depth=None, property_names=[], expires=time.time() + 1e6,
+        property_depth=0, property_names=[], expires=time.time() + 1e6,
         last_success=None, first_failure=None, created=time.time())
     values.update(kwargs)
     return store.upsert(Subscription(**values))[0]
@@ -1722,3 +1722,43 @@ def test_push_disabled_has_no_worker(tmp_path: Any) -> None:
     p = make_push(tmp_path, enabled="false")
     assert p.worker is None
     p.stop()
+
+
+def test_property_only_subscription_gets_no_content_message(
+        store: SubscriptionStore, sender: Sender,
+        make_worker: Callable[..., worker.Worker]) -> None:
+    make_sub(store, content_depth=None, property_depth=0)
+    w = make_worker()
+    w.enqueue("user/cal", "content")
+    w.enqueue("user/cal", "property")
+    assert w.wait_idle(5)
+    assert len(sender.calls) == 1
+    assert b"property-update" in sender.calls[0][1]
+    assert b"content-update" not in sender.calls[0][1]
+
+
+def test_subscription_without_any_trigger_gets_nothing(
+        store: SubscriptionStore, sender: Sender,
+        make_worker: Callable[..., worker.Worker]) -> None:
+    make_sub(store, content_depth=None, property_depth=None)
+    w = make_worker()
+    w.enqueue("user/cal", "content")
+    w.enqueue("user/cal", "property")
+    assert w.wait_idle(5)
+    assert sender.calls == []
+
+
+def test_token_is_looked_up_only_for_content_messages(
+        store: SubscriptionStore, sender: Sender,
+        make_worker: Callable[..., worker.Worker]) -> None:
+    make_sub(store, "https://push/a")
+    make_sub(store, "https://push/b")
+    w = make_worker()
+    lookups: List[str] = []
+    w.token_for = lambda path: lookups.append(path) or "tok"  # type: ignore
+    w.enqueue("user/cal", "property")
+    assert w.wait_idle(5)
+    assert len(sender.calls) == 2 and lookups == []
+    w.enqueue("user/cal", "content")
+    assert w.wait_idle(5)
+    assert len(sender.calls) == 4 and lookups == ["user/cal"]
