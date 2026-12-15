@@ -19,7 +19,7 @@ Two entry points build the same `radicale.app.Application`.
 
 `[server] hosts` is used by these three servers. An external WSGI server ignores it and binds the socket itself.
 
-`--verify-storage` loads storage and exits. `--verify-sharing` loads sharing and exits. `--verify-item` calls `item.verify` on one file and does not load those plugins. None of the three calls `serve`.
+`--verify-storage` loads storage and exits. `--verify-sharing` loads sharing and exits. `--verify-item` calls `item.verify` on one file and does not load those plugins. None of the three calls `serve`. `--push-rotate-key` builds `Push` without starting its sender thread and calls `Push.rotate_key`, which sends a key-rotation message to each distinct subscriber (signed with the old key), empties the subscription store and then publishes a new VAPID key. It exits 0 and prints the number of messages the push services accepted, or exits 1 when push is disabled or the rotation fails. It does not call `serve`; Radicale must be stopped while it runs.
 
 ## Plugins loaded for every application
 
