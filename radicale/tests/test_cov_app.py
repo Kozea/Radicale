@@ -2363,7 +2363,8 @@ class TestCovAppSharing(BaseTest):
             "Permissions": "r",
         }
         self.configure({"server": {"validate_user_value": "strict",
-                                   "delay_on_error": "0"}})
+                                   "delay_on_error": "0"},
+                        "sharing": {"permit_create_map_for_group" : True}})
         body = self._api("map", "create", dict(base, User=":bad name"),
                          "owner:ownerpw", check=400)
         assert "Invalid value for User" in body
