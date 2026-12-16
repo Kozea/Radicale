@@ -316,7 +316,10 @@ class TestPushState(BaseTest):
     def test_read_only_storage_folder_disables_push(
             self, caplog: pytest.LogCaptureFixture) -> None:
         pytest.importorskip("pywebpush")
-        os.chmod(self.colpath, 0o500)
+        try:
+            os.chmod(self.colpath, 0o500)
+        except PermissionError:
+            pytest.skip("the filesystem does not support chmod")
         try:
             with caplog.at_level(logging.ERROR, logger="radicale"):
                 self.configure({"push": {"enabled": "true"}})
