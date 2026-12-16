@@ -1170,9 +1170,8 @@ class TestSharingCoverage(BaseTest):
                 "User": "owner",
             }
             if file_blocked:
-                _, _, answer = self._api("map", "update", payload, check=400)
-                assert "Internal Error" in answer
-                assert "cannot store share-config" in caplog.text
+                _, _, answer = self._api("map", "update", payload, check=403)
+                assert "forbidden" in answer
             else:
                 updated = json.loads(self._api("map", "update", payload)[2])
                 assert updated["Status"] == "success"
@@ -1239,6 +1238,7 @@ class TestSharingCoverage(BaseTest):
                   check=404)
 
     def test_api_group_overlay_and_disabled_features(self, caplog):
+        self.configure({"sharing": {"permit_create_map_for_group": True}})
         self._enable("csv", group=True)
         collection = "/owner/covcal.ics/"
         shared = "/{user}/realm.ics/"
