@@ -1604,6 +1604,10 @@ mail addresses as an alternative to <em>cn</em> and finally map to
 to get usernames exactly as they are stored in LDAP and to avoid
 inconsistencies in the upper-/lower-case spelling of the login
 names.</p>
+<p>The attribute used must contain exactly one value, and this value
+must uniquely identify the DN of the user. If this is not the case,
+authentication of the users affected by such an insecure LDAP
+configuration will fail.</p>
 <p>Since 3.9.3, cached logins use the username returned by LDAP. In
 earlier versions, only backend authentication would return the mapped
 username while cached authentications would use the cached login name as
