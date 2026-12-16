@@ -32,7 +32,7 @@ from radicale.app.base import Access
 from radicale.push import vapid
 from radicale.push import xml as push_xml
 from radicale.tests import BaseTest
-from radicale.tests.helpers import get_file_content
+from radicale.tests.helpers import get_file_content, skip_without_hard_links
 
 NS = "https://bitfire.at/webdav-push"
 PROP = """<?xml version="1.0"?>
@@ -47,6 +47,7 @@ class TestPushDiscovery(BaseTest):
     def setup_method(self) -> None:
         pytest.importorskip("py_vapid")
         pytest.importorskip("pywebpush")
+        skip_without_hard_links()  # before the folder that needs cleanup
         super().setup_method()
 
     def request_environ(self, method: str, path: str,

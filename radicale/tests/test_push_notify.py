@@ -33,7 +33,7 @@ import pytest
 from radicale.push import MAX_DONT_NOTIFY_IDS as push_cap_value
 from radicale.push import store as push_store
 from radicale.tests import BaseTest
-from radicale.tests.helpers import get_file_content
+from radicale.tests.helpers import get_file_content, skip_without_hard_links
 from radicale.tests.test_push_register import CAL, register_xml
 
 OTHER_URL = "https://push.example.org/other"
@@ -54,6 +54,7 @@ class TestPushNotify(BaseTest):
     def setup_method(self) -> None:
         pytest.importorskip("py_vapid")
         pytest.importorskip("pywebpush")
+        skip_without_hard_links()  # before the folder that needs cleanup
         super().setup_method()
 
     def request_environ(self, method: str, path: str,

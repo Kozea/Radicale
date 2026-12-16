@@ -28,6 +28,7 @@ import pytest
 from radicale import push
 from radicale.push import vapid
 from radicale.tests import BaseTest
+from radicale.tests.helpers import skip_without_hard_links
 
 _real_find_spec = importlib.util.find_spec
 
@@ -137,6 +138,7 @@ class TestPushConfig(BaseTest):
     def test_auto_in_real_environment(self) -> None:
         pytest.importorskip("pywebpush")
         pytest.importorskip("py_vapid")
+        skip_without_hard_links()
         self.configure({})
         assert self.application._push.enabled is True
 

@@ -33,7 +33,7 @@ import pytest
 
 from radicale.push.vapid import VapidKeys
 from radicale.tests import BaseTest
-from radicale.tests.helpers import get_file_content
+from radicale.tests.helpers import get_file_content, skip_without_hard_links
 
 needs_vapid = pytest.mark.skipif(
     importlib.util.find_spec("py_vapid") is None,
@@ -258,6 +258,7 @@ class TestPushState(BaseTest):
     @needs_vapid
     def test_enabled_creates_key_in_state_folder(self) -> None:
         pytest.importorskip("pywebpush")
+        skip_without_hard_links()
         self.configure({"push": {"enabled": "true"}})
         assert self.application._push.enabled is True
         assert os.path.isfile(
@@ -316,6 +317,7 @@ class TestPushState(BaseTest):
     def test_read_only_storage_folder_disables_push(
             self, caplog: pytest.LogCaptureFixture) -> None:
         pytest.importorskip("pywebpush")
+        skip_without_hard_links()
         try:
             os.chmod(self.colpath, 0o500)
         except PermissionError:
