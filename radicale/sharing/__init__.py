@@ -522,10 +522,9 @@ class BaseSharing:
             return None
 
         if self.sharing_collection_by_token:
-            if share is None:
-                share = self.sharing_collection_by_token_resolver(path)
-                if share is not None and 'error' in share:
-                    return None
+            share = self.sharing_collection_by_token_resolver(path)
+            if share is not None and 'error' in share:
+                return None
         else:
             if logger.isEnabledFor(logging.DEBUG):
                 logger.trace("sharing/token: not active")
@@ -851,11 +850,10 @@ class BaseSharing:
         api_info = api_info + "/" + ShareType
 
         # check for valid ShareTypes
-        if ShareType:
-            if ShareType not in SHARE_TYPES:
-                if logger.isEnabledFor(logging.DEBUG):
-                    logger.trace("sharing/API: ShareType not whitelisted: %r", ShareType)
-                return httputils.NOT_FOUND
+        if ShareType not in SHARE_TYPES:
+            if logger.isEnabledFor(logging.DEBUG):
+                logger.trace("sharing/API: ShareType not whitelisted: %r", ShareType)
+            return httputils.NOT_FOUND
 
         # check for enabled ShareTypes
         if not self.sharing_collection_by_token and ShareType == "token":
@@ -960,15 +958,11 @@ class BaseSharing:
             # default from input type
             pass
 
-        if output_format == "csv":
-            if not action == "list":
-                return httputils.bad_request("CSV output format is only allowed for list action")
-        elif output_format == "json":
-            pass
-        elif output_format == "plain":
-            pass
-        else:
-            return httputils.bad_request("Output format not supported")
+        # json and plain are accepted for every action. csv is list-only.
+        # Anything else cannot be selected: Accept and the content type
+        # only assign those three formats.
+        if output_format == "csv" and action != "list":
+            return httputils.bad_request("CSV output format is only allowed for list action")
 
         # extend log prefix
         api_info = api_info + "(" + input_format + "->" + output_format + ")"
@@ -1407,8 +1401,8 @@ class BaseSharing:
 
             if PathOrToken is None:
                 return httputils.bad_request("Missing PathOrToken")
-            else:
-                PathOrToken = str(PathOrToken)
+
+            PathOrToken = str(PathOrToken)
 
             # retrieve existing share
             share = self.database_get_sharing(ShareType=ShareType, PathOrToken=PathOrToken, OnlyEnabled=False)
@@ -1636,8 +1630,8 @@ class BaseSharing:
 
             if PathOrToken is None:
                 return httputils.bad_request("Missing PathOrToken")
-            else:
-                PathOrToken = str(PathOrToken)
+
+            PathOrToken = str(PathOrToken)
 
             # check whether share exists
             share = self.database_get_sharing(ShareType=ShareType, PathOrToken=PathOrToken, OnlyEnabled=False)
@@ -1679,11 +1673,10 @@ class BaseSharing:
             if ShareType in ["all", "token"]:
                 answer['FeatureEnabledCollectionByToken'] = self.sharing_collection_by_token
                 answer['PermittedCreateCollectionByToken'] = self.permit_create_token
-            if ShareType in SHARE_TYPES:
-                answer['SupportedConversions'] = CONVERSIONS_WHITELIST
-                answer['PermittedPropertiesOverlay'] = self.permit_properties_overlay
-                answer['SupportedPropertiesOverlay'] = list(OVERLAY_PROPERTIES_WHITELIST_VCF) + list(OVERLAY_PROPERTIES_WHITELIST_ICS)
-                answer['SupportedActions'] = ACTIONS_WHITELIST_INFO
+            answer['SupportedConversions'] = CONVERSIONS_WHITELIST
+            answer['PermittedPropertiesOverlay'] = self.permit_properties_overlay
+            answer['SupportedPropertiesOverlay'] = list(OVERLAY_PROPERTIES_WHITELIST_VCF) + list(OVERLAY_PROPERTIES_WHITELIST_ICS)
+            answer['SupportedActions'] = ACTIONS_WHITELIST_INFO
 
         # action: TOGGLE
         elif action in API_SHARE_TOGGLES_V1:
@@ -1696,8 +1689,8 @@ class BaseSharing:
 
             if PathOrToken is None:
                 return httputils.bad_request("Missing PathOrToken")
-            else:
-                PathOrToken = str(PathOrToken)
+
+            PathOrToken = str(PathOrToken)
 
             share = self.database_get_sharing(ShareType=ShareType, PathOrToken=PathOrToken, OnlyEnabled=False)
             if share is None:
@@ -1799,10 +1792,7 @@ class BaseSharing:
             if 'Content' in answer and answer['Content'] is not None:
                 csv = io.StringIO()
                 writer = DictWriter(csv, fieldnames=DB_FIELDS_V1, delimiter=';')
-                if output_format == "csv":
-                    writer.writeheader()
-                elif output_format == "plain":
-                    writer.writeheader()
+                writer.writeheader()
                 for entry in answer['Content']:
                     # TODO: Argument 1 to "writerow" of "DictWriter" has incompatible type "str"; expected "Mapping[str, Any]"  [arg-type]
                     writer.writerow(entry)  # type: ignore[arg-type]
