@@ -252,7 +252,6 @@ class BaseSharing:
 
     _storage: storage.BaseStorage
     _rights: rights.BaseRights
-    _auth_delay: float
     _enabled: bool = False
     _encoding: str
     default_permissions_create_token: str
@@ -271,7 +270,6 @@ class BaseSharing:
         self._rights = rights.load(configuration)
         self._storage = storage.load(configuration)
         self._group = group.load(configuration)
-        self._auth_delay = configuration.get("auth", "delay")
         self._encoding = configuration.get("encoding", "stock")
         self._validate_user_value = configuration.get("server", "validate_user_value")
         self._validate_path_value = configuration.get("server", "validate_path_value")
@@ -280,6 +278,7 @@ class BaseSharing:
         self.sharing_collection_by_token = configuration.get("sharing", "collection_by_token")
         self.permit_create_token = configuration.get("sharing", "permit_create_token")
         self.permit_create_map = configuration.get("sharing", "permit_create_map")
+        self.permit_create_map_for_group: bool = configuration.get("sharing", "permit_create_map_for_group")
         self.default_permissions_create_token = configuration.get("sharing", "default_permissions_create_token")
         self.default_permissions_create_map = configuration.get("sharing", "default_permissions_create_map")
         self.permit_properties_overlay = configuration.get("sharing", "permit_properties_overlay")
@@ -523,10 +522,9 @@ class BaseSharing:
             return None
 
         if self.sharing_collection_by_token:
-            if share is None:
-                share = self.sharing_collection_by_token_resolver(path)
-                if share is not None and 'error' in share:
-                    return None
+            share = self.sharing_collection_by_token_resolver(path)
+            if share is not None and 'error' in share:
+                return None
         else:
             if logger.isEnabledFor(logging.DEBUG):
                 logger.trace("sharing/token: not active")
@@ -534,8 +532,16 @@ class BaseSharing:
         if self.sharing_collection_by_map:
             if share is None:
                 share = self.sharing_collection_by_map_resolver(path, user, user_groups)
-                if share is not None and 'error' in share:
-                    return None
+                if share is not None:
+                    if 'error' in share:
+                        return None
+                    # do not overwrite existing path by resolved share
+                    with self._storage.acquire_lock("r", user, path=path):
+                        item = next(iter(self._storage.discover(path)), None)
+                    if item is not None:
+                        logger.notice("sharing/resolver: lookup path=%r user=%r already exists (skip)", path, user)
+                        return None
+
         else:
             if logger.isEnabledFor(logging.DEBUG):
                 logger.trace("sharing/map: not active")
@@ -844,11 +850,10 @@ class BaseSharing:
         api_info = api_info + "/" + ShareType
 
         # check for valid ShareTypes
-        if ShareType:
-            if ShareType not in SHARE_TYPES:
-                if logger.isEnabledFor(logging.DEBUG):
-                    logger.trace("sharing/API: ShareType not whitelisted: %r", ShareType)
-                return httputils.NOT_FOUND
+        if ShareType not in SHARE_TYPES:
+            if logger.isEnabledFor(logging.DEBUG):
+                logger.trace("sharing/API: ShareType not whitelisted: %r", ShareType)
+            return httputils.NOT_FOUND
 
         # check for enabled ShareTypes
         if not self.sharing_collection_by_token and ShareType == "token":
@@ -953,15 +958,11 @@ class BaseSharing:
             # default from input type
             pass
 
-        if output_format == "csv":
-            if not action == "list":
-                return httputils.bad_request("CSV output format is only allowed for list action")
-        elif output_format == "json":
-            pass
-        elif output_format == "plain":
-            pass
-        else:
-            return httputils.bad_request("Output format not supported")
+        # json and plain are accepted for every action. csv is list-only.
+        # Anything else cannot be selected: Accept and the content type
+        # only assign those three formats.
+        if output_format == "csv" and action != "list":
+            return httputils.bad_request("CSV output format is only allowed for list action")
 
         # extend log prefix
         api_info = api_info + "(" + input_format + "->" + output_format + ")"
@@ -988,6 +989,9 @@ class BaseSharing:
                 if "e" in request_data[key] and "E" in request_data[key]:
                     return httputils.bad_request("Invalid combination of Permissions (E+e)")
             elif key == "PathOrToken":
+                if not isinstance(request_data[key], str):
+                    logger.warning("%s: invalid %r: %r", api_info, key, request_data[key])
+                    return httputils.bad_request("Invalid value for PathOrToken")
                 if ShareType == "token":
                     if not re.search('^/.token/' + TOKEN_PATTERN_V1 + '/$', request_data[key]):
                         logger.warning("%s: unsupported %s", api_info, key)
@@ -1038,7 +1042,9 @@ class BaseSharing:
         if 'Permissions' in request_data:
             Permissions = request_data['Permissions']
 
-        if 'Properties' in request_data:
+        if 'Properties' in request_data and request_data['Properties'] is not None:
+            if not isinstance(request_data['Properties'], dict):
+                return httputils.bad_request("Invalid value for Properties")
             # verify against whitelist
             for entry in request_data['Properties']:
                 if entry not in OVERLAY_PROPERTIES_WHITELIST_ICS and entry not in OVERLAY_PROPERTIES_WHITELIST_VCF:
@@ -1051,7 +1057,9 @@ class BaseSharing:
             if Conversion not in CONVERSIONS_WHITELIST:
                 return httputils.bad_request("Conversion is not supported: %r" % Conversion)
 
-        if 'Actions' in request_data:
+        if 'Actions' in request_data and request_data['Actions'] is not None:
+            if not isinstance(request_data['Actions'], dict):
+                return httputils.bad_request("Invalid value for Actions")
             valid = True  # default
             hint = ""
             for level1 in request_data['Actions']:
@@ -1295,6 +1303,14 @@ class BaseSharing:
                     return httputils.NOT_ALLOWED
 
                 if User.startswith(SHARING_SEPARATOR_GROUP) or User.startswith(SHARING_SEPARATOR_REALM):
+                    if self.permit_create_map_for_group is False:
+                        if "G" not in access.permissions:
+                            logger.warning("%s: create share for group not allowed for owner %r (PathMapped=%r User=%r, permit=False and missing permission 'G')", api_info, user, PathOrToken, User)
+                            return httputils.NOT_ALLOWED
+                    else:
+                        if "g" in access.permissions:
+                            logger.warning("%s: create share for group not allowed for owner %r (PathMapped=%r User=%r, permit=True but explicit denied by permission 'g')", api_info, user, PathOrToken, User)
+                            return httputils.NOT_ALLOWED
                     if PathOrToken.startswith("/{user}/"):
                         # placeholder exists
                         pass
@@ -1385,8 +1401,8 @@ class BaseSharing:
 
             if PathOrToken is None:
                 return httputils.bad_request("Missing PathOrToken")
-            else:
-                PathOrToken = str(PathOrToken)
+
+            PathOrToken = str(PathOrToken)
 
             # retrieve existing share
             share = self.database_get_sharing(ShareType=ShareType, PathOrToken=PathOrToken, OnlyEnabled=False)
@@ -1504,22 +1520,20 @@ class BaseSharing:
                     Permissions = rights.add(Permissions, "epu")  # enforce permissions for group
 
             if user == share['Owner']:
-                if PathMapped is not None:
-                    # check access Permissions
-                    access = Access(self._rights, user, user_groups, str(PathMapped), None)
-                    if not access.check("r") and "i" not in access.permissions:
-                        logger.warning("%s: access to %r not allowed for user %r", api_info, PathMapped, user)
-                        return httputils.NOT_ALLOWED
+                if PathMapped is not None and PathMapped != share['PathMapped']:
+                    # changing the target collection is not permitted
+                    logger.error("%s: change PathMapped=%r->%r PathOrToken=%r User=%r not permitted on 'update'", api_info, share['PathMapped'], PathMapped, share['PathOrToken'], User)
+                    return httputils.NOT_ALLOWED
 
-                if ShareType == "map" and ((User is not None and User != share['User']) or
-                                           (PathMapped is not None and PathMapped != share['PathMapped'])):
-                    # changing the user or the mapped collection is like creating a new share
-                    new_user = share['User'] if User is None else User
-                    new_path_mapped = share['PathMapped'] if PathMapped is None else str(PathMapped)
-                    access = Access(self._rights, user, user_groups, new_path_mapped, None)
-                    if not self._map_create_permitted(access.permissions, user, new_user, PathOrToken):
-                        logger.warning("%s: change to PathMapped=%r User=%r not allowed for owner %r (level=%s permissions=%r)", api_info, new_path_mapped, new_user, user, self.map_create_level(access.permissions), access.permissions)
-                        return httputils.NOT_ALLOWED
+                if ShareType == "map":
+                    if User is not None and User != share['User']:
+                        if share['PathOrToken'].startswith("/{user}/") and (User.startswith(SHARING_SEPARATOR_GROUP) or User.startswith(SHARING_SEPARATOR_REALM)):
+                            # changing the group is permitted
+                            logger.info("%s: change PathMapped=%r PathOrToken=%r User=%r->%r (group share) permitted on 'update'", api_info, share['PathMapped'], share['PathOrToken'], share['User'], User)
+                        else:
+                            # changing the user is not permitted
+                            logger.error("%s: change PathMapped=%r PathOrToken=%r User=%r->%r not permitted on 'update'", api_info, share['PathMapped'], share['PathOrToken'], share['User'], User)
+                            return httputils.NOT_ALLOWED
 
                 if user == share['User']:
                     # self-owned share
@@ -1616,8 +1630,8 @@ class BaseSharing:
 
             if PathOrToken is None:
                 return httputils.bad_request("Missing PathOrToken")
-            else:
-                PathOrToken = str(PathOrToken)
+
+            PathOrToken = str(PathOrToken)
 
             # check whether share exists
             share = self.database_get_sharing(ShareType=ShareType, PathOrToken=PathOrToken, OnlyEnabled=False)
@@ -1659,11 +1673,10 @@ class BaseSharing:
             if ShareType in ["all", "token"]:
                 answer['FeatureEnabledCollectionByToken'] = self.sharing_collection_by_token
                 answer['PermittedCreateCollectionByToken'] = self.permit_create_token
-            if ShareType in SHARE_TYPES:
-                answer['SupportedConversions'] = CONVERSIONS_WHITELIST
-                answer['PermittedPropertiesOverlay'] = self.permit_properties_overlay
-                answer['SupportedPropertiesOverlay'] = list(OVERLAY_PROPERTIES_WHITELIST_VCF) + list(OVERLAY_PROPERTIES_WHITELIST_ICS)
-                answer['SupportedActions'] = ACTIONS_WHITELIST_INFO
+            answer['SupportedConversions'] = CONVERSIONS_WHITELIST
+            answer['PermittedPropertiesOverlay'] = self.permit_properties_overlay
+            answer['SupportedPropertiesOverlay'] = list(OVERLAY_PROPERTIES_WHITELIST_VCF) + list(OVERLAY_PROPERTIES_WHITELIST_ICS)
+            answer['SupportedActions'] = ACTIONS_WHITELIST_INFO
 
         # action: TOGGLE
         elif action in API_SHARE_TOGGLES_V1:
@@ -1676,8 +1689,8 @@ class BaseSharing:
 
             if PathOrToken is None:
                 return httputils.bad_request("Missing PathOrToken")
-            else:
-                PathOrToken = str(PathOrToken)
+
+            PathOrToken = str(PathOrToken)
 
             share = self.database_get_sharing(ShareType=ShareType, PathOrToken=PathOrToken, OnlyEnabled=False)
             if share is None:
@@ -1742,11 +1755,13 @@ class BaseSharing:
             if result:
                 if result['status'] == "not-found":
                     return httputils.NOT_FOUND
-                if result['status'] == "permission-denied":
+                elif result['status'] == "permission-denied":
                     return httputils.NOT_ALLOWED
                 elif result['status'] == "success":
                     answer['Status'] = "success"
-                    pass
+                else:
+                    logger.warning("%s: %r by user %s not successful", api_info, request_data['PathOrToken'], user)
+                    return httputils.bad_request("Internal Error")
             else:
                 logger.warning("%s: %r by user %s not successful", api_info, request_data['PathOrToken'], user)
                 return httputils.bad_request("Internal Error")
@@ -1777,10 +1792,7 @@ class BaseSharing:
             if 'Content' in answer and answer['Content'] is not None:
                 csv = io.StringIO()
                 writer = DictWriter(csv, fieldnames=DB_FIELDS_V1, delimiter=';')
-                if output_format == "csv":
-                    writer.writeheader()
-                elif output_format == "plain":
-                    writer.writeheader()
+                writer.writeheader()
                 for entry in answer['Content']:
                     # TODO: Argument 1 to "writerow" of "DictWriter" has incompatible type "str"; expected "Mapping[str, Any]"  [arg-type]
                     writer.writerow(entry)  # type: ignore[arg-type]

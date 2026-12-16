@@ -24,8 +24,9 @@ import xml.etree.ElementTree as ET
 from typing import Optional, Union
 from urllib.parse import unquote
 
-from radicale import (auth, config, group, hook, httputils, log, pathutils,
-                      rights, sharing, storage, types, utils, web, xmlutils)
+from radicale import (auth, config, group, hook, httputils, item, log,
+                      pathutils, rights, sharing, storage, types, utils, web,
+                      xmlutils)
 from radicale.log import logger
 from radicale.rights import intersect
 
@@ -176,6 +177,22 @@ class ApplicationBase:
     _validate_user_value: str
     _validate_path_format: str
     _hook: hook.BaseHook
+
+    def _readable_me_card_uid(self, user: str, user_groups: set, path: str) -> Optional[str]:
+        """Return the UID of a readable My Card target under the storage lock."""
+        if (not user or not path.startswith(f"/{user}/") or path.endswith("/") or
+                pathutils.sanitize_path(path) != path or "\\" in path or
+                not _check_path_format(self._storage, path, self._validate_path_value)):
+            return None
+        access = Access(self._rights, user, user_groups, path)
+        if not access.check("r"):
+            return None
+        target = next(iter(self._storage.discover(path, user_groups=user_groups)), None)
+        if (isinstance(target, item.Item) and target.collection is not None and
+                target.collection.owner == user and target.collection.tag == "VADDRESSBOOK" and
+                target.name == "VCARD" and access.check("r", target)):
+            return target.uid
+        return None
 
     def __init__(self, configuration: config.Configuration) -> None:
         self.configuration = configuration

@@ -86,8 +86,13 @@ INSUFFICIENT_STORAGE: types.WSGIResponse = (
 INTERNAL_SERVER_ERROR: types.WSGIResponse = (
     client.INTERNAL_SERVER_ERROR, (("Content-Type", "text/plain"),),
     "A server error occurred.  Please contact the administrator.", None)
+SERVICE_UNAVAILABLE: types.WSGIResponse = (
+    client.SERVICE_UNAVAILABLE, (("Content-Type", "text/plain"),),
+    "Service is currently not available.  Please try later.", None)
 
-DAV_HEADERS: str = "1, 2, 3, calendar-access, addressbook, extended-mkcol"
+DAV_HEADERS: str = (
+    "1, 2, 3, calendar-access, addressbook, extended-mkcol, "
+    "calendarserver-subscribed")
 
 MIMETYPES: Mapping[str, str] = {
     ".css": "text/css",
@@ -142,6 +147,8 @@ def decode_request(configuration: "config.Configuration",
 def read_raw_request_body(configuration: "config.Configuration",
                           environ: types.WSGIEnviron) -> bytes:
     content_length = int(environ.get("CONTENT_LENGTH") or 0)
+    if content_length < 0:
+        raise RuntimeError("Invalid content length: %d" % content_length)
     if not content_length:
         return b""
     content = environ["wsgi.input"].read(content_length)

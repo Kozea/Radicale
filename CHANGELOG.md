@@ -1,7 +1,50 @@
 # Changelog
 
-## 3.9.3.dev
+## 3.9.4.dev
 * Add: GitHub Actions dependency audit on pushes to master and a daily schedule
+* Improvement: shift sharing resolver-by-map skip for existing path to a later stage to suppress unexpected log entries
+* Fix: `PUT` treats the recurrence rules of a component as infinite if any `RRULE` line has neither `COUNT` nor `UNTIL`, not only the first, and finds these parts in any case and position
+* Fix: `PUT` of a `VTODO` with neither `DTSTART` nor `DUE` and a finite recurrence rule no longer fails with "'NoneType' object is not iterable"
+* Fix: the `REPORT` check for recurrence rules that never match leaves a line it cannot check to the expansion instead of failing the `REPORT`
+* Fix: `PUT` also checks the `EXRULE` lines of a component without `RRULE`
+* Fix: the check for recurrence rules that never match ignores a `BYMONTH` value outside 1 to 12, as dateutil does, instead of failing with "bad month number"
+* Fix: the check for recurrence rules that never match also covers a `VTODO` without `DTSTART`, whose rules start at `DUE`
+* Fix: `PUT` also checks the later `RRULE` lines and the `EXRULE` lines for date parts that never match, not only the first `RRULE`
+* Improve: the `PUT` check of `[server] max_vevent_rrule_occurrence` stops counting occurrences one past the limit, and reports that number instead of the full count
+* Fix: the check for recurrence rules that never match matches `BYWEEKNO` as dateutil does, so it accepts a negative week (e.g. `BYWEEKNO=-1` for the last week of the year)
+* Fix: [server] type = hypercorn: a response without a body (`HEAD`, `OPTIONS`, and the `201` and `204` of a create or an update) answers `500`. Hypercorn's WSGI wrapper sends the response head with the first chunk of the body, and Radicale returned no chunk at all for those responses
+* Adjust: contrib/systemd: harden default radicale.service unit
+* Fix: [server] validate_user_value/validate_path_value: the documented value `no-unicode` was refused by the configuration loader, and the only accepted spelling `unicode-none` behaved like `none`. `no-unicode` is accepted now, `unicode-none` is kept as an alias (a warning is logged on start), and both refuse characters above U+00FF (Latin-1 characters such as `é` pass, the special chars of `minimal` are only checked if the storage cannot store them, as before). A setup that runs `unicode-none` gets this check for the first time: users with such a character in the name can no longer log in (`401`), and requests addressing existing collections or items with such a name get `400` (they are still listed, but cannot be fetched, moved or deleted by their own URL). Set `none` to keep the former behaviour
+* Fix: `[reporting] max_expand_occurrence` stops the expansion of a recurrence at the limit. dateutil's `rruleset.between()` ignores its count argument, so every occurrence in the requested range was generated before the limit was checked, and one REPORT with expand over a long range could keep the server busy for minutes
+* Fix: [auth] htpasswd_encryption = autodetect: an entry with a hash of an unsupported method (e.g. `{SHA}...`, yescrypt `$y$...`) or a malformed hash was compared as plaintext, so the stored hash itself was the password of that user. A value that starts (optionally after whitespace) with `$<id>$` or `{<scheme>}`, followed by at least one more character, and matches no supported method is now rejected with an error in the log. A BCRYPT hash longer than 60 characters is rejected the same way. Such entries are reported with a warning when the htpasswd file is read on start (and when it is read again with `htpasswd_cache`). SHA-256/SHA-512 hashes with a salt shorter than 16 characters are now detected instead of treated as plaintext. A plaintext password starting with `$<id>$` or `{<scheme>}` (like `$tr0ng$ecret`) no longer works with `autodetect`: store it hashed or set `htpasswd_encryption = plain`. A hash without such a marker (DES crypt, bare hex digest, hash behind a prefix like `!`) is still compared as plaintext
+* Fix: [auth] htpasswd_encryption = autodetect: a login whose BCRYPT or ARGON2 entry was added to a htpasswd file that had no entry of that method when Radicale was started answered HTTP 500, although the required module was installed. Such an entry is now verified without restart
+* Fix: [group] htgroup: look up the groups of the authenticated user. The login as sent was used, so with `lc_username`, `uc_username`, `urldecode_username` or `strip_domain` a login that only becomes the user name through that option (e.g. `USER` or `user@domain` for `user`) was looked up in its sent form and did not get the groups of the user. An htgroup file has to list the user name after authentication. This also applies when the authentication backend renames the login (e.g. ldap `ldap_user_attribute`): list the resulting user name, not the login. A user name that contains a space cannot be listed, as members are separated by spaces
+* Fix: a base prefix from `X-Script-Name` or `SCRIPT_NAME` that contains `//`, a backslash or a control character is rejected (`400` for the header, `500` for `SCRIPT_NAME`). It was copied into the `Location` of the redirects from `/`, `/.web` and its subpaths, `/.well-known/caldav` and `/.well-known/carddav`, where browsers resolve a value starting with `//` or `/\` as another host. The `[server] script_name` option is not checked
+
+## 3.9.3
+* Fix: [rights] from_file: the rights file is read as UTF-8, with or without a BOM, like configuration files. It used to be read with the locale encoding, so on Windows with a legacy code page, or another non-UTF-8 locale, a non-ASCII rule failed to load or silently did not match. A rights file saved in a legacy encoding has to be converted to UTF-8
+* Fix: configuration files are read as UTF-8, with or without a BOM. They used to be read with the locale encoding, so on Windows with a legacy code page (cp1252, cp949), or another non-UTF-8 locale, a non-ASCII value failed to load or was decoded to different characters. A configuration file saved in a legacy encoding has to be converted to UTF-8
+* Add: [auth] configurable upper and lower bounds for constant execution time padding for failed logins
+* Change: dependency PyPI/libpass replaced with PyPI/passlib >= 1.9.6
+* Add: [auth] option to limit concurrent authentication backend calls with configurable limits for total active and waiting requests, active checks per login, and wait time
+* Change: [auth] when both `cache_logins` and `concurrency_limit_enabled` are enabled, cache hits bypass the limiter and concurrent requests with the same credentials are coordinated so only one calls the backend
+* Change: [auth] reimplement cache in class AuthCache using OrderedDict: consistent and more efficient eviction/pruning of expired entries upon each authentication call
+* Add: [auth] options `cache_successful_logins_max_count` and `cache_failed_logins_max_count`
+* Change: [auth] cache ttl/expiry clock now starts after the authentication call (not before)
+* Change: [auth] use process-lifetime random constant secrets.token_urlsafe() instead of time to salt cache digest
+* Fix: [auth] cache now honors user name set by LDAP if ldap_user_attribute is set
+* Fix: [auth] uses time.monotonic_ns instead of time.time_ns
+* Add: create Webcal subscriptions from CalDAV clients such as Apple Calendar
+* Add: Apple Contacts can sync its My Card designation over CardDAV
+* Doc: Docker Compose example that creates the htpasswd users file from the `RADICALE_USERS` environment variable
+* Fix: Docker images include the `oauth2` and `rabbitmq` extras again (`requests` and `pika` are no longer core dependencies since 3.9.1)
+* Fix: sharing update rejects a JSON `null` path with `400` and treats JSON `null` properties or actions as a clear. Those values used to crash the request with HTTP 500
+* Fix: sharing hide, unhide, enable, and disable report a failed update as `400 Internal Error`. The same failure on update and delete was already `400`, and these actions used to answer `200`
+* Fix: a `calendar-query` `REPORT` that matches an item lists that item even when the request has no `DAV:prop`
+* Fix: storage skips a socket or other non-file stored under an item name. Opening it used to raise `ENXIO` and the request became HTTP 500
+* Fix: `radicale --verify-storage` fails when synchronizing a collection raises `ValueError`. That error used to be ignored, so the check exited 0
+* Fix: `radicale --verify-storage` fails when two items in one collection share a UID. It used to log the conflict and still exit 0
+* Fix: an empty `PUT` with `Content-Type: text/calendar` is rejected. It used to create a subscribed collection because that tag shares the same media type
 * Fix: storage startup does not report 1 ns mtime precision, or recommend the mtime cache, when the probe timestamp does not change
 * Fix: hexdump marks a UTF-8 lead byte with its real length. `0xE0` is 3 bytes and `0xC0`–`0xDF` are 2 bytes; bytes from `0xF8` up are not a 3-byte lead
 * Adjustment: the built-in server logs a warning at startup that it is meant for local testing, not for production (use `[server] type = cheroot` or `hypercorn`)
@@ -13,6 +56,7 @@
 * Fix: [logging] `*_on_notice_condition` with `status`: compare `status OP value` (was `value OP status`, so `>=` behaved like `<=`)
 * Fix: [logging] `*_on_notice_condition` with `host` match `excluded` raised an error (undefined variable)
 * Add: [hook] itip_owner_map: ordered full-string username regex rules with brace-style capture replacements; escape metacharacters in existing literal keys
+* Add: support `MOVE` of calendar and addressbook collections (rename, or move below another principal)
 * Add: [hook] itip_owner_reply_to: route ordinary replies to the authenticated actor's explicitly mapped address
 * Adjust: [storage] filesystem_fsync option documented and renamed from `_filesystem_fsync` (internal use only so far)
 * Performance: storage: add fast path for has_uid in multifilesystem
@@ -21,6 +65,14 @@
 * Fix: hook: a CANCEL for an event with no SEQUENCE is sent with SEQUENCE:1. Building that message used to fail
 * Fix: hook: notify on a whole-collection PUT. The prepared items were consumed while the collection was stored, so the hook never saw them
 * Fix: hook: a whole-collection PUT reports a replaced item's previous body as old_content and the uploaded body as content. The filename written for each item was discarded, so every item was reported as new
+* Fix: log an HTTP 4xx response at error, except the statuses and methods already logged at notice
+* Fix: sharing resolver-by-map skip for existing path
+* Feature: sharing: add new option permit_create_map_for_group (default: False) and permissions 'G' and 'g' for fine granular control of share-by-map for groups
+* Adjust: sharing/update: change of User is only supported for sharing-by-group, reject change of PathMapped
+* Improve: storage/hook: escape all placeholder values with same method
+* Fix: PROPPATCH on shared collection with properties overlay is rejected in case mapped collection is not existing
+* Improve: apply validate_user_value also for returned username from authentication backend
+* Improve: validation of provided CONTENT_LENGTH
 
 ## 3.9.2
 * Fix: [server] report an inactive SSL protocol before assigning version 0
@@ -74,6 +126,7 @@
 * Fix: auth/login-cache: partially missing thread-safety
 * Extension: contrib/Apache reference config supports now also HTTP2
 * Extension: HTTP version added to request log
+* Add: contrib/systemd: default radicale.service unit
 
 ## 3.8.3
 * Fix: [group] htgroup: fix not working htgroup_cache=True

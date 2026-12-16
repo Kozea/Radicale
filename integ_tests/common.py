@@ -128,7 +128,7 @@ def start_radicale_server(
 
     extra_config = config.extra_config.replace("{group_path}", str(group_path))
 
-    with open(config_path, "w") as f:
+    with open(config_path, "w", encoding="utf-8") as f:
         f.write(
             f"""[server]
 hosts = 127.0.0.1:{port}
@@ -157,6 +157,7 @@ collection_by_map = true
 collection_by_token = true
 permit_create_token = true
 permit_create_map = true
+permit_create_map_for_group = true
 permit_properties_overlay = {str(config.permit_properties_overlay).lower()}
 database_path = {sharing_path}
 """

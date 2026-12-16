@@ -24,13 +24,19 @@ Helper functions for XML.
 """
 
 import copy
+import re
 import xml.etree.ElementTree as ET
 from collections import OrderedDict
 from http import client
 from typing import Dict, Mapping, Optional, Union
-from urllib.parse import quote
+from urllib.parse import quote, unquote, urlsplit
 
 from radicale import item, pathutils
+
+ME_CARD_PROPERTY = "CS:me-card"
+# DAV parsing converts this known namespace to RADICALE:..., so legacy
+# PROPPATCH requests could not have written this exact metadata key.
+ME_CARD_STORAGE = "{http://radicale.org/ns/}me-card-v1"
 
 MIMETYPES: Mapping[str, str] = {
     "VADDRESSBOOK": "text/vcard",
@@ -152,8 +158,51 @@ def get_content_type(item: "item.Item", encoding: str) -> str:
     return content_type
 
 
-def props_from_request(xml_request: Optional[ET.Element]
-                       ) -> Dict[str, Optional[str]]:
+def _subscription_source(prop: ET.Element) -> str:
+    """Read a subscription URL given as text or as one DAV:href."""
+    if not len(prop):
+        return prop.text or ""
+    href = prop[0]
+    if (len(prop) != 1 or href.tag != make_clark("D:href") or len(href) or
+            (prop.text or "").strip() or (href.tail or "").strip()):
+        raise ValueError("Invalid subscription source property")
+    source = (href.text or "").strip()
+    if any(character.isspace() or ord(character) < 32 or ord(character) == 127
+           for character in source):
+        raise ValueError("Invalid subscription source href")
+    try:
+        url = urlsplit(source)
+        port = url.port
+    except ValueError:
+        raise ValueError("Invalid subscription source href") from None
+    if (url.scheme not in ("http", "https", "webcal", "webcals") or
+            not url.hostname or port == 0):
+        raise ValueError("Expected an absolute Webcal subscription source href")
+    return source
+
+
+def me_card_path(base_prefix: str, href: str) -> str:
+    """Decode a server-relative My Card href into an internal path."""
+    if (not href.startswith("/") or href.startswith("//") or "?" in href or "#" in href or
+            any(ord(char) <= 32 or ord(char) == 127 for char in href) or
+            re.search(r"%(?![0-9a-f]{2})|%(?:2f|5c)", href, re.IGNORECASE)):
+        raise ValueError("Invalid My Card href")
+    path = unquote(href, errors="strict")
+    if not path.startswith(base_prefix + "/"):
+        raise ValueError("My Card href is outside the DAV base path")
+    return path[len(base_prefix):]
+
+
+def _me_card_href(prop: ET.Element) -> Optional[str]:
+    if (len(prop) != 1 or prop[0].tag != make_clark("D:href") or len(prop[0]) or
+            (prop.text or "").strip() or (prop[0].tail or "").strip()):
+        raise ValueError("My Card requires one DAV:href")
+    # Apple clears the designation with an empty href instead of DAV:remove.
+    return prop[0].text or None
+
+
+def props_from_request(xml_request: Optional[ET.Element], *,
+                       allow_me_card: bool = False) -> Dict[str, Optional[str]]:
     """Return a list of properties as a dictionary.
 
     Properties that should be removed are set to `None`.
@@ -193,6 +242,19 @@ def props_from_request(xml_request: Optional[ET.Element]
                 value = ",".join(
                     supported_comp.attrib["name"] for supported_comp in prop
                     if supported_comp.tag == make_clark("C:comp"))
+        elif is_set and prop.tag == make_clark("CS:source"):
+            value = _subscription_source(prop)
+        elif prop.tag == ME_CARD_STORAGE:
+            raise ValueError("My Card storage property is reserved")
+        elif key == ME_CARD_PROPERTY:
+            if not allow_me_card:
+                raise ValueError("My Card can only be set on an existing address-book home")
+            if key in result:
+                raise ValueError("My Card can only be updated once per request")
+            if is_set:
+                value = _me_card_href(prop)
+            elif len(prop) or (prop.text or "").strip():
+                raise ValueError("Removing My Card requires an empty property")
         elif is_set:
             value = prop.text or ""
         result[key] = value

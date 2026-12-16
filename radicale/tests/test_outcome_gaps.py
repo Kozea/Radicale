@@ -104,7 +104,7 @@ class TestWsgiAndHooks(BaseTest):
         path_b = os.path.join(self.colpath, "b.cfg")
         config_text = "[storage]\nfilesystem_folder = %s\n" % self.colpath
         for path in (path_a, path_b):
-            with open(path, "w") as handle:
+            with open(path, "w", encoding="utf-8") as handle:
                 handle.write(config_text)
 
         recorded = {"status": 0}
@@ -298,6 +298,17 @@ class TestApplicationLimits(BaseTest):
             "PUT", "/calendar.ics/event.ics", data="0123456789", check=413)
         assert body == "Request body too large."
 
+    def test_negative_content_length_returns_400(self) -> None:
+        # A negative value is not greater than max_content_length, so the
+        # 413 check used to pass it through to read(-1) (read until EOF).
+        self.configure({
+            "auth": {"type": "none"},
+            "rights": {"type": "owner_only"},
+            "server": {"_internal_server": "True"}})
+        _status, _headers, body = self.request(
+            "PROPFIND", "/", content_length="-1", check=400)
+        assert body == "Bad Request"
+
 
 class TestWebdavErrors(BaseTest):
 
@@ -419,11 +430,11 @@ class TestWebdavErrors(BaseTest):
         assert status == 502
         assert body == "Remote destination not supported."
 
-    def test_move_collection_returns_405(self) -> None:
-        self.mkcalendar("/calendar.ics/")
+    def test_move_untagged_collection_returns_405(self) -> None:
+        self.mkcol("/user/")
         self.request(
-            "MOVE", "/calendar.ics/",
-            HTTP_DESTINATION="/elsewhere/calendar.ics/",
+            "MOVE", "/user/",
+            HTTP_DESTINATION="/elsewhere/",
             check=405)
 
     @pytest.mark.parametrize(("code", "status"), [
@@ -765,6 +776,16 @@ class TestStorageAndDecoding(BaseTest):
 
         list(self.application(environ, start_response))
         assert status["code"] == 400
+
+    def test_negative_content_length_is_rejected_by_body_reader(self) -> None:
+        # External WSGI servers skip the application's 413 gate, so the body
+        # reader has to reject a negative length instead of calling read(-1).
+        environ: dict[str, Any] = {}
+        wsgiref.util.setup_testing_defaults(environ)
+        environ["CONTENT_LENGTH"] = "-1"
+        environ["wsgi.input"] = BytesIO(b"")
+        with pytest.raises(RuntimeError, match="Invalid content length"):
+            httputils.read_raw_request_body(self.configuration, dict(environ))
 
     def test_orphan_item_cache_file_is_removed(self) -> None:
         collection = self._collection()

@@ -29,7 +29,8 @@ import plistlib
 import posixpath
 import sys
 import urllib
-from typing import Any, Callable, ClassVar, Iterable, List, Optional, Tuple
+from typing import (Any, Callable, ClassVar, Dict, Iterable, List, Optional,
+                    Tuple)
 
 try:
     from compression import zstd
@@ -153,6 +154,43 @@ permissions: RrWw""")
                 HTTP_X_SCRIPT_NAME=script_name)
             assert (prefix is None or
                     headers.get("Location") == prefix + "/.web")
+
+    def test_unsafe_script_name(self) -> None:
+        """SCRIPT_NAME with "//", a backslash or a control character."""
+        for script_name in [
+                "//evil.example.com", "///evil.example.com",
+                "//evil.example.com/", "/\\evil.example.com",
+                "/\t/evil.example.com", "/\n/evil.example.com",
+                "/radicale//evil.example.com", "/radicale\\evil.example.com",
+                "/radicale\r", "/radicale\x00", "/radicale\x1f",
+                "/radicale\x7f"]:
+            for path in ["/", "/.web", "/.web//", "/.well-known/caldav",
+                         "/.well-known/carddav"]:
+                _, headers, _ = self.request(
+                    "GET", path, check=500, SCRIPT_NAME=script_name)
+                assert "Location" not in headers
+
+    def test_unsafe_http_x_script_name(self) -> None:
+        """HTTP_X_SCRIPT_NAME with "//", a backslash or a control character."""
+        for script_name in [
+                "//evil.example.com", "///evil.example.com",
+                "//evil.example.com/", "/\\evil.example.com",
+                "/\t/evil.example.com", "/\n/evil.example.com",
+                "/radicale//evil.example.com", "/radicale\\evil.example.com",
+                "/radicale\r", "/radicale\x00", "/radicale\x1f",
+                "/radicale\x7f"]:
+            for path in ["/", "/.web", "/.web//", "/.well-known/caldav",
+                         "/.well-known/carddav"]:
+                _, headers, _ = self.request(
+                    "GET", path, check=400, HTTP_X_SCRIPT_NAME=script_name)
+                assert "Location" not in headers
+
+    def test_http_x_script_name_other_characters(self) -> None:
+        """HTTP_X_SCRIPT_NAME with a space, percent-encoding, non-ASCII or two segments is kept."""
+        for script_name in ["/a b", "/a%2f%2fb", "/caf\xe9", "/a/b"]:
+            _, headers, _ = self.request("GET", "/", check=302,
+                                         HTTP_X_SCRIPT_NAME=script_name)
+            assert headers.get("Location") == script_name + "/.web"
 
     def test_sanitized_path(self) -> None:
         """GET request with unsanitized paths."""
@@ -305,6 +343,13 @@ permissions: RrWw""")
         assert "DTSTART;TZID=Mitteleuropäische Zeit:20260701T170000" in answer
         assert "DTEND;TZID=Mitteleuropäische Zeit :20260701T183000" not in answer
         assert "DTEND;TZID=Mitteleuropäische Zeit:20260701T183000" in answer
+
+    def test_add_event_never(self) -> None:
+        """Add an event which never happens."""
+        self.mkcalendar("/calendar.ics/")
+        event = get_file_content("event_never.ics")
+        path = "/calendar.ics/event_never.ics"
+        self.put(path, event, check=400)
 
     def test_add_event_with_desc_ok(self) -> None:
         """Add an event."""
@@ -845,6 +890,118 @@ permissions: RrWw""")
         assert "BEGIN:VCALENDAR" in answer
         assert "END:VCALENDAR" in answer
 
+    @pytest.mark.parametrize("method, nested", [
+        ("MKCALENDAR", True), ("MKCOL", True), ("MKCOL", False),
+    ])
+    def test_create_webcal_subscription(self, method: str, nested: bool) -> None:
+        self.mkcol("/fixture/")
+        path = "/fixture/subscription/"
+        namespaces = (
+            'xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav" '
+            'xmlns:CS="http://calendarserver.org/ns/"')
+        feed = "https://example.invalid/holidays.ics?a=a%2Bb&amp;b=2"
+        root = "C:mkcalendar" if method == "MKCALENDAR" else "D:mkcol"
+        source = f"<D:href>{feed}</D:href>" if nested else feed
+        self.request(method, path, f"""\
+<{root} {namespaces}><D:set><D:prop>
+  <D:resourcetype><D:collection/><CS:subscribed/></D:resourcetype>
+  <D:displayname>Holidays</D:displayname>
+  <CS:source>{source}</CS:source>
+</D:prop></D:set></{root}>""", check=201)
+        propfind = f"""\
+<D:propfind {namespaces}><D:prop>
+  <D:resourcetype/><D:displayname/><CS:source/>
+  <C:supported-calendar-component-set/>
+</D:prop></D:propfind>"""
+        _, responses = self.propfind("/fixture/", propfind, HTTP_DEPTH="1")
+        response = responses[path]
+        assert isinstance(response, dict)
+        status, resource_type = response["D:resourcetype"]
+        assert status == 200
+        assert {element.tag for element in resource_type} == {
+            xmlutils.make_clark("D:collection"),
+            xmlutils.make_clark("CS:subscribed")}
+        status, components = response["C:supported-calendar-component-set"]
+        assert status == 200
+        assert [(element.tag, element.get("name")) for element in components] == [
+            (xmlutils.make_clark("C:comp"), "VEVENT")]
+        _, properties = self.propfind(path, '<propfind xmlns="DAV:"><propname/></propfind>')
+        property_names = properties[path]
+        assert isinstance(property_names, dict)
+        assert "C:supported-calendar-component-set" in property_names
+        status, display_name = response["D:displayname"]
+        assert status == 200 and display_name.text == "Holidays"
+        status, source_property = response["CS:source"]
+        assert status == 200
+        assert source_property.findtext(xmlutils.make_clark("D:href")) == (
+            "https://example.invalid/holidays.ics?a=a%2Bb&b=2")
+
+    def test_proppatch_webcal_subscription_source(self) -> None:
+        path = "/subscription/"
+        namespaces = ('xmlns:D="DAV:" xmlns:CS="http://calendarserver.org/ns/" '
+                      'xmlns:I="http://apple.com/ns/ical/"')
+        self.mkcol(path, f"""\
+<D:mkcol {namespaces}><D:set><D:prop>
+  <D:resourcetype><D:collection/><CS:subscribed/></D:resourcetype>
+  <CS:source>https://example.invalid/old.ics</CS:source>
+</D:prop></D:set></D:mkcol>""")
+        feed = "webcals://example.invalid/new.ics?filter=a%2Bb"
+        _, responses = self.proppatch(path, f"""\
+<D:propertyupdate {namespaces}><D:set><D:prop>
+  <CS:source><D:href>{feed}</D:href></CS:source>
+  <I:refreshrate>PT1H</I:refreshrate>
+</D:prop></D:set></D:propertyupdate>""")
+        response = responses[path]
+        assert isinstance(response, dict) and response["CS:source"][0] == 200
+        assert response["ICAL:refreshrate"][0] == 200
+        self.proppatch(path, f"""\
+<D:propertyupdate {namespaces}><D:set><D:prop>
+  <CS:source><D:href>relative.ics</D:href></CS:source>
+  <I:refreshrate>PT5M</I:refreshrate>
+</D:prop></D:set></D:propertyupdate>""", check=400)
+        _, responses = self.propfind(path, f"""\
+<D:propfind {namespaces}><D:prop>
+  <CS:source/><I:refreshrate/>
+</D:prop></D:propfind>""")
+        response = responses[path]
+        assert isinstance(response, dict)
+        status, source_property = response["CS:source"]
+        assert status == 200 and source_property.findtext(xmlutils.make_clark("D:href")) == feed
+        status, refresh = response["ICAL:refreshrate"]
+        assert status == 200 and refresh.text == "PT1H"
+
+    @pytest.mark.parametrize("source", [
+        "",
+        "<CS:source><D:href/></CS:source>",
+        "<CS:source><D:href>https://example.invalid/</D:href><D:href/></CS:source>",
+        "<CS:source><D:href>relative.ics</D:href></CS:source>",
+        "<CS:source><D:href>//example.invalid/feed.ics</D:href></CS:source>",
+        "<CS:source><D:href>https:///feed.ics</D:href></CS:source>",
+        "<CS:source><D:href>https://example.invalid:bad/feed.ics</D:href></CS:source>",
+        "<CS:source><D:href>https://example.invalid/my feed.ics</D:href></CS:source>",
+        "<CS:source><D:href>file:///tmp/feed.ics</D:href></CS:source>",
+    ])
+    def test_mkcalendar_rejects_missing_or_malformed_webcal_source(self, source: str) -> None:
+        self.mkcalendar("/subscription/", f"""\
+<C:mkcalendar xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"
+              xmlns:CS="http://calendarserver.org/ns/">
+  <D:set><D:prop>
+    <D:resourcetype><D:collection/><CS:subscribed/></D:resourcetype>
+    {source}
+  </D:prop></D:set>
+</C:mkcalendar>""", check=400)
+        self.get("/subscription/", check=404)
+
+    def test_mkcol_rejects_malformed_nested_webcal_source(self) -> None:
+        self.mkcol("/subscription/", """\
+<D:mkcol xmlns:D="DAV:" xmlns:CS="http://calendarserver.org/ns/">
+  <D:set><D:prop>
+    <D:resourcetype><D:collection/><CS:subscribed/></D:resourcetype>
+    <CS:source><D:href/></CS:source>
+  </D:prop></D:set>
+</D:mkcol>""", check=400)
+        self.get("/subscription/", check=404)
+
     def test_mkcalendar_overwrite(self) -> None:
         """Try to overwrite an existing calendar."""
         self.mkcalendar("/calendar.ics/")
@@ -900,6 +1057,39 @@ permissions: RrWw""")
         self.get(path1, check=404)
         self.get(path2)
 
+    def test_move_collection(self) -> None:
+        """Rename a calendar."""
+        self.mkcol("/user/")
+        self.mkcalendar("/user/calendar.ics/")
+        self.put("/user/calendar.ics/event1.ics", get_file_content("event1.ics"))
+        self.request("MOVE", "/user/calendar.ics/", check=201,
+                     HTTP_DESTINATION="http://127.0.0.1/user/renamed.ics/")
+        self.get("/user/calendar.ics/", check=404)
+        self.get("/user/renamed.ics/event1.ics")
+
+    def test_move_collection_rejected(self) -> None:
+        """Invalid collection moves."""
+        self.mkcol("/user/")
+        self.mkcalendar("/user/a.ics/")
+        self.mkcalendar("/user/b.ics/")
+        # destination exists
+        self.request("MOVE", "/user/a.ics/", check=412,
+                     HTTP_DESTINATION="http://127.0.0.1/user/b.ics/")
+        # destination parent missing
+        self.request("MOVE", "/user/a.ics/", check=409,
+                     HTTP_DESTINATION="http://127.0.0.1/nobody/a.ics/")
+        # destination inside a calendar
+        self.request("MOVE", "/user/a.ics/", check=403,
+                     HTTP_DESTINATION="http://127.0.0.1/user/b.ics/a.ics/")
+        self.get("/user/a.ics/")
+
+    def test_move_collection_forbidden_by_rights(self) -> None:
+        """Moving a collection needs the same permission as deleting it."""
+        self.mkcalendar("/test-forbid-delete/")
+        self.request("MOVE", "/test-forbid-delete/", check=401,
+                     HTTP_DESTINATION="http://127.0.0.1/test-moved/")
+        self.get("/test-forbid-delete/")
+
     def test_move_unicode(self) -> None:
         """Move a item."""
         self.mkcalendar("/calendar.ics/")
@@ -940,6 +1130,73 @@ permissions: RrWw""")
     def test_move_letter_unicode_dst_pass(self) -> None:
         """Move a item."""
         self.configure({"server": {"validate_path_value": "unicode-letter"}})
+        self.mkcalendar("/calendar.ics/")
+        event = get_file_content("event1.ics")
+        path1 = "/calendar.ics/event1.ics"
+        path2 = "/calendar.ics/event2.ics"
+        self.put(path1, event)
+        self.request("MOVE", path1, check=201,
+                     HTTP_DESTINATION="http://127.0.0.1/"+path2)
+        self.get(path1, check=404)
+        self.get(path2, check=200)
+
+    @pytest.mark.parametrize("validate_type", ["no-unicode", "unicode-none"])
+    def test_mkcalendar_no_unicode(self, validate_type: str) -> None:
+        """Create a calendar with and without chars above U+00FF."""
+        self.configure({"server": {"validate_path_value": validate_type}})
+        self.mkcalendar("/日本.ics/", check=400)
+        self.propfind("/日本.ics/", check=400)
+        # first char above U+00FF
+        self.mkcalendar("/x\u0100.ics/", check=400)
+        self.mkcalendar("/calendar.ics/", check=201)
+        self.propfind("/calendar.ics/", check=207)
+        if pathutils.path_supports_unicode(self.colpath):
+            # Latin-1 chars up to U+00FF are permitted
+            self.mkcalendar("/caf\u00e9.ics/", check=201)
+            self.mkcalendar("/x\u00ff.ics/", check=201)
+            self.propfind("/x\u00ff.ics/", check=207)
+
+    @pytest.mark.parametrize("option", [
+        "validate_user_value", "validate_path_value"])
+    @pytest.mark.parametrize("validate_type", [
+        "unicode-none", "no-unicode", None])
+    def test_validate_value_alias_warning(self, option: str,
+                                          validate_type: Optional[str],
+                                          caplog) -> None:
+        """Former spelling is reported on start, once and only for it."""
+        caplog.set_level(logging.WARNING)
+        caplog.clear()
+        if validate_type is None:
+            self.configure({})
+        else:
+            self.configure({"server": {option: validate_type}})
+        messages = [message for message in caplog.messages
+                    if "former spelling" in message]
+        if validate_type == "unicode-none":
+            assert len(messages) == 1
+            assert ("[server] %s = 'unicode-none' is the former spelling of 'no-unicode'" % option) in messages[0]
+            assert "names with characters above U+00FF are refused now" in messages[0]
+        else:
+            assert messages == []
+
+    @pytest.mark.parametrize("validate_type", ["no-unicode", "unicode-none"])
+    def test_move_no_unicode_dst_reject(self, validate_type: str) -> None:
+        """Move a item."""
+        self.configure({"server": {"validate_path_value": validate_type}})
+        self.mkcalendar("/calendar.ics/")
+        event = get_file_content("event1.ics")
+        path1 = "/calendar.ics/event1.ics"
+        path2 = "/calendar.ics/event日2.ics"
+        self.put(path1, event)
+        self.request("MOVE", path1, check=400,
+                     HTTP_DESTINATION="http://127.0.0.1/"+path2)
+        self.get(path1, check=200)
+        self.get(path2, check=400)
+
+    @pytest.mark.parametrize("validate_type", ["no-unicode", "unicode-none"])
+    def test_move_no_unicode_dst_pass(self, validate_type: str) -> None:
+        """Move a item."""
+        self.configure({"server": {"validate_path_value": validate_type}})
         self.mkcalendar("/calendar.ics/")
         event = get_file_content("event1.ics")
         path1 = "/calendar.ics/event1.ics"
@@ -1069,9 +1326,41 @@ permissions: RrWw""")
         _, headers, answer = self.request("HEAD", "/", check=302)
         assert int(headers.get("Content-Length", "0")) > 0 and not answer
 
+    def test_a_response_without_a_body_yields_a_chunk(self) -> None:
+        """A bodyless response yields one empty chunk, not an empty iterable.
+
+        A WSGI application may return an empty iterable, but hypercorn's wrapper sends
+        `http.response.start` with the first chunk and drops the head when there is none, so
+        the request fails as `UnexpectedMessageError` and the client gets a 500 (#2445). Every
+        answer built from `None` takes this path: HEAD, 204, 201 and OPTIONS.
+
+        """
+        self.mkcalendar("/calendar.ics/")
+        event = get_file_content("event1.ics")
+        self.put("/calendar.ics/event1.ics", event)
+        event2 = get_file_content("event2.ics")
+        for method, path, data, kwargs, expected in (
+                ("HEAD", "/calendar.ics/event1.ics", None, {}, 200),
+                ("OPTIONS", "/", None, {}, 200),
+                ("PUT", "/calendar.ics/event1.ics", event, {"http_if_match": "*"}, 204),
+                ("PUT", "/calendar.ics/event2.ics", event2, {}, 201)):
+            status: List[int] = []
+            headers: List[Dict[str, str]] = []
+
+            def start_response(status_: str, headers_: List[Tuple[str, str]]) -> None:
+                status.append(int(status_.split()[0]))
+                headers.append(dict(headers_))
+            answers = list(self.application(
+                self.request_environ(method, path, data, **kwargs), start_response))
+            assert answers == [b""]
+            assert status == [expected]
+            if method == "HEAD":
+                assert int(headers[0].get("Content-Length", "0")) > 0
+                assert "ETag" in headers[0]
+
     def test_options(self) -> None:
         _, headers, _ = self.request("OPTIONS", "/", check=200)
-        assert "DAV" in headers
+        assert "calendarserver-subscribed" in {token.strip() for token in headers["DAV"].split(",")}
 
     def test_server_error_delay_basic(self) -> None:
         """Trigger a server error and check delay."""

@@ -31,6 +31,12 @@ from radicale.log import logger
 from radicale.storage.multifilesystem.base import CollectionBase, StorageBase
 
 
+def _escape_hook_value(value: str) -> str:
+    """Escape a value for the double-quoted shell word a placeholder feeds."""
+    return (shlex.quote(value.replace("\\", "\\\\").replace('"', '\\"')
+                             .replace("`", "\\`").replace("$", "\\$")))
+
+
 class CollectionPartLock(CollectionBase):
 
     @types.contextmanager
@@ -86,15 +92,15 @@ class StoragePartLock(StorageBase):
                 to_path = kwargs.get('to_path', "")
                 actor = kwargs.get('actor', user)
                 if to_path != "":
-                    to_path = shlex.quote(os.path.join(self._get_collection_root_folder(), to_path.removeprefix('/'))).replace('$', '\\$')
+                    to_path = _escape_hook_value(os.path.join(self._get_collection_root_folder(), to_path.removeprefix('/')))
                 try:
                     command = self._hook % {
-                        "path": shlex.quote(os.path.join(self._get_collection_root_folder(), path.removeprefix('/'))).replace('$', '\\$'),
+                        "path": _escape_hook_value(os.path.join(self._get_collection_root_folder(), path.removeprefix('/'))),
                         "to_path": to_path,
-                        "cwd": shlex.quote(self._filesystem_folder),
-                        "request": shlex.quote(request),
-                        "actor": shlex.quote(actor or "Anonymous").replace('$', '\\$'),
-                        "user": shlex.quote(user or "Anonymous").replace('$', '\\$')
+                        "cwd": _escape_hook_value(self._filesystem_folder),
+                        "request": _escape_hook_value(request),
+                        "actor": _escape_hook_value(actor or "Anonymous"),
+                        "user": _escape_hook_value(user or "Anonymous")
                         }
                 except KeyError as e:
                     logger.error(

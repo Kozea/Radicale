@@ -151,6 +151,7 @@ class Application(ApplicationPartDelete, ApplicationPartHead,
         self._limit_content = configuration.get("logging", "limit_content")
         logger.debug("log limit for content: %d", self._limit_content)
         self._auth_delay = configuration.get("auth", "delay")
+        logger.info("auth.delay: %f seconds", self._auth_delay)
         self._auth_type = configuration.get("auth", "type")
         self._web_type = configuration.get("web", "type")
         self._internal_server = configuration.get("server", "_internal_server")
@@ -182,6 +183,10 @@ class Application(ApplicationPartDelete, ApplicationPartHead,
         # Format checks
         self._validate_user_value = configuration.get("server", "validate_user_value")
         self._validate_path_value = configuration.get("server", "validate_path_value")
+        for option in ("validate_user_value", "validate_path_value"):
+            value_raw = configuration.get_raw("server", option)
+            if isinstance(value_raw, str) and value_raw in config.VALIDATE_TYPES_ALIASES:
+                logger.warning("[server] %s = %r is the former spelling of %r. Up to 3.9.3 it behaved like 'none'; names with characters above U+00FF are refused now", option, value_raw, configuration.get("server", option))
         if not self._storage._supports_unicode:
             if self._validate_user_value not in ["strict", "no-unicode"]:
                 self._validate_user_value = "no-unicode"
@@ -273,9 +278,11 @@ class Application(ApplicationPartDelete, ApplicationPartHead,
                 headers = [*raw_headers, ("Content-Length", str(len(answer)))]
                 answers = [answer]
             start_response(status_text, headers)
+        # Hypercorn's WSGI wrapper sends the response head with the first chunk, so a response
+        # without a body has to yield one empty chunk (#2445). One chunk writes no body.
         if environ.get("REQUEST_METHOD") == "HEAD":
-            return []
-        return answers
+            return [b""]
+        return answers or [b""]
 
     def _handle_request(self, environ: types.WSGIEnviron
                         ) -> _IntermediateResponse:
@@ -410,7 +417,7 @@ class Application(ApplicationPartDelete, ApplicationPartHead,
             logger_method = logger.info  # default
             if status == 401 or status == 404 or status == 412 or status == 409 or request_method in ["PROPPATCH", "MKCALENDAR", "MKCOL"]:
                 logger_method = logger.notice
-            elif status >= 500 and status < 500:
+            elif status >= 400 and status < 500:
                 logger_method = logger.error
             elif status >= 500:
                 logger_method = logger.critical
@@ -419,29 +426,26 @@ class Application(ApplicationPartDelete, ApplicationPartHead,
             # Profiling end
             if self._profiling_per_request:
                 if profiler_active is True:
-                    if profiler is not None:
-                        # Profiling per request
-                        if time_delta_seconds < self._profiling_per_request_min_duration:
-                            logger.debug("Profiling data per request %s for %r%s: (suppressed because duration below minimum %.3f < %.3f)", request_method, unsafe_path, depthinfo, time_delta_seconds, self._profiling_per_request_min_duration)
-                        else:
-                            s = io.StringIO()
-                            s.write("**Profiling statistics BEGIN**\n")
-                            stats = pstats.Stats(profiler, stream=s).sort_stats('cumulative')
-                            stats.print_stats(self._profiling_top_x_functions)  # Print top X functions
-                            s.write("**Profiling statistics END**\n")
-                            if self._profiling_per_request_header:
-                                s.write("**Profiling request header BEGIN**\n")
-                                s.write(pprint.pformat(self._scrub_headers(environ)))
-                                s.write("\n**Profiling request header END**")
-                            if self._profiling_per_request_xml:
-                                if xml_request is not None:
-                                    s.write("\n**Profiling request content (XML) BEGIN**\n")
-                                    if xml_request is not None:
-                                        s.write(xml_request)
-                                    s.write("**Profiling request content (XML) END**")
-                            logger.info("Profiling data per request %s for %r%s:\n%s", request_method, unsafe_path, depthinfo, utils.textwrap_str(s.getvalue(), -1))
+                    assert profiler is not None
+                    # Profiling per request
+                    if time_delta_seconds < self._profiling_per_request_min_duration:
+                        logger.debug("Profiling data per request %s for %r%s: (suppressed because duration below minimum %.3f < %.3f)", request_method, unsafe_path, depthinfo, time_delta_seconds, self._profiling_per_request_min_duration)
                     else:
-                        logger.debug("Profiling data per request %s for %r%s: (suppressed because of no data)", request_method, unsafe_path, depthinfo)
+                        s = io.StringIO()
+                        s.write("**Profiling statistics BEGIN**\n")
+                        stats = pstats.Stats(profiler, stream=s).sort_stats('cumulative')
+                        stats.print_stats(self._profiling_top_x_functions)  # Print top X functions
+                        s.write("**Profiling statistics END**\n")
+                        if self._profiling_per_request_header:
+                            s.write("**Profiling request header BEGIN**\n")
+                            s.write(pprint.pformat(self._scrub_headers(environ)))
+                            s.write("\n**Profiling request header END**")
+                        if self._profiling_per_request_xml:
+                            if xml_request is not None:
+                                s.write("\n**Profiling request content (XML) BEGIN**\n")
+                                s.write(xml_request)
+                                s.write("**Profiling request content (XML) END**")
+                        logger.info("Profiling data per request %s for %r%s:\n%s", request_method, unsafe_path, depthinfo, utils.textwrap_str(s.getvalue(), -1))
                 else:
                     logger.info("Profiling data per request %s for %r%s: (not available because of concurrent running profiling request)", request_method, unsafe_path, depthinfo)
             elif self._profiling_per_request_method:
@@ -516,6 +520,17 @@ class Application(ApplicationPartDelete, ApplicationPartHead,
                 logger.warning("Base prefix (from %s) must not end with '/': %r",
                                base_prefix_src, base_prefix)
                 base_prefix = base_prefix.rstrip("/")
+            # The base prefix starts the Location of redirects. A browser
+            # resolves a leading "//" or "/\" as another host, also after it
+            # removed a tab or newline in between. No valid prefix needs
+            # "//", a backslash or a control character at any position.
+            if ("//" in base_prefix or "\\" in base_prefix or
+                    any(c < " " or c == "\x7f" for c in base_prefix)):
+                logger.error("Base prefix (from %s) must not contain '//', '\\' or control characters: %r",
+                             base_prefix_src, base_prefix)
+                if base_prefix_src == "HTTP_X_SCRIPT_NAME":
+                    return response(*httputils.BAD_REQUEST)
+                return response(*httputils.INTERNAL_SERVER_ERROR)
         if base_prefix:
             logger.debug("Base prefix (from %s): %r", base_prefix_src, base_prefix)
 
@@ -573,6 +588,12 @@ class Application(ApplicationPartDelete, ApplicationPartHead,
                 user = ""
             else:
                 (user, user_groups, info) = self._auth.login(login, password, context)
+                if (len(user) > 0) and (user != login):
+                    # re-check from authentication system returned user
+                    if not app_base._check_user_format(self._storage, user, self._validate_user_value, self._urldecode_username):
+                        info = "returned username %r from authentication backend not compliant to %r" % (user, self._validate_user_value)
+                        user = ""
+
         request_info: dict = {
                               "method": request_method,
                               "login": login, # not 'user' in this step
@@ -618,7 +639,7 @@ class Application(ApplicationPartDelete, ApplicationPartHead,
         if user:
             group_type = self.configuration.get("group", "type")
             if group_type in ["htgroup"] and login:
-                user_groups = self._group.groups(login)
+                user_groups = self._group.groups(user)
                 logger.debug("Groups received from %r: %r", group_type, ",".join(user_groups))
             elif group_type in ["from_auth"]:
                 auth_type = self.configuration.get("auth", "type")
@@ -660,7 +681,14 @@ class Application(ApplicationPartDelete, ApplicationPartHead,
 
         if self._internal_server:
             # Verify content length
-            content_length = int(environ.get("CONTENT_LENGTH") or 0)
+            try:
+                content_length = int(environ.get("CONTENT_LENGTH") or 0)
+            except ValueError:
+                content_length = -1
+            if content_length < 0:
+                logger.info("Invalid request body length: %r",
+                            environ.get("CONTENT_LENGTH"))
+                return response(*httputils.BAD_REQUEST)
             if content_length:
                 if (self._max_content_length > 0 and
                         content_length > self._max_content_length):
@@ -702,9 +730,9 @@ class Application(ApplicationPartDelete, ApplicationPartHead,
 
             # Profiling
             if self._profiling_per_request:
-                if profiler is not None:
-                    if profiler_active is True:
-                        profiler.disable()
+                if profiler_active is True:
+                    assert profiler is not None
+                    profiler.disable()
             elif self._profiling_per_request_method:
                 if profiler_active is True:
                     self.profiler_per_request_method[request_method].disable()
@@ -715,7 +743,14 @@ class Application(ApplicationPartDelete, ApplicationPartHead,
                 else:
                     logger.notice("Access to %r denied for %s", path, repr(user) if user else "anonymous user")
         else:
-            status, headers, answer, xml_request = httputils.NOT_ALLOWED
+            if info and "/error:temp" in info:
+                # flag from radicale/auth/__init__.py
+                status, headers, answer, xml_request = httputils.SERVICE_UNAVAILABLE
+            elif info and "/error:perm" in info:
+                # flag from radicale/auth/__init__.py
+                status, headers, answer, xml_request = httputils.INTERNAL_SERVER_ERROR
+            else:
+                status, headers, answer, xml_request = httputils.NOT_ALLOWED
 
         if ((status, headers, answer, xml_request) == httputils.NOT_ALLOWED and not user and
                 not path.startswith("/.token") and

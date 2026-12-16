@@ -23,7 +23,7 @@ from typing import List, Tuple
 import pytest
 
 from radicale import config, types
-from radicale.tests.helpers import configuration_to_dict
+from radicale.tests.helpers import DefaultEncodingOpen, configuration_to_dict
 
 
 class TestConfig:
@@ -41,7 +41,7 @@ class TestConfig:
         parser = RawConfigParser()
         parser.read_dict(config_dict)
         config_path = os.path.join(self.colpath, name)
-        with open(config_path, "w") as f:
+        with open(config_path, "w", encoding="utf-8") as f:
             parser.write(f)
         return config_path
 
@@ -64,6 +64,21 @@ class TestConfig:
             assert os.path.isabs(paths[i][0])
             assert os.path.basename(paths[i][0]) == name
             assert paths[i][1] is ignore_if_missing
+
+    @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig"])
+    def test_load_utf8(self, monkeypatch: pytest.MonkeyPatch,
+                       encoding: str) -> None:
+        folder = os.path.join(self.colpath, "Łukasz ✨")
+        config_path = os.path.join(self.colpath, "config")
+        with open(config_path, "wb") as f:
+            f.write(("[storage]\nfilesystem_folder = %s\n" % folder
+                     ).encode(encoding))
+        # Simulate a legacy locale encoding such as cp1252 or cp949
+        open_ = DefaultEncodingOpen("cp1252")
+        monkeypatch.setattr(config, "open", open_, raising=False)
+        configuration = config.load([(config_path, False)])
+        assert open_.calls == 1
+        assert configuration.get("storage", "filesystem_folder") == folder
 
     def test_load_empty(self) -> None:
         config_path = self._write_config({}, "config")
@@ -119,6 +134,19 @@ class TestConfig:
         e = exc_info.value
         assert "unsupported server type: 'nginx'" in str(e)
         assert "builtin|hypercorn|cheroot" in str(e)
+
+    @pytest.mark.parametrize("option", [
+        "validate_user_value", "validate_path_value"])
+    def test_validate_value_no_unicode(self, option: str) -> None:
+        configuration = config.load()
+        configuration.update({"server": {option: "no-unicode"}}, "test")
+        assert configuration.get("server", option) == "no-unicode"
+        # former spelling is an alias
+        configuration.update({"server": {option: "unicode-none"}}, "test")
+        assert configuration.get("server", option) == "no-unicode"
+        with pytest.raises(Exception) as exc_info:
+            configuration.update({"server": {option: "unicode"}}, "test")
+        assert "unsupported validation type: 'unicode'" in str(exc_info.value)
 
     def test_sharing_permit_create_map(self) -> None:
         configuration = config.load()

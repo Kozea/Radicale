@@ -36,7 +36,7 @@ import string
 import sys
 from collections import OrderedDict
 from configparser import RawConfigParser
-from typing import (Any, Callable, ClassVar, Iterable, List, Optional,
+from typing import (Any, Callable, ClassVar, Iterable, List, Mapping, Optional,
                     Sequence, Tuple, TypeVar, Union)
 
 from radicale import (auth, group, hook, log, rights, sharing, storage, types,
@@ -50,7 +50,10 @@ DEFAULT_CONFIG_PATH: str = os.pathsep.join([
 
 PROFILING: Sequence[str] = ("per_request", "per_request_method", "none")
 
-VALIDATE_TYPES: Sequence[str] = ("none", "minimal", "unicode-letter", "unicode-none", "strict")
+VALIDATE_TYPES: Sequence[str] = ("none", "minimal", "unicode-letter", "no-unicode", "strict")
+
+# former spelling, the only one accepted up to 3.9.3
+VALIDATE_TYPES_ALIASES: Mapping[str, str] = {"unicode-none": "no-unicode"}
 
 # The server implementations `[server] type` selects. `hypercorn` (what serves H2C) and `cheroot` are
 # optional: they are only imported when they are asked for (`radicale/server.py`).
@@ -105,6 +108,7 @@ def logging_level(value: Any) -> str:
 
 
 def validate_types(value: Any) -> str:
+    value = VALIDATE_TYPES_ALIASES.get(value, value)
     if value not in VALIDATE_TYPES:
         raise ValueError("unsupported validation type: %r" % value)
     return value
@@ -364,14 +368,42 @@ DEFAULT_CONFIG_SCHEMA: types.CONFIG_SCHEMA = OrderedDict([
             "value": "false",
             "help": "cache successful/failed logins for until expiration time",
             "type": bool}),
+        ("cache_successful_logins_max_count", {
+            "value": "1000",
+            "help": "maximum number of cached successful logins",
+            "type": positive_int}),
+        ("cache_failed_logins_max_count", {
+            "value": "1000",
+            "help": "maximum number of cached failed logins (set to 0 to disable caching of failed logins)",
+            "type": positive_int}),
         ("cache_successful_logins_expiry", {
             "value": "15",
             "help": "expiration time for caching successful logins in seconds",
-            "type": int}),
+            "type": positive_int}),
         ("cache_failed_logins_expiry", {
             "value": "90",
             "help": "expiration time for caching failed logins in seconds",
+            "type": positive_int}),
+        ("concurrency_limit_enabled", {
+            "value": "false",
+            "help": "limit concurrent password checks per authentication instance",
+            "type": bool}),
+        ("concurrency_total_limit", {
+            "value": "6",
+            "help": "maximum number of requests allowed to concurrently call authentication backend or wait for it",
             "type": int}),
+        ("concurrency_active_limit", {
+            "value": "4",
+            "help": "maximum number of concurrent backend authentication calls",
+            "type": int}),
+        ("concurrency_per_user_limit", {
+            "value": "2",
+            "help": "maximum number of concurrent backend checks per normalized login",
+            "type": int}),
+        ("concurrency_wait_timeout", {
+            "value": "5.0",
+            "help": "maximum that a request is allowed to stay blocked while waiting to enter backend authentication",
+            "type": float}),
         ("htpasswd_filename", {
             "value": "/etc/radicale/users",
             "help": "htpasswd filename",
@@ -414,6 +446,18 @@ DEFAULT_CONFIG_SCHEMA: types.CONFIG_SCHEMA = OrderedDict([
             "value": "1",
             "help": "incorrect authentication delay",
             "type": positive_float}),
+        ("failed_auth_delay_min", {
+            "value": "0.5",
+            "help": "minimum padding for failed authentications",
+            "type": positive_float}),
+        ("failed_auth_delay_max", {
+            "value": "3.0",
+            "help": "maximum padding for failed authentications",
+            "type": positive_float}),
+        ("failed_auth_delay_learn_from_outliers", {
+            "value": "True",
+            "help": "raise padding to failed_max_padding upon failed authentication taking longer than this value",
+            "type": bool}),
         ("ldap_uri", {
             "value": "ldap://localhost",
             "help": "URI to the LDAP server",
@@ -644,6 +688,10 @@ DEFAULT_CONFIG_SCHEMA: types.CONFIG_SCHEMA = OrderedDict([
             "help": "permit create of map-based sharing: true, self (to self only) or false",
             "type": permit_create_map,
             "internal": PERMIT_CREATE_MAP}),
+        ("permit_create_map_for_group", {
+            "value": "false",
+            "help": "permit create of map-based sharing for group",
+            "type": bool}),
         ("permit_properties_overlay", {
             "value": "false",
             "help": "permit properties overlay",
@@ -991,7 +1039,7 @@ def load(paths: Optional[Iterable[Tuple[str, bool]]] = None
         config_source = "config file %r" % path
         config: types.CONFIG
         try:
-            with open(path) as f:
+            with open(path, encoding="utf-8-sig") as f:
                 parser.read_file(f)
                 config = {s: {o: parser[s][o] for o in parser.options(s)}
                           for s in parser.sections()}

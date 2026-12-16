@@ -102,3 +102,26 @@ class TestSharedPrincipalUrl(BaseTest):
         href = owner[1]["/owner/"]["D:principal-URL"][1].find(
             xmlutils.make_clark("D:href"))
         assert href is not None and href.text == "/owner/"
+
+    def test_my_card_is_not_exposed_on_a_shared_principal(self):
+        ns = 'xmlns:D="DAV:" xmlns:CS="http://calendarserver.org/ns/"'
+        body = f'<D:propfind {ns}><D:prop><CS:me-card/></D:prop></D:propfind>'
+        self.request('MKCOL', '/owner/book/', '<D:mkcol xmlns:D="DAV:" '
+                     'xmlns:CR="urn:ietf:params:xml:ns:carddav"><D:set><D:prop>'
+                     '<D:resourcetype><D:collection/><CR:addressbook/></D:resourcetype>'
+                     '</D:prop></D:set></D:mkcol>', login='owner:ownerpw', check=201)
+        self.request('PUT', '/owner/book/self.vcf',
+                     'BEGIN:VCARD\r\nVERSION:3.0\r\nUID:me\r\nFN:Fixture\r\nEND:VCARD\r\n',
+                     login='owner:ownerpw', content_type='text/vcard', check=201)
+        value = '<CS:me-card><D:href>/owner/book/self.vcf</D:href></CS:me-card>'
+        self.request('PROPPATCH', '/owner/',
+                     f'<D:propertyupdate {ns}><D:set><D:prop>{value}</D:prop></D:set></D:propertyupdate>',
+                     login='owner:ownerpw', check=207)
+        self._map()
+        owner_status, owner_props = self.propfind('/owner/', body, HTTP_DEPTH='0', login='owner:ownerpw')
+        assert owner_status == 207
+        assert owner_props['/owner/']['CS:me-card'][0] == 200
+        for request_path, depth in (('/user/principal/', '0'), ('/user/', '1')):
+            status, props = self.propfind(request_path, body, HTTP_DEPTH=depth, login='user:userpw')
+            assert status == 207
+            assert props['/user/principal/']['CS:me-card'][0] == 404

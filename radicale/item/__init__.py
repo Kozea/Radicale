@@ -32,7 +32,7 @@ import math
 import os
 import re
 from hashlib import sha256
-from itertools import chain
+from itertools import chain, islice
 from typing import (Any, Callable, List, MutableMapping, Optional, Sequence,
                     Tuple, Union)
 
@@ -135,6 +135,8 @@ def check_and_sanitize_items(
         if len(vobject_items) > 1:
             raise RuntimeError("VCALENDAR collection contains %d "
                                "components" % len(vobject_items))
+        if not vobject_items:
+            raise ValueError("VCALENDAR collection contains no components")
         vobject_item = vobject_items[0]
         if vobject_item.name != "VCALENDAR":
             raise ValueError("Item type %r not supported in %r "
@@ -265,6 +267,16 @@ def check_and_sanitize_items(
                         or dtstart.tzinfo is None
                     )
                     rrule = vobject.icalendar.rrule.rrulestr(component.rrule.value, ignoretz=ignoretz)
+                # early check for unsatisfiable date-level parts (e.g. FREQ=DAILY;BYMONTH=2;BYMONTHDAY=31;COUNT=1) to avoid DoS:
+                # such a rule never yields an occurrence, so neither the COUNT nor the UNTIL heuristic below applies, and
+                # the "last resort" check below (len(list(rruleset))) would enumerate toward the far future without end
+                _dtstart_probe = radicale_filter.rrule_probe_start(component)
+                if _dtstart_probe is not None:
+                    if not radicale_filter.probe_rrule_satisfiable(component.rrule.value, _dtstart_probe):
+                        logger.error("Recurrence rule %r in %s in object %r REJECTED, rule has no occurrences (unsatisfiable date-level parts)",
+                                     component.rrule.value, component.name, component_uid)
+                        raise ValueError("Recurrence rule in %s in object %r has no occurrences"
+                                         % (component.name, component_uid))
                 # early check of maximum of COUNT to avoid DoS (workaround)
                 if hasattr(rrule, "_count") and rrule._count is not None:
                     if logger.isEnabledFor(logging.DEBUG):
@@ -312,20 +324,52 @@ def check_and_sanitize_items(
                 except Exception as e:
                     raise ValueError("Invalid recurrence rules in %s in object %r"
                                      % (component.name, component_uid)) from e
+                # vobject merges every RRULE and EXRULE line into one set, and dateutil scans each of them;
+                # probe the lines after the first, which the generic check above has parsed
+                if _dtstart_probe is not None:
+                    _unsatisfiable = next(radicale_filter.unsatisfiable_rules(
+                        [line.value for line in component.contents["rrule"][1:] + component.contents.get("exrule", [])],
+                        _dtstart_probe), None)
+                    if _unsatisfiable is not None:
+                        logger.error("Recurrence rule %r in %s in object %r REJECTED, rule never matches (unsatisfiable date-level parts)",
+                                     _unsatisfiable, component.name, component_uid)
+                        raise ValueError("Recurrence rule line in %s in object %r never matches"
+                                         % (component.name, component_uid))
                 # check limit (last resort)
                 infinite = False
-                if (";UNTIL=" not in component.rrule.value and
-                        ";COUNT=" not in component.rrule.value):
+                # vobject merges every RRULE line into one set: it is infinite if any line is
+                if any(";UNTIL=" not in ";" + line.value.upper() and ";COUNT=" not in ";" + line.value.upper()
+                       for line in component.contents["rrule"]):
                     infinite = True
 
-                if infinite is False:
-                    rrule_entries = len(list(rruleset))
+                # vobject has no rule set without DTSTART or DUE
+                if infinite is False and rruleset is not None:
+                    # stop counting one past the limit
+                    rrule_entries = len(list(islice(rruleset,
+                                                    max_vevent_rrule_occurrence + 1 if max_vevent_rrule_occurrence > 0 else None)))
                     if max_vevent_rrule_occurrence > 0 and rrule_entries > max_vevent_rrule_occurrence:
                         logger.warning("Recurrence rule %r entries in %s in object %r: %d (calculated/REJECTED/limit: %d)", component.rrule.value, component.name, component_uid, rrule_entries, max_vevent_rrule_occurrence)
                         raise ValueError("Too many recurrence rule entries in %s in object %r: %d (limit: %d)"
                                          % (component.name, component_uid, rrule_entries, max_vevent_rrule_occurrence))
                     else:
                         logger.debug("Recurrence rule %r entries in %s in object %r: %d (calculated/PASSED/limit: %d)", component.rrule.value, component.name, component_uid, rrule_entries, max_vevent_rrule_occurrence)
+            elif hasattr(component, "exrule"):
+                # generic check by vobject
+                try:
+                    component.getrruleset()
+                except Exception as e:
+                    raise ValueError("Invalid recurrence rules in %s in object %r"
+                                     % (component.name, component_uid)) from e
+                # vobject adds the EXRULE lines to the rule set without an RRULE too, and dateutil scans each of them
+                _dtstart_probe = radicale_filter.rrule_probe_start(component)
+                if _dtstart_probe is not None:
+                    _unsatisfiable = next(radicale_filter.unsatisfiable_rules(
+                        [line.value for line in component.contents["exrule"]], _dtstart_probe), None)
+                    if _unsatisfiable is not None:
+                        logger.error("Recurrence rule %r in %s in object %r REJECTED, rule never matches (unsatisfiable date-level parts)",
+                                     _unsatisfiable, component.name, component_uid)
+                        raise ValueError("Recurrence rule line in %s in object %r never matches"
+                                         % (component.name, component_uid))
     elif tag == "VADDRESSBOOK":
         # https://tools.ietf.org/html/rfc6352#section-5.1
         object_uids = set()

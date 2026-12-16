@@ -25,11 +25,13 @@ This module offers helpers to use in tests.
 
 """
 
+import builtins
 import hashlib
 import logging
 import os
 import re
 import uuid
+from typing import IO, Any
 
 from radicale import config, types
 
@@ -43,6 +45,25 @@ def get_file_path(file_name: str) -> str:
 def get_file_content(file_name: str) -> str:
     with open(get_file_path(file_name), encoding="utf-8") as f:
         return f.read()
+
+
+class DefaultEncodingOpen:
+    """``open`` that uses ``encoding`` for text files opened without one."""
+
+    def __init__(self, encoding: str) -> None:
+        self.encoding = encoding
+        self.calls = 0
+
+    def __call__(self, file: Any, mode: str = "r", *args: Any,
+                 **kwargs: Any) -> IO[Any]:
+        self.calls += 1
+        if "b" not in mode:
+            if len(args) >= 2:
+                if args[1] is None:
+                    args = (args[0], self.encoding) + args[2:]
+            elif kwargs.get("encoding") is None:
+                kwargs["encoding"] = self.encoding
+        return builtins.open(file, mode, *args, **kwargs)
 
 
 def busy_event_uid(collection_path: str, start: str, end: str, fbtype: str) -> str:
