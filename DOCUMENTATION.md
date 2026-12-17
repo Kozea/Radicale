@@ -2857,11 +2857,12 @@ A registration stores the property names of its `property-update` trigger, but
 they are not used to filter: any `PROPPATCH` of the collection sends a property
 message to every registration that asked for property updates.
 
-Known limits: a shared collection cannot be subscribed. Deleting a principal
-does not notify the registrations below it. A registration stays on its path
-after a `MOVE` or `DELETE` of the collection, so a calendar created there later
-inherits it. A message still waiting for the merge delay is lost at shutdown.
-The sync token of a message costs a full listing of the collection.
+Known limits: 
+- a shared collection cannot be subscribed. 
+- Deleting a principal does not notify the registrations below it. 
+- A registration stays on its path after a `MOVE` or `DELETE` of the collection, so a calendar created there later inherits it. 
+- A message still waiting for the merge delay is lost at shutdown. 
+- The sync token of a message costs a full listing of the collection.
 
 Messages are sent by a background thread, so a push service never delays a
 request and the server must run threads (uWSGI needs `--enable-threads`). Once its name is resolved, a push service gets 10 seconds per network
@@ -2870,11 +2871,7 @@ Redirects are not followed and proxy settings of the environment are
 ignored. An answer of `404` or `410` removes the registration. A failure
 without answer, `429` and `5xx` is retried after 30 seconds, 2 minutes and
 10 minutes (a `Retry-After` of `429` or `503` is used when longer); other
-failures are not retried. After the third retry nothing more is sent for that
-message; the next change to the collection starts again. A registration that
-has failed for 3 days, without a successful message in between, is removed the
-next time messages are sent. A registration that nothing was sent to stays. A
-`Retry-After` is capped at one day.
+failures are not retried. After the third retry nothing more is sent for that message; the next change to the collection starts again. A registration that has failed for 3 days, without a successful message in between, is removed the next time messages are sent. A registration that nothing was sent to stays. A `Retry-After` is capped at one day.
 
 ##### enabled
 
@@ -2899,8 +2896,9 @@ Default: 2592000
 
 _(>= 3.9.4)_
 
-Seconds to wait so that changes in a short time make one push message.
-`0` merges nothing.
+Seconds to wait after a change before the push message is sent, so that
+changes in a short time make one push message. A larger value means fewer
+messages and a later notification. `0` sends the message at once without waiting to merge, but then also.
 
 Default: 5
 
@@ -2909,7 +2907,7 @@ Default: 5
 _(>= 3.9.4)_
 
 The VAPID subject claim sent to push services: a `mailto:` address or
-an https URL.
+a https URL.
 
 Default: https://radicale.org
 
