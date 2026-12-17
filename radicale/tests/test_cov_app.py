@@ -859,6 +859,7 @@ permissions: R
         assert "FREEBUSY" in body
 
     def test_move_destinations_permissions_and_errno(self, monkeypatch):
+        self.configure({"server": {"validate_path_value": "strict"}})
         self.mkcalendar("/calendar.ics/")
         self.mkcalendar("/other.ics/")
         self.create_addressbook("/book/")
