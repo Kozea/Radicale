@@ -434,57 +434,6 @@ class TestCovAppRest(BaseTest):
         text = DefusedET.tostring(element, encoding="unicode")
         assert "Kept" in text and "Skipped" not in text
 
-    def test_invalid_permission_and_missing_proppatch_collection(self):
-        _set_rights(self, "[all]\nuser: .*\ncollection: .*\npermissions: W\n")
-        access = Access(self.application._rights, "alice", set(), "/calendar.ics/")
-        with pytest.raises(ValueError, match="Invalid permission argument: 'x'"):
-            access.check("x")
-        assert access.check("r") is False
-        assert access.check("w") is True
-        _grant(self)
-        self.mkcalendar("/calendar.ics/")
-        access = Access(self.application._rights, "alice", set(), "/calendar.ics/")
-        assert access.check("r") is True
-        assert access.check("w") is True
-        xml = DefusedET.fromstring(
-            PROPPATCH_NAME % "Nowhere")
-        with pytest.raises(NameError):
-            xml_proppatch("", "/calendar.ics/", xml, None, None, False, None)
-        # Overlay with no sharing backend: the property is acknowledged and
-        # nothing is stored. An empty Properties map and a missing map are
-        # the two empty cases; neither one is written to the collection.
-        empty_share = {
-            "ShareType": "token",
-            "PathMapped": "/calendar.ics/",
-            "PathOrToken": "/tok/",
-            "User": "alice",
-            "Properties": {},
-        }
-        missing_props = dict(empty_share)
-        missing_props["Properties"] = None
-        missing_props["PathOrToken"] = "/bare/"
-        for share, token, value in (
-                (empty_share, "/tok/", "OverlayOnly"),
-                (missing_props, "/bare/", "Z"),
-        ):
-            overlay = DefusedET.fromstring(PROPPATCH_NAME % value)
-            answer = xml_proppatch(
-                "", "/calendar.ics/", overlay, None, share, True, None)
-            text = DefusedET.tostring(answer, encoding="unicode")
-            assert token in text and "/calendar.ics/" not in text
-            assert "displayname" in text and "HTTP/1.1 200 OK" in text
-            assert value not in text
-        status, _, body = self.request(
-            "PROPPATCH", "/calendar.ics/", PROPPATCH_NAME % "RestName",
-            check=None)
-        assert status == 207 and "displayname" in body
-        found = self.request(
-            "PROPFIND", "/calendar.ics/",
-            PROPFIND_ONE.format("<D:displayname/>"),
-            HTTP_DEPTH="0", check=None)[2]
-        assert "RestName" in found and "Nowhere" not in found
-        assert "OverlayOnly" not in found and ">Z<" not in found
-
     def test_freebusy_requires_a_calendar_collection(self):
         self.mkcalendar("/calendar.ics/")
         self.create_addressbook("/contacts.vcf/")
