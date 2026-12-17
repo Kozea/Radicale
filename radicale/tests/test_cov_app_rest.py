@@ -19,12 +19,12 @@
 import builtins
 import csv
 import datetime
-import dateutil
 import importlib
 import json
 import logging
 import os
 
+import dateutil
 import defusedxml.ElementTree as DefusedET
 import pytest
 import vobject
@@ -41,9 +41,8 @@ from radicale.storage.multifilesystem import Collection
 from radicale.tests import BaseTest
 from radicale.tests.helpers import get_file_content
 from radicale.tests.test_cov_app import (ACCESS_FORBIDDEN, BAD_REQUEST,
-                                         PROPFIND_ONE,
-                                         SUBSCRIBED_MKCOL, Hook, _event,
-                                         _grant, _set_rights)
+                                         PROPFIND_ONE, SUBSCRIBED_MKCOL, Hook,
+                                         _event, _grant, _set_rights)
 
 EXPAND = (
     "<?xml version='1.0' encoding='utf-8'?>"
