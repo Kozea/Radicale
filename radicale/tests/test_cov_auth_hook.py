@@ -488,7 +488,7 @@ class TestImapOauthPamGaps(BaseTest):
         assert backend._login("a", "b") == "a"
 
     def test_oauth2_rejects_empty_credentials_and_accepts_one_character(self, monkeypatch, caplog):
-        pytest.importorskip("oauth2")
+        pytest.importorskip("requests")
         caplog.set_level(logging.WARNING)
         self.configure({"auth": {
             "type": "oauth2",
@@ -629,6 +629,7 @@ class TestLdapGaps(BaseTest):
         return ldap_auth, ldap_mod, modules, config
 
     def test_ldap2_security_modes_user_attribute_and_groups(self, caplog):
+        pytest.importorskip("ldap")
         from radicale.tests.test_auth_servers import _Ldap2State
 
         caplog.set_level(logging.DEBUG)
@@ -697,6 +698,7 @@ class TestLdapGaps(BaseTest):
             ldap_auth.Auth._ldap_attributes = []
 
     def test_ldap2_miss_duplicate_search_password_and_empty(self, caplog):
+        pytest.importorskip("ldap")
         from radicale.tests.test_auth_servers import _Ldap2State
 
         caplog.set_level(logging.WARNING)
@@ -742,6 +744,7 @@ class TestLdapGaps(BaseTest):
             ldap_auth.Auth._ldap_attributes = []
 
     def test_ldap2_member_search_replaces_attribute_groups(self):
+        pytest.importorskip("ldap")
         from radicale.tests.test_auth_servers import _Ldap2State
 
         state = _Ldap2State()
