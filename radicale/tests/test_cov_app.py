@@ -2198,13 +2198,10 @@ permissions: R
             "RRULE:FREQ=DAILY;COUNT=3\r\nSUMMARY:Cached\r\n"
             "END:VEVENT\r\nEND:VCALENDAR\r\n"))
 
-        class _Ex(datetime.datetime):
-            pass
-
         def subclass_exdate(vevent):
             if vevent.uid.value != "cached":
                 return
-            stamp = _Ex(2013, 3, 2, 10, 0, tzinfo=datetime.timezone.utc)
+            stamp = datetime.datetime(2013, 3, 2, 10, 0, tzinfo=datetime.timezone.utc)
             vevent.add("exdate").value = [stamp]
 
         monkeypatch.setattr(
