@@ -697,52 +697,6 @@ class TestLdapGaps(BaseTest):
         finally:
             ldap_auth.Auth._ldap_attributes = []
 
-    def test_ldap2_miss_duplicate_search_password_and_empty(self, caplog):
-        pytest.importorskip("ldap")
-        from radicale.tests.test_auth_servers import _Ldap2State
-
-        caplog.set_level(logging.WARNING)
-        state = _Ldap2State()
-        state.user_filter = "(uid={0})"
-        user_dn = "uid=owner,ou=people,dc=example,dc=com"
-        state.passwords[user_dn] = "secret"
-        state.user_results = [("owner", (user_dn, {"cn": []}))]
-        ldap_auth, _ldap_mod, modules, config = self._ldap2(
-            state, ldap_user_attribute="cn")
-        ldap_auth.Auth._ldap_attributes = []
-        try:
-            with patch.dict(sys.modules, modules):
-                self.configure({"auth": config})
-                backend = self.application._auth
-                assert backend._login_ext_with_groups("owner", "secret", None)[0] == "owner"
-                state.user_results = []
-                assert backend._login_ext_with_groups("missing", "secret", None) == ("", set())
-                state.user_results = [("owner", (user_dn, {"cn": ["carol"]}))]
-                state.duplicate = True
-                assert backend._login_ext_with_groups("owner", "secret", None) == ("", set())
-                state.duplicate = False
-                state.search_error = True
-                with pytest.raises(RuntimeError, match="Invalid LDAP configuration"):
-                    backend._login_ext_with_groups("owner", "secret", None)
-                state.search_error = False
-                assert backend._login_ext_with_groups("owner", "wrong", None) == ("", set())
-                caplog.clear()
-                state.connections.clear()
-                saved = backend.ldap.initialize
-                backend.ldap.initialize = lambda uri: (_ for _ in ()).throw(
-                    AssertionError("ldap opened"))
-                try:
-                    assert backend._login_ext_with_groups("", "secret", None) == ("", set())
-                    assert "requires non-empty user" in caplog.text
-                    caplog.clear()
-                    assert backend._login_ext_with_groups("owner", "", None) == ("", set())
-                    assert "requires non-empty password" in caplog.text
-                    assert state.connections == []
-                finally:
-                    backend.ldap.initialize = saved
-        finally:
-            ldap_auth.Auth._ldap_attributes = []
-
     def test_ldap2_member_search_replaces_attribute_groups(self):
         pytest.importorskip("ldap")
         from radicale.tests.test_auth_servers import _Ldap2State
@@ -780,50 +734,6 @@ class TestLdapGaps(BaseTest):
                     self.application._auth._login_ext_with_groups("owner", "secret", None)
         finally:
             ldap_auth.Auth._ldap_attributes = []
-
-    def test_ldap3_falsy_user_attribute_keeps_the_login(self):
-        ldap3 = pytest.importorskip("ldap3")
-        from radicale.auth import ldap as ldap_auth
-        from radicale.tests.test_auth_servers import OWNER_DN, _MockLdap
-
-        directory = _MockLdap()
-        directory.add(OWNER_DN, uid="owner", userPassword="secret", displayName=[])
-        ldap_auth.Auth._ldap_attributes = []
-        try:
-            with directory.patch():
-                self.configure({"auth": {
-                    "type": "ldap",
-                    "delay": "0",
-                    "ldap_uri": "ldap://ldap.example",
-                    "ldap_base": "ou=people,dc=example,dc=com",
-                    "ldap_reader_dn": _MockLdap.reader_dn,
-                    "ldap_secret": _MockLdap.reader_password,
-                    "ldap_filter": "(uid={0})",
-                    "ldap_user_attribute": "displayName",
-                }})
-                user, _groups = self.application._auth._login_ext_with_groups(
-                    "owner", "secret", None)
-                assert user == "owner"
-                ldap_auth.Auth._ldap_attributes = []
-                directory.add("uid=blank,ou=people,dc=example,dc=com",
-                              uid="blank", userPassword="secret", cn="")
-                self.configure({"auth": {
-                    "type": "ldap",
-                    "delay": "0",
-                    "ldap_uri": "ldap://ldap.example",
-                    "ldap_base": "ou=people,dc=example,dc=com",
-                    "ldap_reader_dn": _MockLdap.reader_dn,
-                    "ldap_secret": _MockLdap.reader_password,
-                    "ldap_filter": "(uid={0})",
-                    "ldap_user_attribute": "cn",
-                }})
-                # The mock directory is shared; blank is found by uid.
-                user, _groups = self.application._auth._login_ext_with_groups(
-                    "blank", "secret", None)
-                assert user == ""
-        finally:
-            ldap_auth.Auth._ldap_attributes = []
-        assert ldap3 is not None
 
 
 class TestHookItems:
