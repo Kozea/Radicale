@@ -367,6 +367,7 @@ def test_sanitize_copies_dtstart_value_param_onto_converted_exdate():
     assert exdate.params.get("VALUE") == ["DATE-TIME"]
 
 
+@pytest.mark.skipif(utils.vobject_supports_period(), reason="vobject > 0.9.9 does support PERIOD")
 def test_sanitize_rejects_period_when_vobject_cannot_round_trip():
     """This vobject build parses PERIOD but cannot serialize it."""
     items = read_components(get_file_content(
@@ -1055,7 +1056,7 @@ def test_empty_infinite_rule_and_unanchored_todo_do_not_match():
         _Events(), _time_range("20130101T000000Z", "20130102T000000Z"),
         "VEVENT", None) is False
 
-    class _Todo:
+    class _Todo(vobject.base.Component):
         rruleset = True
         contents = {}
 
