@@ -306,6 +306,9 @@ class Worker:
                            sub.id, sys.exc_info()[0].__name__)  # type: ignore
             status = 0
         if 200 <= status < 300:
+            logger.info("[push] delivered a push message to subscription "
+                        "%s (status %d, content=%s property=%s)",
+                        sub.id, status, content, property_)
             self._record(self.store.record_success, sub.id)
             return
         if status in (404, 410):
