@@ -24,7 +24,6 @@ import os
 import pickle
 import shutil
 import socket
-import tempfile
 import wsgiref.util
 from io import BytesIO
 
@@ -32,7 +31,7 @@ import pytest
 
 import radicale
 import radicale.sharing as sharing_pkg
-from radicale import pathutils, sharing
+from radicale import sharing
 from radicale.log import logger
 from radicale.sharing import common
 from radicale.sharing import csv as csv_sharing
