@@ -2525,6 +2525,7 @@ def _thread_result(target):
 
 def test_server_compat_constants_when_socket_names_are_missing():
     """Missing socket names take the Windows fallback, then stay unset."""
+    pytest.importorskip("cheroot")
     import radicale.server_cheroot as server_cheroot
     names = ("EAI_ADDRFAMILY", "EAI_NODATA", "EAI_NONAME", "IPPROTO_IPV6")
     saved_attrs = {}
@@ -2871,6 +2872,7 @@ def test_hypercorn_bind_falls_back_when_lookup_fails_or_is_empty(monkeypatch, ca
 
 
 def test_hypercorn_warns_on_protocol_and_runs_until_released(tmp_path, monkeypatch, caplog):
+    pytest.importorskip("hypercorn")
     import asyncio
     caplog.set_level(logging.INFO)
     logger.setLevel(logging.INFO)
@@ -2925,6 +2927,7 @@ def test_hypercorn_warns_on_protocol_and_runs_until_released(tmp_path, monkeypat
 
 
 def test_cheroot_utf8_ipv6_ssl_and_errors(tmp_path, monkeypatch, caplog):
+    pytest.importorskip("cheroot")
     import radicale.server_cheroot as server_cheroot
     caplog.set_level(logging.INFO)
     logger.setLevel(logging.DEBUG)
@@ -3055,6 +3058,7 @@ def test_cheroot_utf8_ipv6_ssl_and_errors(tmp_path, monkeypatch, caplog):
 
 
 def test_cheroot_serve_joins_when_shutdown_socket_is_absent(tmp_path, monkeypatch):
+    pytest.importorskip("cheroot")
     import radicale.server_cheroot as server_cheroot
     port = _free_port()
     started = threading.Event()

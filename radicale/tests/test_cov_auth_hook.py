@@ -488,6 +488,7 @@ class TestImapOauthPamGaps(BaseTest):
         assert backend._login("a", "b") == "a"
 
     def test_oauth2_rejects_empty_credentials_and_accepts_one_character(self, monkeypatch, caplog):
+        pytest.importorskip("oauth2")
         caplog.set_level(logging.WARNING)
         self.configure({"auth": {
             "type": "oauth2",
