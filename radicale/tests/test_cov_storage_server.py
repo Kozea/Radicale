@@ -94,7 +94,7 @@ def _restore_process_state():
     log.LOG_CONDITION_TOKEN.update(saved_tokens)
 
 
-def _silence_traces(monkeypatch):
+def _silence_traces(monkeypatch) -> List:
     """Return messages ``logger.trace`` would emit while debug is disabled."""
     calls: List[str] = []
     logger.setLevel(logging.ERROR)
@@ -155,7 +155,7 @@ def _free_port():
         sock.close()
 
 
-def _http_get(port, path="/", timeout=5):
+def _http_get(port, path="/", timeout=5) -> tuple[int, bytes]:
     last: Optional[BaseException] = None
     for _ in range(50):
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
@@ -1312,7 +1312,7 @@ def test_verify_sharing_exception_exits(monkeypatch, caplog, tmp_path):
 # --- storage ----------------------------------------------------------------
 
 
-def _capture_traces(monkeypatch):
+def _capture_traces(monkeypatch) -> List:
     calls: List[str] = []
     logger.setLevel(logging.DEBUG)
 
@@ -1326,7 +1326,7 @@ def _capture_traces(monkeypatch):
     return calls
 
 
-def _record_debug(monkeypatch):
+def _record_debug(monkeypatch) -> List:
     calls: List[str] = []
 
     def debug(msg, *args, **kwargs):
