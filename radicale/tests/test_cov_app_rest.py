@@ -35,14 +35,13 @@ import radicale.app.report as report_module
 from radicale import pathutils, xmlutils
 from radicale.app.base import Access
 from radicale.app.propfind import xml_propfind_response
-from radicale.app.proppatch import xml_proppatch
 from radicale.item import Item
 from radicale.log import logger
 from radicale.storage.multifilesystem import Collection
 from radicale.tests import BaseTest
 from radicale.tests.helpers import get_file_content
 from radicale.tests.test_cov_app import (ACCESS_FORBIDDEN, BAD_REQUEST,
-                                         PROPFIND_ONE, PROPPATCH_NAME,
+                                         PROPFIND_ONE,
                                          SUBSCRIBED_MKCOL, Hook, _event,
                                          _grant, _set_rights)
 
