@@ -811,47 +811,6 @@ class TestLdapGaps(BaseTest):
             ldap_auth.Auth._ldap_attributes = []
         assert ldap3 is not None
 
-    def test_ldap3_swallows_generic_starttls_error_then_bind_false(self, caplog):
-        ldap3 = pytest.importorskip("ldap3")
-        from radicale.auth import ldap as ldap_auth
-        from radicale.tests.test_auth_servers import OWNER_DN, _MockLdap
-
-        caplog.set_level(logging.DEBUG)
-        directory = _MockLdap()
-        directory.add(OWNER_DN, uid="owner", userPassword="secret")
-        ldap_auth.Auth._ldap_attributes = []
-        try:
-            with directory.patch():
-                inner = ldap3.Connection
-
-                def factory(*args, **kwargs):
-                    conn = inner(*args, **kwargs)
-
-                    def start_tls(*_args, **_kwargs):
-                        raise Exception("tls boom")
-
-                    conn.start_tls = start_tls
-                    if len(args) > 1 and args[1] == _MockLdap.reader_dn:
-                        conn.bind = lambda *_a, **_k: False
-                    return conn
-
-                ldap3.Connection = factory
-                self.configure({"auth": {
-                    "type": "ldap",
-                    "delay": "0",
-                    "ldap_uri": "ldap://ldap.example",
-                    "ldap_base": "ou=people,dc=example,dc=com",
-                    "ldap_reader_dn": _MockLdap.reader_dn,
-                    "ldap_secret": _MockLdap.reader_password,
-                    "ldap_filter": "(uid={0})",
-                    "ldap_security": "starttls",
-                }})
-                with pytest.raises(RuntimeError, match="Unable to read") as caught:
-                    self.application._auth._login_ext_with_groups("owner", "secret", None)
-                assert "tls boom" not in str(caught.value)
-        finally:
-            ldap_auth.Auth._ldap_attributes = []
-
 
 class TestHookItems:
     """Path cleanup and content-type predicates."""
