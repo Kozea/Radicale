@@ -410,7 +410,7 @@ class TestMultiFileSystem(BaseTest):
         assert call_count < item_count
 
     @pytest.mark.skipif(not shutil.which("flock"), reason="flock command not found")
-    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() == logging.INFO, reason="requires loglevel DEBUG")
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() >= logging.INFO, reason="requires loglevel DEBUG")
     def test_hook_placeholders_PUT(self, caplog) -> None:
         """Run hook and check placeholders via debug log: PUT"""
         caplog.set_level(logging.DEBUG)
@@ -434,7 +434,7 @@ class TestMultiFileSystem(BaseTest):
         compare_dict(d, d_ref)
 
     @pytest.mark.skipif(not shutil.which("flock"), reason="flock command not found")
-    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() == logging.INFO, reason="requires loglevel DEBUG")
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() >= logging.INFO, reason="requires loglevel DEBUG")
     def test_hook_placeholders_DELETE(self, caplog) -> None:
         """Run hook and check placeholders via debug log: DELETE"""
         caplog.set_level(logging.DEBUG)
@@ -459,7 +459,7 @@ class TestMultiFileSystem(BaseTest):
         compare_dict(d, d_ref)
 
     @pytest.mark.skipif(not shutil.which("flock"), reason="flock command not found")
-    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() == logging.INFO, reason="requires loglevel DEBUG")
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() >= logging.INFO, reason="requires loglevel DEBUG")
     def test_hook_placeholders_MKCALENDAR(self, caplog) -> None:
         """Run hook and check placeholders via debug log: MKCALENDAR"""
         caplog.set_level(logging.DEBUG)
@@ -480,7 +480,7 @@ class TestMultiFileSystem(BaseTest):
         compare_dict(d, d_ref)
 
     @pytest.mark.skipif(not shutil.which("flock"), reason="flock command not found")
-    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() == logging.INFO, reason="requires loglevel DEBUG")
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() >= logging.INFO, reason="requires loglevel DEBUG")
     def test_hook_placeholders_MKCOL(self, caplog) -> None:
         """Run hook and check placeholders via debug log: MKCOL"""
         caplog.set_level(logging.DEBUG)
@@ -501,7 +501,7 @@ class TestMultiFileSystem(BaseTest):
         compare_dict(d, d_ref)
 
     @pytest.mark.skipif(not shutil.which("flock"), reason="flock command not found")
-    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() == logging.INFO, reason="requires loglevel DEBUG")
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() >= logging.INFO, reason="requires loglevel DEBUG")
     def test_hook_placeholders_PROPPATCH(self, caplog) -> None:
         """Run hook and check placeholders via debug log: PROPPATCH"""
         caplog.set_level(logging.DEBUG)
@@ -524,7 +524,7 @@ class TestMultiFileSystem(BaseTest):
         compare_dict(d, d_ref)
 
     @pytest.mark.skipif(not shutil.which("flock"), reason="flock command not found")
-    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() == logging.INFO, reason="requires loglevel DEBUG")
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() >= logging.INFO, reason="requires loglevel DEBUG")
     def test_hook_placeholders_MOVE(self, caplog) -> None:
         """Run hook and check placeholders via debug log: MOVE"""
         caplog.set_level(logging.DEBUG)

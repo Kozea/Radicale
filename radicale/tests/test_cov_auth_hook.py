@@ -25,6 +25,7 @@ from unittest.mock import patch
 
 import pytest
 
+import radicale
 from radicale.auth import AuthContext
 from radicale.hook import HookNotificationItem, HookNotificationItemTypes
 from radicale.tests import BaseTest
@@ -1152,6 +1153,7 @@ class TestEmailHookGaps(BaseTest):
         hook.notify(Calendarish())
         assert smtp.messages == []
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() >= logging.INFO, reason="requires loglevel DEBUG")
     def test_todo_upsert_and_delete_send_nothing(self, monkeypatch, caplog):
         caplog.set_level(logging.DEBUG)
         hook, smtp = self._hook(monkeypatch)

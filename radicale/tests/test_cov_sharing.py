@@ -24,13 +24,15 @@ import os
 import pickle
 import shutil
 import socket
+import tempfile
 import wsgiref.util
 from io import BytesIO
 
 import pytest
 
+import radicale
 import radicale.sharing as sharing_pkg
-from radicale import sharing
+from radicale import pathutils, sharing
 from radicale.log import logger
 from radicale.sharing import common
 from radicale.sharing import csv as csv_sharing
@@ -404,6 +406,7 @@ class TestSharingCoverage(BaseTest):
             assert backend.get_sharing_collection_by_map("") == {"mapped": False}
             assert "cannot provide any map" not in caplog.text
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_base_hooks_and_init_failures(self, caplog):
         # Features must be on, otherwise __init__ returns before _init_db.
         self._enable("none")
@@ -453,6 +456,7 @@ class TestSharingCoverage(BaseTest):
         assert odd.verify() is False
         assert "PROBLEM" in caplog.text
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() >= logging.INFO, reason="requires loglevel DEBUG")
     def test_verify_accepts_live_rows_and_rejects_bad_ones(self, caplog):
         self._enable("csv")
         collection = "/owner/covcal.ics/"
@@ -466,7 +470,8 @@ class TestSharingCoverage(BaseTest):
             self.configuration, rows=[valid_map, valid_token])
         assert checker.verify() is True
         assert "verification content successful" in caplog.text
-        assert "PathMapped exists" in caplog.text
+        if radicale.log.logger.getEffectiveLevel() < logging.INFO:
+            assert "PathMapped exists" in caplog.text
 
         def rejects(row, fragment):
             caplog.clear()
@@ -507,6 +512,7 @@ class TestSharingCoverage(BaseTest):
         assert self.application._sharing.verify() is False
         assert "not existing" in caplog.text
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_csv_backend_edges(self, caplog):
         self._enable("csv")
         backend = self.application._sharing
@@ -656,6 +662,7 @@ class TestSharingCoverage(BaseTest):
             pickle.dump((version, row), handle)
         return path
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_files_backend_edges(self, caplog):
         self._enable("files")
         backend = self.application._sharing
@@ -1097,6 +1104,7 @@ class TestSharingCoverage(BaseTest):
             }, check=400)
         assert "Internal Error" in answer
 
+    @pytest.mark.skipif(not pathutils.path_supports_symlink(tempfile.mkdtemp()), reason="TEMP is not supporting symlink (used here to detect vfat which is not supporting 'chmod')")
     def test_api_update_delete_toggle_results(self, caplog):
         self._enable("csv")
         collection = "/owner/covcal.ics/"
@@ -1631,6 +1639,7 @@ class TestSharingCoverage(BaseTest):
         assert grouped["PathMapped"] == collection
         assert os.path.isfile(stored_file) is False
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() >= logging.INFO, reason="requires loglevel DEBUG")
     def test_csv_create_and_write_failures_keep_the_file(self, caplog, monkeypatch):
         """A database that refuses to be created stays disabled.
 
@@ -1714,7 +1723,8 @@ class TestSharingCoverage(BaseTest):
         monkeypatch.setattr(csv_sharing.csv, "DictReader", _ShortRows)
         caplog.clear()
         assert backend._load_csv(backend._sharing_db_file) is False
-        assert "incompatible" in caplog.text
+        if radicale.log.logger.getEffectiveLevel() < logging.INFO:
+            assert "incompatible" in caplog.text
 
 
 @contextlib.contextmanager

@@ -206,6 +206,7 @@ class TestApplicationLimits(BaseTest):
         with pytest.raises(RuntimeError, match="must not end with '/'"):
             self.configure({"server": {"script_name": "/radicale/"}})
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_unsafe_username_is_cleared(self, caplog) -> None:
         caplog.set_level(logging.INFO)
         self.configure({

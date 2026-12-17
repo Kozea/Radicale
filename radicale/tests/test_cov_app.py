@@ -27,12 +27,14 @@ import logging
 import os
 import socket
 import sys
+import tempfile
 import types
 import wsgiref.util
 from io import BytesIO
 
 import pytest
 
+import radicale
 import radicale.app as app_module
 import radicale.item as radicale_item
 from radicale import config as radicale_config
@@ -205,6 +207,7 @@ class TestCovApp(BaseTest):
         assert status == 302
         assert body == "Redirected to /.web"
 
+    @pytest.mark.skipif(not pathutils.path_supports_unicode(tempfile.mkdtemp()), reason="TEMP is not supporting unicode")
     def test_storage_without_unicode_forces_validation(self, monkeypatch):
         monkeypatch.setattr(pathutils, "path_supports_unicode", lambda _path: False)
         cases = (
@@ -239,6 +242,7 @@ class TestCovApp(BaseTest):
                 status, body = self.get(latin)
                 assert status == 200 and "BEGIN:VCALENDAR" in body
 
+    @pytest.mark.skipif(not pathutils.path_supports_unicode(tempfile.mkdtemp()), reason="TEMP is not supporting unicode")
     def test_path_character_classes_and_boundaries(self):
         _set_rights(
             self, "[all]\nuser: .*\ncollection: .*\npermissions: RrWw\n",
@@ -309,6 +313,7 @@ class TestCovApp(BaseTest):
             HTTP_DEPTH="1", check=None)
         assert status == 207 and "evt" in answer
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() >= logging.INFO, reason="requires loglevel DEBUG")
     def test_cookie_and_remote_host_are_logged_with_the_response(self, caplog):
         self.configure({"logging": {"request_header_on_debug": "True"}})
         caplog.set_level(logging.DEBUG)
@@ -353,6 +358,7 @@ class TestCovApp(BaseTest):
         status, _, body = self.request("FOO", "/calendar.ics/", check=None)
         assert status == 405 and body == METHOD_NOT_ALLOWED
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() >= logging.INFO, reason="requires loglevel DEBUG")
     def test_profiling_modes_and_concurrent_profiler(self, caplog, monkeypatch):
         caplog.set_level(logging.DEBUG)
         saved = radicale_config.PROFILING
@@ -500,6 +506,7 @@ class TestCovApp(BaseTest):
         assert status == 200 and body == ""
         assert headers.get("DAV")
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() >= logging.INFO, reason="requires loglevel DEBUG")
     def test_random_auth_and_response_delays(self, caplog):
         saved = os.environ.pop("PYTEST_VERSION", None)
         try:
@@ -529,6 +536,7 @@ class TestCovApp(BaseTest):
             if saved is not None:
                 os.environ["PYTEST_VERSION"] = saved
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() >= logging.INFO, reason="requires loglevel DEBUG")
     def test_non_xml_and_xml_log_matrix(self, caplog):
         self.mkcalendar("/calendar.ics/")
         self.put("/calendar.ics/event.ics", _event())
@@ -607,6 +615,7 @@ class TestCovApp(BaseTest):
         assert status == 500 and body == SERVER_ERROR
         assert "Exception: storage exploded" in "\n".join(caplog.messages)
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_token_and_user_denial_messages(self, caplog):
         _set_rights(self, "[cal]\nuser: .*\ncollection: calendar\\.ics\npermissions: RrWw\n")
         caplog.set_level(logging.DEBUG)
@@ -620,6 +629,7 @@ class TestCovApp(BaseTest):
         assert status == 403 and body == ACCESS_FORBIDDEN
         assert "denied for 'alice'" in "\n".join(caplog.messages)
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() >= logging.INFO, reason="requires loglevel DEBUG")
     def test_from_auth_groups_attribute_error_still_succeeds(self, monkeypatch, caplog):
         caplog.set_level(logging.DEBUG)
         real_get = self.application.configuration.get
@@ -1058,6 +1068,7 @@ permissions: R
         assert "Bad PUT request content of" not in messages
         assert self.get("/calendar.ics/bad.ics", check=404)[0] == 404
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() >= logging.INFO, reason="requires loglevel DEBUG")
     def test_put_prepare_failures_size_and_create_error(self, monkeypatch, caplog):
         caplog.set_level(logging.DEBUG)
 
@@ -1692,6 +1703,7 @@ permissions: R
         assert "Failed to create predefined collection" in "\n".join(caplog.messages)
         assert self.get("/erin/cal.ics/", login="erin:secret", check=404)[0] == 404
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() >= logging.INFO, reason="requires loglevel DEBUG")
     def test_prepare_logs_and_calendar_metadata(self, monkeypatch, caplog):
         caplog.set_level(logging.DEBUG)
 
@@ -2535,6 +2547,7 @@ class TestCovAppSharing(BaseTest):
         assert "BEGIN:VCALENDAR" in self.get(
             "/owner/cal.ics/", login="owner:ownerpw")[1]
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_depth_filters_and_overlay_write_edges(self, monkeypatch, caplog):
         self.mkcalendar("/owner/cal.ics/", login="owner:ownerpw")
         self.put("/owner/cal.ics/event.ics", _event(summary="Listed"),

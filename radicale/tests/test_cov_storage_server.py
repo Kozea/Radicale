@@ -35,6 +35,7 @@ import ssl
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import xml.etree.ElementTree as ET
@@ -593,6 +594,7 @@ def test_rwlock_invalid_mode_flock_failure_and_broken_guarantee(tmp_path, monkey
     assert lock.locked == "r"
 
 
+@pytest.mark.skipif(not pathutils.path_is_collision_free_case_sensitive(tempfile.mkdtemp()), reason="TEMP is not case sensitive")
 def test_rename_exchange_success_inval_and_other_errno(tmp_path, monkeypatch):
     src = tmp_path / "src"
     dst = tmp_path / "dst"
@@ -1540,6 +1542,7 @@ def test_last_modified_without_props_and_mtime_resolution(tmp_path, monkeypatch,
     assert ":" in stamp
 
 
+@pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() >= logging.INFO, reason="requires loglevel DEBUG")
 @pytest.mark.parametrize(("delta", "phrase", "kind"), [
     (999999999999, "result: 1 ns", "info"),
     (0, "not successful", "skip"),
@@ -1850,6 +1853,7 @@ def test_delete_unsafe_missing_and_absent_cache(tmp_path):
     assert not os.path.exists(os.path.join(collection._filesystem_path, "event1.ics"))
 
 
+@pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() >= logging.INFO, reason="requires loglevel DEBUG")
 def test_discover_unsafe_paths_groups_and_skipped_names(tmp_path, monkeypatch, caplog):
     caplog.set_level(logging.DEBUG)
     storage_ = _storage(tmp_path)
@@ -1912,6 +1916,7 @@ def test_discover_unsafe_paths_groups_and_skipped_names(tmp_path, monkeypatch, c
     assert calls == []
 
 
+@pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() >= logging.INFO, reason="requires loglevel DEBUG")
 def test_get_boundaries_cache_reload_and_size(tmp_path, monkeypatch, caplog):
     caplog.set_level(logging.DEBUG)
     from radicale.storage.multifilesystem import get as storage_get

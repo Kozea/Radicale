@@ -26,6 +26,9 @@ import logging
 from datetime import datetime, timedelta
 from typing import List, Tuple
 
+import pytest
+
+import radicale
 from radicale.hook.email.scheduling import (build_itip_ics, build_itip_message,
                                             check_ownership, plan_messages)
 from radicale.tests import BaseTest
@@ -62,6 +65,7 @@ def _recipients(planned):
 
 
 class TestPlanMessages:
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_adding_one_attendee_notifies_only_the_new_attendee(self):
         old = _event([ALICE, BOB])
         new = _event([ALICE, BOB, CAROL])
@@ -289,6 +293,7 @@ class TestHookWiring(BaseTest):
             dtstart=start.strftime("%Y%m%dT%H%M%SZ"),
             dtend=(start + timedelta(hours=2)).strftime("%Y%m%dT%H%M%SZ"))
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_put_adding_one_attendee_dryrun_logs_only_the_new_attendee(self, caplog):
         caplog.set_level(logging.INFO)
         self.mkcalendar("/calendar.ics/", login="jeff:password")
@@ -515,6 +520,7 @@ class TestHookWiringLegacy(BaseTest):
                      "itip_enabled": "False",
                      "from_email": "jeff@example.com"}})
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_put_adding_one_attendee_uses_legacy_send_email(self, caplog):
         caplog.set_level(logging.INFO)
         self.mkcalendar("/calendar.ics/")
@@ -1021,6 +1027,7 @@ class TestHookWiringOrganizerIsUsername(BaseTest):
         return [log for log in caplog.messages
                 if "DRY-RUN send_scheduling_email / to_addresses" in log]
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_email_username_matching_organizer_sends(self, caplog):
         assert self._put_new_event("Jeff@Example.com:password", caplog) == [
             "Hook 'email': DRY-RUN send_scheduling_email / to_addresses=['alice@example.com']",

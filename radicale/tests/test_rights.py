@@ -21,11 +21,12 @@ Radicale tests with simple requests and rights.
 import datetime
 import logging
 import os
+import tempfile
 
 import pytest
 import vobject
 
-from radicale import xmlutils
+from radicale import pathutils, xmlutils
 from radicale.rights import from_file
 from radicale.tests import BaseTest
 from radicale.tests.helpers import (DefaultEncodingOpen, busy_event_uid,
@@ -149,6 +150,7 @@ permissions: R""")
         self._test_rights("from_file", "user@domain.test", "/tmp/", "r", 403)
         self._test_rights("from_file", "user@domain.test", "/other/", "r", 403)
 
+    @pytest.mark.skipif(not pathutils.path_supports_unicode(tempfile.mkdtemp()), reason="TEMP is not supporting unicode")
     @pytest.mark.parametrize("collection, encoding", [
         ("Łukasz-✨", "utf-8"),
         ("café", "utf-8"),
