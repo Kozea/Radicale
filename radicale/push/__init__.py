@@ -180,6 +180,7 @@ class Push:
         """
         if self.worker is None:
             return
+        logger.debug("[push] change of %r (%s)", path, kind)
         try:
             self.worker.enqueue(
                 pathutils.strip_path(pathutils.sanitize_path(path)), kind,
@@ -294,6 +295,10 @@ class Push:
         except ValueError as e:
             raise InvalidSubscription(str(e)) from None
         sub, new = self.store.upsert(sub)
+        logger.info("[push] %s subscription %s of %r on %r, triggers: "
+                    "content=%s property=%s, expires in %d s",
+                    "new" if new else "renewed", sub.id, user, sub.path,
+                    sub.content_depth, sub.property_depth, expires - now)
         return RegisterResult(201 if new else 204,
                               "%s/.push/%s" % (base_prefix, sub.id), expires)
 
