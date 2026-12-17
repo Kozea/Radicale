@@ -31,6 +31,7 @@ from typing import Iterable, Tuple, Union
 
 import pytest
 
+import radicale
 from radicale import pathutils, xmlutils
 from radicale.auth import BaseAuth, htpasswd
 from radicale.tests import BaseTest
@@ -536,6 +537,7 @@ class TestBaseAuthRequests(BaseTest):
         self._test_htpasswd("plain", "ign:ign\ntmp:bepo")
 
     # login cache successful
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_htpasswd_login_cache_successful_plain(self, caplog) -> None:
         caplog.set_level(logging.INFO)
         self.configure({"auth": {"cache_logins": "True"}})

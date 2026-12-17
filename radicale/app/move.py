@@ -79,6 +79,8 @@ class ApplicationPartMove(ApplicationBase):
                 "r" not in access.parent_permissions):
             return httputils.NOT_ALLOWED
         to_path = pathutils.sanitize_path(to_url.path)
+        if logger.isEnabledFor(logging.DEBUG):
+            logger.trace("check to_path %r for compliance to %r", to_path, self._validate_path_value)
         if not app_base._check_path_format(self._storage, to_path, self._validate_path_value):
             logger.warning("request contains invalid path: %r (not compliant to %r)", to_path, self._validate_path_value)
             return httputils.BAD_REQUEST
@@ -98,6 +100,7 @@ class ApplicationPartMove(ApplicationBase):
                 to_permissions_filter = share['Permissions']
         to_access = Access(self._rights, to_user, set([]), to_path, to_permissions_filter)
         if not to_access.check("w"):
+            logger.notice("MOVE request %r -> %r: missing write permission", path, to_path)
             return httputils.NOT_ALLOWED
 
         with self._storage.acquire_lock("w", user, path=path, request="MOVE", to_path=to_path, actor=actor):
@@ -118,6 +121,7 @@ class ApplicationPartMove(ApplicationBase):
             to_collection = next(iter(
                 self._storage.discover(to_parent_path)), None)
             if not to_collection:
+                logger.error("MOVE request %r -> %r: target is not a collection", path, to_path)
                 return httputils.CONFLICT
             assert isinstance(to_collection, storage.BaseCollection)
             assert item.collection is not None

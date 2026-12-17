@@ -434,7 +434,7 @@ permissions: RrWw""")
         path = "/calendar.ics/broken-vevent.ics"
         self.put(path, event, check=400)
 
-    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() == logging.INFO, reason="requires loglevel DEBUG")
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() >= logging.INFO, reason="requires loglevel DEBUG")
     def test_add_event_broken_hexdump(self, caplog) -> None:
         """Add a broken event with hexdump."""
         self.configure({"logging": {"bad_put_request_content": True}})
@@ -3966,6 +3966,7 @@ END:VCALENDAR
         event = get_file_content("event_timezone_seconds.ics")
         self.put("/calendar.ics/event.ics", event)
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_logging_conditional_basic(self, caplog) -> None:
         caplog.set_level(logging.INFO)
         self.configure({"logging": {"request_header_on_debug": "False",
@@ -4012,6 +4013,7 @@ END:VCALENDAR
         self.put(path, event, remote_useragent='caldavsync', check=204)
         assert "Request content (log condition passed)" in "\n".join(caplog.messages)
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_logging_conditional_ip_included(self, caplog) -> None:
         self.configure({"logging": {"request_header_on_debug": "False",
                                     "request_content_on_debug": "False",
@@ -4044,6 +4046,7 @@ END:VCALENDAR
         self.put(path, event, check=204, remote_host='2001:db8::1')
         assert "Response header (log condition passed)" not in "\n".join(caplog.messages)
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_logging_conditional_report(self, caplog) -> None:
         caplog.set_level(logging.INFO)
         self.configure({"logging": {"request_header_on_debug": "False",
@@ -4065,6 +4068,7 @@ END:VCALENDAR
 </C:calendar-query>""")
         assert "Response content (XML, log condition passed)" in "\n".join(caplog.messages)
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_logging_conditional_propfind(self, caplog) -> None:
         caplog.set_level(logging.INFO)
         self.configure({"logging": {"request_header_on_debug": "False",
@@ -4080,6 +4084,7 @@ END:VCALENDAR
         _, responses = self.propfind("/test/")
         assert "Response content (XML, log condition passed)" in "\n".join(caplog.messages)
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_logging_conditional_proppatch(self, caplog) -> None:
         caplog.set_level(logging.INFO)
         self.configure({"logging": {"request_header_on_debug": "False",
@@ -4096,6 +4101,7 @@ END:VCALENDAR
         _, responses = self.proppatch("/test/", proppatch)
         assert "Response content (XML, log condition passed)" in "\n".join(caplog.messages)
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_logging_conditional_mkcalendar(self, caplog) -> None:
         caplog.set_level(logging.INFO)
         self.configure({"logging": {"request_header_on_debug": "False",
@@ -4110,6 +4116,7 @@ END:VCALENDAR
         self.mkcalendar("/test/")
         assert "Request header (log condition passed)" in "\n".join(caplog.messages)
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_logging_conditional_mkcol(self, caplog) -> None:
         caplog.set_level(logging.INFO)
         self.configure({"logging": {"request_header_on_debug": "False",
@@ -4122,7 +4129,9 @@ END:VCALENDAR
         logging.info("\n*** check log condition: Request content (found)")
         caplog.clear()
         self.create_addressbook("/test/")
+        assert "Request content (XML, log condition passed)" in "\n".join(caplog.messages)
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_logging_conditional_regex_basic(self, caplog) -> None:
         caplog.set_level(logging.INFO)
         self.configure({"logging": {"request_header_on_debug": "False",

@@ -10337,7 +10337,7 @@ END:VCARD
         self._sharing_api_json("all", "info", check=404, login="owner:ownerpw", json_dict={})
 
     @pytest.mark.skipif(not shutil.which("flock"), reason="flock command not found")
-    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() == logging.INFO, reason="requires loglevel DEBUG")
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() >= logging.INFO, reason="requires loglevel DEBUG")
     def test_sharing_csv_storage_hook(self, caplog) -> None:
         """CSV sharing database with storage hook."""
         caplog.set_level(logging.DEBUG)

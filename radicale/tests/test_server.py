@@ -39,6 +39,7 @@ from urllib.error import HTTPError, URLError
 
 import pytest
 
+import radicale
 from radicale import config, server
 from radicale.tests import BaseTest
 from radicale.tests.helpers import (configuration_to_dict, get_file_content,
@@ -527,6 +528,7 @@ class TestBaseServerStandalone(BaseTest):
         assert "An exception occurred during item verification" not in caplog.text
         sys.argv = sys_argv_orig
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_standalone_wsgi_server_verify_item_broken2(self, caplog) -> None:
         """Test the internal server standalone: verify-item 'broken'"""
         from radicale import __main__
@@ -643,6 +645,7 @@ class TestBaseServerStandalone(BaseTest):
         __main__.run()
         sys.argv = sys_argv_orig
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_standalone_wsgi_server_verify_sharing_db_files(self, caplog) -> None:
         """Test the internal server standalone: verify-sharing 'files'"""
         from radicale import __main__
