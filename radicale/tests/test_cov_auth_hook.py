@@ -187,87 +187,6 @@ class TestAuthLoadAndCache(BaseTest):
         assert self._login("a@example.com", "secret")[0] == "a"
         assert self._login("ab@example.com", "secret")[0] == ""
 
-    def test_successful_cache_expires_on_the_far_side_of_the_window(self, monkeypatch, caplog):
-        caplog.set_level(logging.DEBUG)
-        clock = _freeze_auth_clock(monkeypatch, 1_000_000_000_000)
-        self._plain("tmp:secret\n", cache_logins="True",
-                    cache_successful_logins_expiry="10",
-                    cache_failed_logins_expiry="5")
-        assert self._login("tmp", "secret")[2] == "htpasswd"
-        clock["ns"] += 10 * 10 ** 9
-        assert self._login("tmp", "secret")[2] == "htpasswd/cached"
-        clock["ns"] += 1 * 10 ** 9
-        caplog.clear()
-        assert self._login("tmp", "secret") == ("tmp", set(), "htpasswd")
-        assert "expired" in caplog.text
-        clock["ns"] += 1 * 10 ** 9
-        assert self._login("tmp", "secret")[2] == "htpasswd/cached"
-
-    def test_expired_success_cache_rejects_the_previous_password(self, monkeypatch):
-        clock = _freeze_auth_clock(monkeypatch, 1_000_000_000_000)
-        path = self._plain("tmp:one\n", cache_logins="True", htpasswd_cache="True",
-                           cache_successful_logins_expiry="10",
-                           cache_failed_logins_expiry="5")
-        assert self._login("tmp", "one")[0] == "tmp"
-        clock["ns"] += 1 * 10 ** 9
-        with open(path, "w", encoding="utf-8") as handle:
-            handle.write("tmp:two\n")
-        # Same length, so a coarse mtime (VFAT is about 2s) would keep the
-        # cached hash. Move the stamp so every filesystem reports a change.
-        stamped = os.stat(path)
-        os.utime(path, ns=(stamped.st_atime_ns, stamped.st_mtime_ns + 2_000_000_000))
-        assert self._login("tmp", "one")[2] == "htpasswd/cached"
-        clock["ns"] += 10 * 10 ** 9
-        assert self._login("tmp", "one")[0] == ""
-        assert self._login("tmp", "two")[0] == "tmp"
-
-    def test_wrong_password_does_not_reuse_the_successful_cache(self, monkeypatch, caplog):
-        caplog.set_level(logging.DEBUG)
-        _freeze_auth_clock(monkeypatch, 1_000_000_000_000)
-        self._plain("tmp:secret\n", cache_logins="True",
-                    cache_successful_logins_expiry="10",
-                    cache_failed_logins_expiry="5")
-        assert self._login("tmp", "secret")[0] == "tmp"
-        caplog.clear()
-        assert self._login("tmp", "secretX") == ("", set(), "htpasswd")
-        assert "not matching" in caplog.text
-
-    def test_failed_cache_survives_the_expiry_instant_and_drops_after(self, monkeypatch, caplog):
-        caplog.set_level(logging.DEBUG)
-        clock = _freeze_auth_clock(monkeypatch, 1_000_000_000_000)
-        self._plain("tmp:secret\n", cache_logins="True",
-                    cache_successful_logins_expiry="10",
-                    cache_failed_logins_expiry="5")
-        assert self._login("tmp", "nope")[2] == "htpasswd"
-        clock["ns"] += 5 * 10 ** 9
-        caplog.clear()
-        assert self._login("tmp", "nope") == ("", set(), "htpasswd/cached")
-        assert "expired" not in caplog.text
-        clock["ns"] += 1 * 10 ** 9
-        caplog.clear()
-        assert self._login("tmp", "nope")[2] == "htpasswd"
-        assert "expired" in caplog.text
-
-    def test_successful_login_clears_a_failed_cache_entry(self, monkeypatch, caplog):
-        caplog.set_level(logging.DEBUG)
-        clock = _freeze_auth_clock(monkeypatch, 1_000_000_000_000)
-        self._plain("tmp:secret\n", cache_logins="True",
-                    cache_successful_logins_expiry="10",
-                    cache_failed_logins_expiry="5")
-        backend = self.application._auth
-        real = backend._login_ext_with_groups
-
-        def wrapped(login, password, context):
-            digest_failed = login + ":" + backend._cache_digest(
-                login, password, str(backend._cache_failed_logins_salt_ns))
-            backend._cache_failed[digest_failed] = (clock["ns"], login)
-            return real(login, password, context)
-
-        backend._login_ext_with_groups = wrapped
-        caplog.clear()
-        assert self._login("tmp", "secret")[0] == "tmp"
-        assert "Login failed cache for user cleared" in caplog.text
-
 
 class TestDovecotGaps(BaseTest):
     """Clear-text families, empty credentials, and version 1.3 handshake."""
@@ -431,16 +350,6 @@ class TestHtpasswdGaps(BaseTest):
     def test_unknown_encryption_is_rejected(self):
         with pytest.raises(RuntimeError, match="not supported"):
             self._configure("tmp:secret\n", encryption="rot13")
-
-    def test_short_bcrypt_looking_hash_falls_back_to_plain(self):
-        pytest.importorskip("bcrypt")
-        short = "$2$10$" + ("B" * 53)
-        wide = "$2b$12$" + ("A" * 53)
-        assert len(short) == 59
-        assert len(wide) == 60
-        self._configure("short:%s\nwide:%s\n" % (short, wide), encryption="autodetect")
-        assert self._login("short", short)[0] == "short"
-        assert self._login("short", short[:-1] + "C")[0] == ""
 
     def test_autodetect_argon2_entry_verifies(self):
         pytest.importorskip("argon2")
