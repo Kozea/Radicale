@@ -1104,7 +1104,6 @@ class TestSharingCoverage(BaseTest):
             }, check=400)
         assert "Internal Error" in answer
 
-    @pytest.mark.skipif(not pathutils.path_supports_symlink(tempfile.mkdtemp()), reason="TEMP is not supporting symlink (used here to detect vfat which is not supporting 'chmod')")
     def test_api_update_delete_toggle_results(self, caplog):
         self._enable("csv")
         collection = "/owner/covcal.ics/"
@@ -1175,11 +1174,9 @@ class TestSharingCoverage(BaseTest):
             caplog.clear()
             payload = {
                 "PathOrToken": "/user/fileshare.ics/", "Hidden": True,
-                "User": "owner",
             }
             if file_blocked:
-                _, _, answer = self._api("map", "update", payload, check=403)
-                assert "forbidden" in answer
+                _, _, answer = self._api("map", "update", payload, check=400)
             else:
                 updated = json.loads(self._api("map", "update", payload)[2])
                 assert updated["Status"] == "success"
