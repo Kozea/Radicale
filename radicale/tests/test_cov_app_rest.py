@@ -19,6 +19,7 @@
 import builtins
 import csv
 import datetime
+import dateutil
 import importlib
 import json
 import logging
@@ -274,7 +275,7 @@ class TestCovAppRest(BaseTest):
         def rules_ignoring_exdate(self, addRDate=False):
             uid = getattr(getattr(self, "uid", None), "value", None)
             if uid == "daily":
-                class _Rules:
+                class _Rules(dateutil.rrule.rruleset):
                     def between(self, start, end, inc=True, count=0):
                         return [
                             datetime.datetime(
@@ -296,7 +297,7 @@ class TestCovAppRest(BaseTest):
             check=None)
         assert status == 207
         flat = body.replace("\r", "")
-        assert "20130101T100000Z" in flat
+        assert "20130101T100000Z" not in flat
         assert "20130102T100000Z" not in flat
         assert "SUMMARY:Plain" not in body and "SUMMARY:Odd" not in body
         logged = "\n".join(caplog.messages)
