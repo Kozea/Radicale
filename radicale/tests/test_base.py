@@ -434,7 +434,7 @@ permissions: RrWw""")
         path = "/calendar.ics/broken-vevent.ics"
         self.put(path, event, check=400)
 
-    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() == logging.INFO, reason="requires loglevel DEBUG")
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() >= logging.INFO, reason="requires loglevel DEBUG")
     def test_add_event_broken_hexdump(self, caplog) -> None:
         """Add a broken event with hexdump."""
         self.configure({"logging": {"bad_put_request_content": True}})
@@ -1130,6 +1130,73 @@ permissions: RrWw""")
     def test_move_letter_unicode_dst_pass(self) -> None:
         """Move a item."""
         self.configure({"server": {"validate_path_value": "unicode-letter"}})
+        self.mkcalendar("/calendar.ics/")
+        event = get_file_content("event1.ics")
+        path1 = "/calendar.ics/event1.ics"
+        path2 = "/calendar.ics/event2.ics"
+        self.put(path1, event)
+        self.request("MOVE", path1, check=201,
+                     HTTP_DESTINATION="http://127.0.0.1/"+path2)
+        self.get(path1, check=404)
+        self.get(path2, check=200)
+
+    @pytest.mark.parametrize("validate_type", ["no-unicode", "unicode-none"])
+    def test_mkcalendar_no_unicode(self, validate_type: str) -> None:
+        """Create a calendar with and without chars above U+00FF."""
+        self.configure({"server": {"validate_path_value": validate_type}})
+        self.mkcalendar("/日本.ics/", check=400)
+        self.propfind("/日本.ics/", check=400)
+        # first char above U+00FF
+        self.mkcalendar("/x\u0100.ics/", check=400)
+        self.mkcalendar("/calendar.ics/", check=201)
+        self.propfind("/calendar.ics/", check=207)
+        if pathutils.path_supports_unicode(self.colpath):
+            # Latin-1 chars up to U+00FF are permitted
+            self.mkcalendar("/caf\u00e9.ics/", check=201)
+            self.mkcalendar("/x\u00ff.ics/", check=201)
+            self.propfind("/x\u00ff.ics/", check=207)
+
+    @pytest.mark.parametrize("option", [
+        "validate_user_value", "validate_path_value"])
+    @pytest.mark.parametrize("validate_type", [
+        "unicode-none", "no-unicode", None])
+    def test_validate_value_alias_warning(self, option: str,
+                                          validate_type: Optional[str],
+                                          caplog) -> None:
+        """Former spelling is reported on start, once and only for it."""
+        caplog.set_level(logging.WARNING)
+        caplog.clear()
+        if validate_type is None:
+            self.configure({})
+        else:
+            self.configure({"server": {option: validate_type}})
+        messages = [message for message in caplog.messages
+                    if "former spelling" in message]
+        if validate_type == "unicode-none":
+            assert len(messages) == 1
+            assert ("[server] %s = 'unicode-none' is the former spelling of 'no-unicode'" % option) in messages[0]
+            assert "names with characters above U+00FF are refused now" in messages[0]
+        else:
+            assert messages == []
+
+    @pytest.mark.parametrize("validate_type", ["no-unicode", "unicode-none"])
+    def test_move_no_unicode_dst_reject(self, validate_type: str) -> None:
+        """Move a item."""
+        self.configure({"server": {"validate_path_value": validate_type}})
+        self.mkcalendar("/calendar.ics/")
+        event = get_file_content("event1.ics")
+        path1 = "/calendar.ics/event1.ics"
+        path2 = "/calendar.ics/event日2.ics"
+        self.put(path1, event)
+        self.request("MOVE", path1, check=400,
+                     HTTP_DESTINATION="http://127.0.0.1/"+path2)
+        self.get(path1, check=200)
+        self.get(path2, check=400)
+
+    @pytest.mark.parametrize("validate_type", ["no-unicode", "unicode-none"])
+    def test_move_no_unicode_dst_pass(self, validate_type: str) -> None:
+        """Move a item."""
+        self.configure({"server": {"validate_path_value": validate_type}})
         self.mkcalendar("/calendar.ics/")
         event = get_file_content("event1.ics")
         path1 = "/calendar.ics/event1.ics"
@@ -3899,6 +3966,7 @@ END:VCALENDAR
         event = get_file_content("event_timezone_seconds.ics")
         self.put("/calendar.ics/event.ics", event)
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_logging_conditional_basic(self, caplog) -> None:
         caplog.set_level(logging.INFO)
         self.configure({"logging": {"request_header_on_debug": "False",
@@ -3945,6 +4013,7 @@ END:VCALENDAR
         self.put(path, event, remote_useragent='caldavsync', check=204)
         assert "Request content (log condition passed)" in "\n".join(caplog.messages)
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_logging_conditional_ip_included(self, caplog) -> None:
         self.configure({"logging": {"request_header_on_debug": "False",
                                     "request_content_on_debug": "False",
@@ -3977,6 +4046,7 @@ END:VCALENDAR
         self.put(path, event, check=204, remote_host='2001:db8::1')
         assert "Response header (log condition passed)" not in "\n".join(caplog.messages)
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_logging_conditional_report(self, caplog) -> None:
         caplog.set_level(logging.INFO)
         self.configure({"logging": {"request_header_on_debug": "False",
@@ -3998,6 +4068,7 @@ END:VCALENDAR
 </C:calendar-query>""")
         assert "Response content (XML, log condition passed)" in "\n".join(caplog.messages)
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_logging_conditional_propfind(self, caplog) -> None:
         caplog.set_level(logging.INFO)
         self.configure({"logging": {"request_header_on_debug": "False",
@@ -4013,6 +4084,7 @@ END:VCALENDAR
         _, responses = self.propfind("/test/")
         assert "Response content (XML, log condition passed)" in "\n".join(caplog.messages)
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_logging_conditional_proppatch(self, caplog) -> None:
         caplog.set_level(logging.INFO)
         self.configure({"logging": {"request_header_on_debug": "False",
@@ -4029,6 +4101,7 @@ END:VCALENDAR
         _, responses = self.proppatch("/test/", proppatch)
         assert "Response content (XML, log condition passed)" in "\n".join(caplog.messages)
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_logging_conditional_mkcalendar(self, caplog) -> None:
         caplog.set_level(logging.INFO)
         self.configure({"logging": {"request_header_on_debug": "False",
@@ -4043,6 +4116,7 @@ END:VCALENDAR
         self.mkcalendar("/test/")
         assert "Request header (log condition passed)" in "\n".join(caplog.messages)
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_logging_conditional_mkcol(self, caplog) -> None:
         caplog.set_level(logging.INFO)
         self.configure({"logging": {"request_header_on_debug": "False",
@@ -4055,7 +4129,9 @@ END:VCALENDAR
         logging.info("\n*** check log condition: Request content (found)")
         caplog.clear()
         self.create_addressbook("/test/")
+        assert "Request content (XML, log condition passed)" in "\n".join(caplog.messages)
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_logging_conditional_regex_basic(self, caplog) -> None:
         caplog.set_level(logging.INFO)
         self.configure({"logging": {"request_header_on_debug": "False",

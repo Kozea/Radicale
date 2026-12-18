@@ -24,6 +24,7 @@ import contextlib
 import imaplib
 import logging
 import os
+import re
 import socket
 import ssl
 import sys
@@ -255,10 +256,32 @@ def _install_ldap2(state: _Ldap2State) -> types.ModuleType:
                 raise Timeout()
             if state.search_error:
                 raise Exception("search failed")
+            # Split "(&(...)(...))" into terms; values are escaped, so no
+            # nested parentheses can occur.
+            if filterstr.startswith("(&") and filterstr.endswith(")"):
+                terms = re.findall(r"\([^()]*\)", filterstr[2:-1])
+            else:
+                terms = [filterstr]
+            wildcard = state.user_filter.format("*")
             results = []
             for login, entry in state.user_results:
-                escaped = escape(login)
-                if filterstr == state.user_filter.format(escaped):
+                matched = []
+                for term in terms:
+                    if term == wildcard:
+                        # The wildcard part of the uniqueness check: any user matches.
+                        matched.append(True)
+                    elif term == state.user_filter.format(escape(login)):
+                        matched.append(True)  # the original login filter term
+                    else:
+                        m = re.fullmatch(r"\(([^=()]+)=([^()]*)\)", term)
+                        if not m:
+                            matched.append(False)
+                            break
+                        attr, value = m.groups()
+                        dn, attrs = entry
+                        values = attrs.get(attr, [])
+                        matched.append(any(escape(v.decode() if isinstance(v, bytes) else v) == value for v in values))
+                if matched and all(matched):
                     results.append(entry)
             if state.duplicate and results:
                 results.append(results[0])

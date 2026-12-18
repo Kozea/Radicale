@@ -374,7 +374,7 @@ prompt. Apply the following configuration:
 * Service name: `Radicale`
 * Application
   * Path: `C:\Path\To\Python\python.exe`
-  * Arguments: `--config C:\Path\To\Config`
+  * Arguments: `-m radicale --config C:\Path\To\Config`
 * I/O redirection
   * Error: `C:\Path\To\Radicale.log`
 
@@ -1039,8 +1039,10 @@ Available types are:
 * `none`
 * `minimal` (control and some special chars)
 * `unicode-letter` (unicode letters)
-* `no-unicode` (no unicode)
+* `no-unicode` (no character above U+00FF: Latin-1 characters such as `é` pass, the special chars of `minimal` are only checked if the storage cannot store them)
 * `strict` (reduced ASCII set)
+
+`no-unicode` is accepted since 3.9.4. `unicode-none` is an alias of it: up to 3.9.3 it was the only accepted spelling and behaved like `none`. Now users with a character above U+00FF in the name can no longer log in (`401`); set `none` to keep the former behaviour.
 
 Default: `minimal`
 
@@ -1053,8 +1055,10 @@ Validate path value content
 * `none`
 * `minimal` (control and some special chars)
 * `unicode-letter` (unicode letters)
-* `no-unicode` (no unicode)
+* `no-unicode` (no character above U+00FF: Latin-1 characters such as `é` pass, the special chars of `minimal` are only checked if the storage cannot store them)
 * `strict` (reduced ASCII set)
+
+`no-unicode` is accepted since 3.9.4. `unicode-none` is an alias of it: up to 3.9.3 it was the only accepted spelling and behaved like `none`. Now requests addressing an existing collection or item with a character above U+00FF in the name by its own URL are refused (`400`); set `none` to keep the former behaviour.
 
 Default: `minimal`
 
@@ -1518,6 +1522,10 @@ ldap_user_attribute = uid
 Even for simple filter setups, it is recommended to set it in order to get usernames exactly
 as they are stored in LDAP and to avoid inconsistencies in the upper-/lower-case spelling of the
 login names.
+
+The attribute used must contain exactly one value, and this value must uniquely identify the
+DN of the user. If this is not the case, authentication of the users affected by such an
+insecure LDAP configuration will fail.
 
 Since 3.9.3, cached logins use the username returned by LDAP. In earlier versions, only backend
 authentication would return the mapped username while cached authentications would use the cached

@@ -167,9 +167,8 @@ def xml_propfind_response(
         share_bday_automap = True
 
     if share:
-        # backmap
-        if uri.startswith(share['PathMapped']):
-            uri = str(share['PathOrToken']) + uri.removeprefix(share['PathMapped'])
+        # The share was selected because uri starts with PathMapped.
+        uri = str(share['PathOrToken']) + uri.removeprefix(share['PathMapped'])
         if share_bday_automap and uri.endswith(".vcf"):
             uri = uri.removesuffix(".vcf") + ".ics"
 
@@ -831,8 +830,7 @@ class ApplicationPartPropfind(ApplicationBase):
                                         logger.trace("PROPFIND: shared collection skipped (source existing): %r", uri)
                                     continue
                                 # backmap
-                                if uri.startswith(share['PathMapped']):
-                                    uri = str(share['PathOrToken']) + uri.removeprefix(share['PathMapped'])
+                                uri = str(share['PathOrToken']) + uri.removeprefix(share['PathMapped'])
                                 if share['Conversion'] == "bday" and uri.endswith(".vcf"):
                                     uri = uri.removesuffix(".vcf") + ".ics"
                                 if uri not in collection_uris:

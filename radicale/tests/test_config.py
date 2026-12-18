@@ -135,6 +135,19 @@ class TestConfig:
         assert "unsupported server type: 'nginx'" in str(e)
         assert "builtin|hypercorn|cheroot" in str(e)
 
+    @pytest.mark.parametrize("option", [
+        "validate_user_value", "validate_path_value"])
+    def test_validate_value_no_unicode(self, option: str) -> None:
+        configuration = config.load()
+        configuration.update({"server": {option: "no-unicode"}}, "test")
+        assert configuration.get("server", option) == "no-unicode"
+        # former spelling is an alias
+        configuration.update({"server": {option: "unicode-none"}}, "test")
+        assert configuration.get("server", option) == "no-unicode"
+        with pytest.raises(Exception) as exc_info:
+            configuration.update({"server": {option: "unicode"}}, "test")
+        assert "unsupported validation type: 'unicode'" in str(exc_info.value)
+
     def test_sharing_permit_create_map(self) -> None:
         configuration = config.load()
         assert configuration.get("sharing", "permit_create_map") == "false"

@@ -183,6 +183,10 @@ class Application(ApplicationPartDelete, ApplicationPartHead,
         # Format checks
         self._validate_user_value = configuration.get("server", "validate_user_value")
         self._validate_path_value = configuration.get("server", "validate_path_value")
+        for option in ("validate_user_value", "validate_path_value"):
+            value_raw = configuration.get_raw("server", option)
+            if isinstance(value_raw, str) and value_raw in config.VALIDATE_TYPES_ALIASES:
+                logger.warning("[server] %s = %r is the former spelling of %r. Up to 3.9.3 it behaved like 'none'; names with characters above U+00FF are refused now", option, value_raw, configuration.get("server", option))
         if not self._storage._supports_unicode:
             if self._validate_user_value not in ["strict", "no-unicode"]:
                 self._validate_user_value = "no-unicode"
@@ -422,29 +426,26 @@ class Application(ApplicationPartDelete, ApplicationPartHead,
             # Profiling end
             if self._profiling_per_request:
                 if profiler_active is True:
-                    if profiler is not None:
-                        # Profiling per request
-                        if time_delta_seconds < self._profiling_per_request_min_duration:
-                            logger.debug("Profiling data per request %s for %r%s: (suppressed because duration below minimum %.3f < %.3f)", request_method, unsafe_path, depthinfo, time_delta_seconds, self._profiling_per_request_min_duration)
-                        else:
-                            s = io.StringIO()
-                            s.write("**Profiling statistics BEGIN**\n")
-                            stats = pstats.Stats(profiler, stream=s).sort_stats('cumulative')
-                            stats.print_stats(self._profiling_top_x_functions)  # Print top X functions
-                            s.write("**Profiling statistics END**\n")
-                            if self._profiling_per_request_header:
-                                s.write("**Profiling request header BEGIN**\n")
-                                s.write(pprint.pformat(self._scrub_headers(environ)))
-                                s.write("\n**Profiling request header END**")
-                            if self._profiling_per_request_xml:
-                                if xml_request is not None:
-                                    s.write("\n**Profiling request content (XML) BEGIN**\n")
-                                    if xml_request is not None:
-                                        s.write(xml_request)
-                                    s.write("**Profiling request content (XML) END**")
-                            logger.info("Profiling data per request %s for %r%s:\n%s", request_method, unsafe_path, depthinfo, utils.textwrap_str(s.getvalue(), -1))
+                    assert profiler is not None
+                    # Profiling per request
+                    if time_delta_seconds < self._profiling_per_request_min_duration:
+                        logger.debug("Profiling data per request %s for %r%s: (suppressed because duration below minimum %.3f < %.3f)", request_method, unsafe_path, depthinfo, time_delta_seconds, self._profiling_per_request_min_duration)
                     else:
-                        logger.debug("Profiling data per request %s for %r%s: (suppressed because of no data)", request_method, unsafe_path, depthinfo)
+                        s = io.StringIO()
+                        s.write("**Profiling statistics BEGIN**\n")
+                        stats = pstats.Stats(profiler, stream=s).sort_stats('cumulative')
+                        stats.print_stats(self._profiling_top_x_functions)  # Print top X functions
+                        s.write("**Profiling statistics END**\n")
+                        if self._profiling_per_request_header:
+                            s.write("**Profiling request header BEGIN**\n")
+                            s.write(pprint.pformat(self._scrub_headers(environ)))
+                            s.write("\n**Profiling request header END**")
+                        if self._profiling_per_request_xml:
+                            if xml_request is not None:
+                                s.write("\n**Profiling request content (XML) BEGIN**\n")
+                                s.write(xml_request)
+                                s.write("**Profiling request content (XML) END**")
+                        logger.info("Profiling data per request %s for %r%s:\n%s", request_method, unsafe_path, depthinfo, utils.textwrap_str(s.getvalue(), -1))
                 else:
                     logger.info("Profiling data per request %s for %r%s: (not available because of concurrent running profiling request)", request_method, unsafe_path, depthinfo)
             elif self._profiling_per_request_method:
@@ -729,9 +730,9 @@ class Application(ApplicationPartDelete, ApplicationPartHead,
 
             # Profiling
             if self._profiling_per_request:
-                if profiler is not None:
-                    if profiler_active is True:
-                        profiler.disable()
+                if profiler_active is True:
+                    assert profiler is not None
+                    profiler.disable()
             elif self._profiling_per_request_method:
                 if profiler_active is True:
                     self.profiler_per_request_method[request_method].disable()
