@@ -68,10 +68,16 @@
 
 # validate user type
 # Value: none|minimal|unicode-letter|no-unicode|strict
+# no-unicode: no character above U+00FF, special chars of minimal are only
+#             checked if the storage cannot store them
+# (unicode-none is an alias of no-unicode, up to 3.9.3 it behaved like none)
 #validate_user_value = minimal
 
 # validate path value
 # Value: none|minimal|unicode-letter|no-unicode|strict
+# no-unicode: no character above U+00FF, special chars of minimal are only
+#             checked if the storage cannot store them
+# (unicode-none is an alias of no-unicode, up to 3.9.3 it behaved like none)
 #validate_path_value = minimal
 
 

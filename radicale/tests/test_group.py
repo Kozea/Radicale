@@ -182,7 +182,7 @@ permissions: RrWw
         self.mkcalendar("/user1/calendar.ics/", check=403,
                         login="user1:user1pw")
 
-    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() == logging.INFO, reason="requires loglevel DEBUG")
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() >= logging.INFO, reason="requires loglevel DEBUG")
     def test_htgroup_simple(self, caplog) -> None:
         caplog.set_level(logging.DEBUG)
         self._test_htgroup(htpasswd_content="tmp:bepo",
@@ -190,7 +190,7 @@ permissions: RrWw
         logs = caplog.messages
         assert len([log for log in logs if "Group memberships (htgroup) for user 'tmp': {'group'}" in log]) == 1
 
-    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() == logging.INFO, reason="requires loglevel DEBUG")
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() >= logging.INFO, reason="requires loglevel DEBUG")
     def test_htgroup_more_groups(self, caplog) -> None:
         caplog.set_level(logging.DEBUG)
         self._test_htgroup(htpasswd_content="tmp:bepo",
@@ -201,7 +201,7 @@ permissions: RrWw
                     or "Group memberships (htgroup) for user 'tmp': {'group1', 'group2'}" in log
                     ]) == 1
 
-    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() == logging.INFO, reason="requires loglevel DEBUG")
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() >= logging.INFO, reason="requires loglevel DEBUG")
     def test_htgroup_adjust_groups_no_cache(self, caplog) -> None:
         caplog.set_level(logging.DEBUG)
         self._test_htgroup(htpasswd_content="tmp:bepo",
@@ -224,7 +224,7 @@ permissions: RrWw
                     if "Group memberships (htgroup) for user 'tmp': {'group1'}" in log
                     ]) == 1
 
-    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() == logging.INFO, reason="requires loglevel DEBUG")
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() >= logging.INFO, reason="requires loglevel DEBUG")
     def test_htgroup_adjust_groups_with_cache(self, caplog) -> None:
         self.configure({"group": {"htgroup_cache": True}})
         caplog.set_level(logging.DEBUG)
@@ -248,7 +248,7 @@ permissions: RrWw
                     if "Group memberships (htgroup) for user 'tmp': {'group1'}" in log
                     ]) == 1
 
-    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() == logging.INFO, reason="requires loglevel DEBUG")
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() >= logging.INFO, reason="requires loglevel DEBUG")
     def test_htgroup_more_empty_groups(self, caplog) -> None:
         caplog.set_level(logging.DEBUG)
         self._test_htgroup(htpasswd_content="tmp:bepo",
@@ -259,7 +259,7 @@ permissions: RrWw
                     or "Group memberships (htgroup) for user 'tmp': {'group1', 'group2'}" in log
                     ]) == 1
 
-    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() == logging.INFO, reason="requires loglevel DEBUG")
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() >= logging.INFO, reason="requires loglevel DEBUG")
     def test_htgroup_more_users(self, caplog) -> None:
         caplog.set_level(logging.DEBUG)
         self._test_htgroup(htpasswd_content="tmp:bepo",
@@ -270,7 +270,7 @@ permissions: RrWw
                     or "Group memberships (htgroup) for user 'tmp': {'group1', 'group2'}" in log
                     ]) == 1
 
-    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() == logging.INFO, reason="requires loglevel DEBUG")
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() >= logging.INFO, reason="requires loglevel DEBUG")
     def test_htgroup_unauthenticated_user(self, caplog) -> None:
         caplog.set_level(logging.DEBUG)
         self._test_htgroup(htpasswd_content="tmp:bepo1",

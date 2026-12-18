@@ -92,6 +92,7 @@ all = [
        "flake8", "isort", "mypy",
        "py", "py_coverage",
        "py_loglevel_info", "py_radicale_loglevel_info", "py_radicale_loglevel_trace",
+       "py_radicale_loglevel_warning",
        "py_filesystem_vfat", "py_filesystem_vfat_utf8", "py_filesystem_hfsplus", "py_filesystem_ntfs",
        "js", "html5validator", "integ_test",
       ]
@@ -105,7 +106,7 @@ deps = [
     "pytest-cov",
     "python-ldap",
 ]
-commands = [["pytest", "-r", "s", "--log-level", "5", "--cov", "--cov-report=term", "--cov-report=xml", "."]]
+commands = [["pytest", "-r", "s", "--log-level", "5", "--cov", "--cov-report=term", "--cov-report=xml", { replace = "posargs", default = ["."], extend = true }]]
 
 [tool.tox.env.py_minimal]
 description = "Server: run 'pytest' (without extra modules)"
@@ -114,7 +115,7 @@ deps = [
     "pytest-cov",
     "waitress",
 ]
-commands = [["pytest", "-r", "s", "."]]
+commands = [["pytest", "-r", "s", { replace = "posargs", default = ["."], extend = true }]]
 
 [tool.tox.env.py]
 description = "Server: run 'pytest'"
@@ -122,7 +123,7 @@ extras = ["test"]
 deps = [
     "pytest",
 ]
-commands = [["pytest", "-r", "s", "."]]
+commands = [["pytest", "-r", "s", { replace = "posargs", default = ["."], extend = true }]]
 
 [tool.tox.env.py_loglevel_info]
 description = "Server: run 'pytest' with log level 'INFO'"
@@ -130,7 +131,7 @@ extras = ["test"]
 deps = [
     "pytest"
 ]
-commands = [["pytest", "-r", "s", "--log-level", "INFO", "."]]
+commands = [["pytest", "-r", "s", "--log-level", "INFO", { replace = "posargs", default = ["."], extend = true }]]
 
 [tool.tox.env.py_radicale_loglevel_info]
 description = "Server: run 'pytest' with radicale  on log level 'INFO'"
@@ -139,7 +140,16 @@ setenv = { PYTEST_RADICALE_LOGLEVEL = "info" }
 deps = [
     "pytest"
 ]
-commands = [["pytest", "-r", "s", "--log-level", "INFO", "."]]
+commands = [["pytest", "-r", "s", "--log-level", "INFO", { replace = "posargs", default = ["."], extend = true }]]
+
+[tool.tox.env.py_radicale_loglevel_warning]
+description = "Server: run 'pytest' with radicale  on log level 'WARNING'"
+extras = ["test"]
+setenv = { PYTEST_RADICALE_LOGLEVEL = "warning" }
+deps = [
+    "pytest"
+]
+commands = [["pytest", "-r", "s", "--log-level", "WARNING", { replace = "posargs", default = ["."], extend = true }]]
 
 [tool.tox.env.py_radicale_loglevel_trace]
 description = "Server: run 'pytest' with radicale  on log level 'TRACE'"
@@ -148,7 +158,7 @@ setenv = { PYTEST_RADICALE_LOGLEVEL = "trace" }
 deps = [
     "pytest"
 ]
-commands = [["pytest", "-r", "s", "--log-level", "5", "."]]
+commands = [["pytest", "-r", "s", "--log-level", "5", { replace = "posargs", default = ["."], extend = true }]]
 
 [tool.tox.env.py_filesystem_vfat]
 description = "Server: run 'pytest' with collection storage filesystem 'vfat' (on Linux)"
@@ -170,7 +180,7 @@ commands_pre = [
 setenv = { TEMP = "/tmp/vfat" }
 # pytest refuses a base temporary directory it does not own. This mount
 # reports one uid, so keep pytest's own tmp off it. Storage still uses TEMP.
-commands = [["pytest", "-r", "s", "--basetemp=/tmp/pytest-basetemp-vfat", "."]]
+commands = [[ "pytest", "-r", "s", "--basetemp=/tmp/pytest-basetemp-vfat", { replace = "posargs", default = ["."], extend = true }]]
 commands_post = [
     # umount image
     ["sudo", "/usr/bin/umount", "-d", "/tmp/vfat"],
@@ -200,7 +210,7 @@ commands_pre = [
 setenv = { TEMP = "/tmp/vfat-utf8" }
 # pytest refuses a base temporary directory it does not own. This mount
 # reports one uid, so keep pytest's own tmp off it. Storage still uses TEMP.
-commands = [["pytest", "-r", "s", "--basetemp=/tmp/pytest-basetemp-vfat-utf8", "."]]
+commands = [["pytest", "-r", "s", "--basetemp=/tmp/pytest-basetemp-vfat-utf8", { replace = "posargs", default = ["."], extend = true }]]
 commands_post = [
     # umount image
     ["sudo", "/usr/bin/umount", "-d", "/tmp/vfat-utf8"],
@@ -229,7 +239,7 @@ commands_pre = [
     ["sudo", "/usr/bin/mount", "-o", "loop,umask=000", "/tmp/hfsp.img", "/tmp/hfsp", "-t", "hfsplus"],
 ]
 setenv = { TEMP = "/tmp/hfsp" }
-commands = [["pytest", "-r", "s", "."]]
+commands = [["pytest", "-r", "s", { replace = "posargs", default = ["."], extend = true }]]
 commands_post = [
     # umount image
     ["sudo", "/usr/bin/umount", "-d", "/tmp/hfsp"],
@@ -259,7 +269,7 @@ commands_pre = [
 setenv = { TEMP = "/tmp/ntfs" }
 # pytest refuses a base temporary directory it does not own. This mount
 # reports one uid, so keep pytest's own tmp off it. Storage still uses TEMP.
-commands = [["pytest", "-r", "s", "--basetemp=/tmp/pytest-basetemp-ntfs", "."]]
+commands = [["pytest", "-r", "s", "--basetemp=/tmp/pytest-basetemp-ntfs", { replace = "posargs", default = ["."], extend = true }]]
 commands_post = [
     # umount image
     ["sudo", "/usr/bin/umount", "-d", "/tmp/ntfs"],

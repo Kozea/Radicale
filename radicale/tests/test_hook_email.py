@@ -27,6 +27,7 @@ from typing import Any, cast
 
 import pytest
 
+import radicale
 from radicale.tests import BaseTest
 from radicale.tests.helpers import get_file_content
 
@@ -96,6 +97,7 @@ permissions: RrWw""")
         return re.sub(r"DTEND;VALUE=DATE:\d{8}",
                       f"DTEND;VALUE=DATE:{new_date}", event)
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_add_event_with_future_end_date(self, caplog) -> None:
         caplog.set_level(logging.INFO)
         """Add an event."""
@@ -138,6 +140,7 @@ permissions: RrWw""")
         # Should have a log saying that no email is sent due to past end date
         assert len([log for log in logs if "Event end time is in the past, skipping notification for event: event1" in log]) == 1
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_delete_event_with_future_end_date(self, caplog) -> None:
         caplog.set_level(logging.INFO)
         """Delete an event."""
@@ -176,6 +179,7 @@ permissions: RrWw""")
         # Should have a log saying that no email is sent due to past end date
         assert len([log for log in logs if "Event end time is in the past, skipping notification for event: event1" in log]) == 1
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_delete_event_with_future_end_onlydate(self, caplog) -> None:
         caplog.set_level(logging.INFO)
         """Delete an event."""
@@ -214,6 +218,7 @@ permissions: RrWw""")
         # Should have a log saying that no email is sent due to past end date
         assert len([log for log in logs if "Event end time is in the past, skipping notification for event: event1" in log]) == 1
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_add_event_with_future_mass1_end_date(self, caplog) -> None:
         self.configure({"hook": {"type": "email",
                                  "mass_email": "True",
@@ -240,6 +245,7 @@ permissions: RrWw""")
         assert len([log for log in logs if "New event detected, sending notifications to all attendees: event1" in log]) == 1
         assert len([log for log in logs if "Hello everyone" in log]) == 1
 
+    @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_add_event_with_future_mass2_end_date(self, caplog) -> None:
         self.configure({"hook": {"type": "email",
                                  "mass_email": "True",

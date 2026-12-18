@@ -213,6 +213,32 @@ class Auth(auth.BaseAuth):
             user_dn = user_entry[0]
             logger.debug("_login2 found LDAP user DN %s", user_dn)
 
+            if self._ldap_user_attr:
+                # Attribute must be present exactly once; tolerate str values and
+                # missing attributes (e.g. hidden by ACLs).
+                attr_values = user_entry[1].get(self._ldap_user_attr) or []
+                if len(attr_values) != 1:
+                    logger.debug("_login2 ldap_user_attribute in DN '%s' does not contain exactly one value", user_dn)
+                    return auth.NO_LOGIN_NO_GROUPS
+                raw_value = attr_values[0]
+                user_attr_value = (raw_value.decode("utf-8") if isinstance(raw_value, (bytes, bytearray)) else str(raw_value))
+                wildcard_ldap_filter = self._ldap_filter.format('*')
+                logger.debug("_login2 wildcard_ldap_filter = '%s'", wildcard_ldap_filter)
+                res = conn.search_s(
+                    self._ldap_base,
+                    self.ldap.SCOPE_SUBTREE,
+                    filterstr="(&{0}({1}={2}))".format(
+                        wildcard_ldap_filter,
+                        self.ldap.filter.escape_filter_chars(self._ldap_user_attr),
+                        self.ldap.filter.escape_filter_chars(user_attr_value)),
+                    attrlist=['1.1']
+                )
+                # Ignore search continuation references, which have a None DN.
+                res_entries = [entry for entry in res if entry[0] is not None]
+                if len(res_entries) != 1:
+                    logger.debug("_login2 ldap_user_attr value '%s' does not uniquely identify DN '%s'", user_attr_value, user_dn)
+                    return auth.NO_LOGIN_NO_GROUPS
+
             """Let's collect the groups of the user."""
             groupDNs = []
             if self._ldap_groups_attr:
@@ -343,6 +369,38 @@ class Auth(auth.BaseAuth):
         user_entry = conn.response[0]
         user_dn = user_entry['dn']
         logger.debug("_login3 found LDAP user DN %s", user_dn)
+
+        if self._ldap_user_attr:
+            # Attribute must be present exactly once; tolerate list or scalar
+            # and missing attributes (e.g. hidden by ACLs).
+            attr_value = user_entry["attributes"].get(self._ldap_user_attr)
+            if attr_value is None:
+                logger.debug("_login3 ldap_user_attribute missing in DN '%s'", user_dn)
+                return auth.NO_LOGIN_NO_GROUPS
+            attr_values = attr_value if isinstance(attr_value, list) else [attr_value]
+            if len(attr_values) != 1:
+                logger.debug("_login3 ldap_user_attribute in DN '%s' does not contain exactly one value", user_dn)
+                return auth.NO_LOGIN_NO_GROUPS
+            user_attr_value = str(attr_values[0])
+            wildcard_ldap_filter = self._ldap_filter.format('*')
+            try:
+                conn.search(
+                    search_base=self._ldap_base,
+                    search_filter="(&{0}({1}={2}))".format(
+                        wildcard_ldap_filter,
+                        self.ldap3.utils.conv.escape_filter_chars(self._ldap_user_attr),
+                        self.ldap3.utils.conv.escape_filter_chars(user_attr_value)),
+                    search_scope=self.ldap3.SUBTREE,
+                    attributes=['1.1']
+                )
+            except Exception as e:
+                logger.error("_login3 LDAP search for %s=%s failed: %s", self._ldap_user_attr, user_attr_value, e)
+                return auth.NO_LOGIN_NO_GROUPS
+            # ldap3 already exposes only real entries via conn.entries;
+            # a missing or non-unique attribute value is not a login.
+            if len(conn.entries) != 1:
+                logger.debug("_login3 ldap_user_attr value '%s' does not uniquely identify DN '%s'", user_attr_value, user_dn)
+                return auth.NO_LOGIN_NO_GROUPS
 
         """Let's collect the groups of the user."""
         groupDNs = []
