@@ -30,9 +30,11 @@ Take a look at the class ``BaseAuth`` if you want to implement your own.
 
 """
 
+import errno
 import hashlib
 import os
 import secrets
+import socket
 import threading
 import time
 from collections import OrderedDict
@@ -73,6 +75,38 @@ REMOTE_ADDR_SOURCE: Sequence[str] = ("REMOTE_ADDR", "X-Remote-Addr")
 
 NO_LOGIN_NO_GROUPS: Tuple[str, set] = ("", set([]))
 NO_LOGIN: str = ""
+
+
+def caused_by_timeout(error: object) -> bool:
+    """Whether ``error``, or an exception it was raised from or while
+    handling, is a timeout of a socket or of the operating system
+    (``TimeoutError`` or any ``OSError`` with the error number ETIMEDOUT).
+
+    ``socket.timeout`` is ``TimeoutError`` only from Python 3.10 on.
+    Anything that is not an exception is no timeout.
+
+    The exception an error was raised from (``__cause__``) is followed, or
+    else the one that was being handled (``__context__``) unless it is
+    suppressed (``raise ... from None``). An exception that was being
+    handled further up the stack by unrelated code is such a context as
+    well and cannot be told apart.
+
+    """
+    seen: List[BaseException] = []
+    while isinstance(error, BaseException) and not any(error is e for e in seen):
+        if isinstance(error, (TimeoutError, socket.timeout)):
+            return True
+        if isinstance(error, OSError) and error.errno == errno.ETIMEDOUT:
+            return True
+        seen.append(error)
+        if error.__cause__ is not None:
+            error = error.__cause__
+        elif not error.__suppress_context__:
+            error = error.__context__
+        else:
+            break
+    return False
+
 
 DIGEST_TRUNCATION = 124
 
@@ -445,6 +479,19 @@ class BaseAuth:
 
         # override this method instead of _login() if user_groups is supported
         return (self._login_ext(login, password, context), set([]))
+
+    def _server_timeout_error(self, server: str, step: str, error: BaseException) -> TimeoutError:
+        """Exception to raise by a backend whose authentication server did
+        not answer in time: ``login()`` reports it as error of the backend,
+        not as failed login.
+
+        ``step`` says when, e.g. "while connecting" or "during the bind of
+        the user".
+
+        """
+        reason = str(error)
+        return TimeoutError("%s did not answer in time %s (server_timeout = %s)%s" % (
+            server, step, self._server_timeout or 0, ": " + reason if reason else ""))
 
     def _sleep_for_constant_exec_time(self, monotonic_ns_begin: int, admission_wait_ns: int = 0):
         """Sleep some time to reach a constant execution time for failed logins

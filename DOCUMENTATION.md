@@ -1417,29 +1417,34 @@ for the connections of clients to Radicale.
 
 With the `ldap3` module the value is rounded up to whole seconds once the
 connection is established. With the `python-ldap` module the limit applies to
-each LDAP operation as a whole, so there a slow answer is ended as well; a TLS
-handshake of an `ldaps://` connection may not be covered, depending on the
+each LDAP operation; an answer that starts and then stalls, and a TLS
+handshake of an `ldaps://` connection, may not be covered, depending on the
 LDAP library it is built with.
 
-A login that runs into the timeout fails, and the reason is logged as an
-error. Whether the request is answered as a failed login (`401`) or as an
-error (`500`) is the same as for any other failure to reach the server at
-that step:
+A login that runs into the timeout is not a failed login but an error of the
+authentication backend: the request is answered with `500`, and the error
+`auth/login permanent error of backend` names the server, the step of the
+login and `server_timeout`, e.g. `LDAP server ldap://... did not answer in
+time during the bind of the user (server_timeout = 10.0)`. The warning
+`Failed login attempt ... (ldap/error:perm:backend)` still follows it. With
+`ldap3` the step is not named if the timeout occurs while a connection is
+closed after its last step.
 
-* `imap`, `oauth2`: `401`
-* `ldap` with `ldap3`: `500` on connecting, on StartTLS and bind of the
-  reader and on the group search; `401` on the user search and on StartTLS
-  and bind of the user
-* `ldap` with `python-ldap`: `500` up to and including the group search,
-  `401` on the bind of the user
+As the login was not completed, nothing is stored in the cache of failed
+logins (`cache_logins`), so the next login with the same credentials asks the
+server again, and the padding of failed logins (`failed_auth_delay_min`) is
+neither applied nor raised. The answer is still delayed by `[auth] delay`
+and by `[server] delay_on_error`, like any other `500` of a login.
 
-Such a `401` counts as a failed login although the password was not checked:
-with `cache_logins` the same credentials are refused from the cache until
-`cache_failed_logins_expiry` has passed, even when the server answers again,
-and the padding of failed logins rises to the time waited. If that is more
-than `failed_auth_delay_max`, the padding rises to `failed_auth_delay_max`
-(unless `failed_auth_delay_learn_from_outliers` is off). A `500` is neither
-cached nor padded.
+Any other failure to reach the server is answered as before: `401`
+for `imap` and `oauth2`; for `ldap` with `ldap3` `401` at the user search and
+at StartTLS and bind of the user, `500` at the other steps; for `ldap` with
+`python-ldap` `401` at the bind of the user, `500` before it. So with `ldap`
+the answer depends on the step that is reached: a directory that only stalls
+at the bind of the user answers `500` for an existing user and `401` for an
+unknown one. A timeout of the operating system that ends the connection
+before `server_timeout` has passed, or while `server_timeout` is `0`, is
+reported like a timeout of `server_timeout`.
 
 With `ldap3` the group search also fails the request when the connection is
 lost, where it used to continue without the groups from that search.

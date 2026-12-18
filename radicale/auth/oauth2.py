@@ -81,6 +81,11 @@ class Auth(auth.BaseAuth):
             ):
                 return login
         except OSError as e:
+            if isinstance(e, requests.exceptions.Timeout) or auth.caused_by_timeout(e):
+                # requests reports a timeout while reading the body of the
+                # answer as ConnectionError, raised from the timeout
+                step = "while connecting" if isinstance(e, requests.exceptions.ConnectTimeout) else "during the token request"
+                raise self._server_timeout_error("OAuth2 server %s" % self._endpoint, step, e) from e
             logger.critical(
                 "Failed to authenticate against OAuth2 server %s: %s",
                 self._endpoint, e)
