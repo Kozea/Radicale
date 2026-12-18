@@ -473,7 +473,7 @@ class TestImapOauthPamGaps(BaseTest):
         class OkIMAP:
             error = imap_error
 
-            def __init__(self, host, port, ssl_context=None):
+            def __init__(self, host, port, ssl_context=None, timeout=None):
                 self.capabilities = ("AUTH=LOGIN",)
 
             def login(self, user, password):
@@ -504,7 +504,7 @@ class TestImapOauthPamGaps(BaseTest):
             def json(self):
                 return {"access_token": "token"}
 
-        def post(url, data=None, headers=None):
+        def post(url, data=None, headers=None, timeout=None):
             if not data or not data.get("username") or not data.get("password"):
                 raise AssertionError("empty oauth credentials")
             return Response()
