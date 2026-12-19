@@ -51,22 +51,22 @@ CONTAINS_TIMES = False
 # VTIMEZONE resolves to a pytz zone that is registered there, and later
 # recurrences in that zone keep the UTC offset of their first occurrence.
 # A later VTIMEZONE with the same TZID is ignored. The fix is proposed for
-# vobject 0.9.10 in py-vobject/vobject#155, and the VTIMEZONE generated for a
+# vobject 0.9.11 in py-vobject/vobject#155, and the VTIMEZONE generated for a
 # TZID without one is fixed in py-vobject/vobject#157.
 # vobject_supports_vcard4() is the vobject >= 1.0.0 check.
-VOBJECT_0_9_10 = Version(utils.package_version("vobject")) >= Version("0.9.10")
+VOBJECT_0_9_11 = Version(utils.package_version("vobject")) >= Version("0.9.11")
 HAS_PYTZ = importlib.util.find_spec("pytz") is not None
 xfail_issue2413_fallback = pytest.mark.xfail(
-    not VOBJECT_0_9_10 and HAS_PYTZ, raises=AssertionError,
-    reason="vobject < 0.9.10 registers pytz TZID fallbacks process-wide "
+    not VOBJECT_0_9_11 and HAS_PYTZ, raises=AssertionError,
+    reason="vobject < 0.9.11 registers pytz TZID fallbacks process-wide "
     "(#2413)")
 xfail_issue2413_registry = pytest.mark.xfail(
-    not VOBJECT_0_9_10, raises=AssertionError,
-    reason="vobject < 0.9.10 shares VTIMEZONE definitions process-wide "
+    not VOBJECT_0_9_11, raises=AssertionError,
+    reason="vobject < 0.9.11 shares VTIMEZONE definitions process-wide "
     "(#2413)")
 skipif_no_tzid_fallback = pytest.mark.skipif(
-    not VOBJECT_0_9_10 and not HAS_PYTZ,
-    reason="vobject < 0.9.10 resolves a TZID without VTIMEZONE only with "
+    not VOBJECT_0_9_11 and not HAS_PYTZ,
+    reason="vobject < 0.9.11 resolves a TZID without VTIMEZONE only with "
     "pytz")
 
 
