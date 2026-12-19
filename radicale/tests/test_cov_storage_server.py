@@ -3113,7 +3113,7 @@ class _ShiftingMatch:
 
 
 def test_set_level_trace_without_a_filter_emits_the_enabled_line():
-    calls: List[str] = []
+    calls: List[str] = []  # type: ignore[annotation-unchecked]
     original = logger.trace
 
     def trace(msg, *args, **kwargs):
@@ -3137,7 +3137,7 @@ def test_set_level_trace_without_a_filter_emits_the_enabled_line():
 
 def test_log_conditional_excluded_falls_through_when_debug_is_off():
     original = logger.trace
-    calls: List[str] = []
+    calls: List[str] = []  # type: ignore[annotation-unchecked]
 
     def trace(msg, *args, **kwargs):
         calls.append(msg % args if args else msg)
@@ -3201,7 +3201,7 @@ def test_log_conditional_excluded_falls_through_when_debug_is_off():
 
 
 def _capture_traces_direct():
-    calls: List[str] = []
+    calls: List[str] = []  # type: ignore[annotation-unchecked]
 
     def trace(msg, *args, **kwargs):
         try:
