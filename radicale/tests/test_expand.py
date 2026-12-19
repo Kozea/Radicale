@@ -26,14 +26,13 @@ Radicale tests with expand requests.
 import contextlib
 import importlib.util
 import os
-from datetime import datetime
 import re
+from datetime import datetime
 from typing import ClassVar, Iterator, List, Optional
 from unittest import mock
 from xml.etree import ElementTree
 
 import dateutil.rrule
-
 import pytest
 import vobject.icalendar
 from packaging.version import Version
