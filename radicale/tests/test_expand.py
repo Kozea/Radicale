@@ -23,20 +23,51 @@ Radicale tests with expand requests.
 
 """
 
+import contextlib
+import importlib.util
 import os
 from datetime import datetime
+import re
 from typing import ClassVar, Iterator, List, Optional
 from unittest import mock
 from xml.etree import ElementTree
 
 import dateutil.rrule
 
+import pytest
+import vobject.icalendar
+from packaging.version import Version
+
+from radicale import utils
 from radicale.log import logger
 from radicale.tests import BaseTest
 from radicale.tests.helpers import get_file_content
 
 ONLY_DATES = True
 CONTAINS_TIMES = False
+
+# Issue #2413: vobject up to 0.9.9 keeps one process-wide TZID map, and
+# the first registration wins. With pytz installed, a TZID without
+# VTIMEZONE resolves to a pytz zone that is registered there, and later
+# recurrences in that zone keep the UTC offset of their first occurrence.
+# A later VTIMEZONE with the same TZID is ignored. The fix is proposed for
+# vobject 0.9.10 in py-vobject/vobject#155, and the VTIMEZONE generated for a
+# TZID without one is fixed in py-vobject/vobject#157.
+# vobject_supports_vcard4() is the vobject >= 1.0.0 check.
+VOBJECT_0_9_10 = Version(utils.package_version("vobject")) >= Version("0.9.10")
+HAS_PYTZ = importlib.util.find_spec("pytz") is not None
+xfail_issue2413_fallback = pytest.mark.xfail(
+    not VOBJECT_0_9_10 and HAS_PYTZ, raises=AssertionError,
+    reason="vobject < 0.9.10 registers pytz TZID fallbacks process-wide "
+    "(#2413)")
+xfail_issue2413_registry = pytest.mark.xfail(
+    not VOBJECT_0_9_10, raises=AssertionError,
+    reason="vobject < 0.9.10 shares VTIMEZONE definitions process-wide "
+    "(#2413)")
+skipif_no_tzid_fallback = pytest.mark.skipif(
+    not VOBJECT_0_9_10 and not HAS_PYTZ,
+    reason="vobject < 0.9.10 resolves a TZID without VTIMEZONE only with "
+    "pytz")
 
 
 class TestExpandRequests(BaseTest):
@@ -363,6 +394,262 @@ permissions: RrWw""")
             CONTAINS_TIMES,
             1
         )
+
+    @contextlib.contextmanager
+    def _issue2413_tzid_map(self, *tzids: str) -> Iterator[None]:
+        """Isolate vobject's process-wide TZID map (issue #2413).
+
+        Snapshot the map, drop earlier entries for ``tzids`` so the order
+        of tests does not matter, and restore the map afterwards.
+        """
+        # getattr: "__tzidMap" written as an attribute here would be mangled
+        tzid_map = getattr(vobject.icalendar, "__tzidMap", None)
+        if tzid_map is None:
+            yield
+            return
+        with mock.patch.dict(tzid_map):
+            for tzid in tzids:
+                tzid_map.pop(tzid, None)
+            yield
+
+    @contextlib.contextmanager
+    def _issue2413_after_tzid_only_event(self) -> Iterator[None]:
+        """Store a TZID-only event first, in another calendar."""
+        with self._issue2413_tzid_map("America/Chicago"):
+            self.mkcalendar("/other/")
+            self.put("/other/event_issue2413_tzid_only.ics",
+                     get_file_content("event_issue2413_tzid_only.ics"))
+            yield
+
+    def _issue2413_matches(self, path: str, start: str, end: str) -> bool:
+        """Time-range query; use a window strictly inside the event, so
+        the item is parsed instead of answered from its cached range."""
+        _, responses = self.report(
+            path.rsplit("/", 1)[0] + "/", f"""
+            <C:calendar-query xmlns:D="DAV:"
+                xmlns:C="urn:ietf:params:xml:ns:caldav">
+              <D:prop><D:getetag/></D:prop>
+              <C:filter><C:comp-filter name="VCALENDAR">
+                <C:comp-filter name="VEVENT">
+                  <C:time-range start="{start}" end="{end}"/>
+                </C:comp-filter>
+              </C:comp-filter></C:filter>
+            </C:calendar-query>""")
+        return path in responses
+
+    @xfail_issue2413_fallback
+    def test_report_with_expand_property_dst_after_tzid_only_event(self) -> None:
+        """A TZID-only event must not freeze the DST start of a later
+        series that has its own VTIMEZONE (issue #2413)."""
+        with self._issue2413_after_tzid_only_event():
+            self._test_expand(
+                "event_issue2413_weekly_dst",
+                "20260222T000000Z",
+                "20260322T000000Z",
+                [
+                    "RECURRENCE-ID:20260223T150000Z",
+                    "RECURRENCE-ID:20260302T150000Z",
+                    "RECURRENCE-ID:20260309T140000Z",
+                    "RECURRENCE-ID:20260316T140000Z",
+                ],
+                [
+                    "DTSTART:20260223T150000Z",
+                    "DTSTART:20260302T150000Z",
+                    "DTSTART:20260309T140000Z",
+                    "DTSTART:20260316T140000Z",
+                ],
+                [
+                    "DTEND:20260223T160000Z",
+                    "DTEND:20260302T160000Z",
+                    "DTEND:20260309T150000Z",
+                    "DTEND:20260316T150000Z",
+                ],
+                CONTAINS_TIMES,
+                1
+            )
+
+    @xfail_issue2413_fallback
+    def test_report_with_expand_property_dst_end_after_tzid_only_event(self) -> None:
+        """As above, across the end of DST (issue #2413)."""
+        with self._issue2413_after_tzid_only_event():
+            self._test_expand(
+                "event_issue2413_weekly_dst_fall",
+                "20261018T000000Z",
+                "20261115T000000Z",
+                [
+                    "RECURRENCE-ID:20261019T140000Z",
+                    "RECURRENCE-ID:20261026T140000Z",
+                    "RECURRENCE-ID:20261102T150000Z",
+                    "RECURRENCE-ID:20261109T150000Z",
+                ],
+                [
+                    "DTSTART:20261019T140000Z",
+                    "DTSTART:20261026T140000Z",
+                    "DTSTART:20261102T150000Z",
+                    "DTSTART:20261109T150000Z",
+                ],
+                [
+                    "DTEND:20261019T150000Z",
+                    "DTEND:20261026T150000Z",
+                    "DTEND:20261102T160000Z",
+                    "DTEND:20261109T160000Z",
+                ],
+                CONTAINS_TIMES,
+                1
+            )
+
+    @skipif_no_tzid_fallback
+    @xfail_issue2413_fallback
+    def test_report_with_expand_property_tzid_only_recurring_dst(self) -> None:
+        """A recurring TZID-only event follows DST itself (issue #2413)."""
+        with self._issue2413_tzid_map("America/Chicago"):
+            self._test_expand(
+                "event_issue2413_tzid_only_weekly",
+                "20260222T000000Z",
+                "20260322T000000Z",
+                [
+                    "RECURRENCE-ID:20260223T150000Z",
+                    "RECURRENCE-ID:20260302T150000Z",
+                    "RECURRENCE-ID:20260309T140000Z",
+                    "RECURRENCE-ID:20260316T140000Z",
+                ],
+                [
+                    "DTSTART:20260223T150000Z",
+                    "DTSTART:20260302T150000Z",
+                    "DTSTART:20260309T140000Z",
+                    "DTSTART:20260316T140000Z",
+                ],
+                [
+                    "DTEND:20260223T160000Z",
+                    "DTEND:20260302T160000Z",
+                    "DTEND:20260309T150000Z",
+                    "DTEND:20260316T150000Z",
+                ],
+                CONTAINS_TIMES,
+                1
+            )
+
+    @xfail_issue2413_fallback
+    def test_report_time_range_dst_after_tzid_only_event(self) -> None:
+        """Time-range matches the real post-DST occurrence (issue #2413)."""
+        path = "/calendar.ics/event_issue2413_weekly_dst.ics"
+        with self._issue2413_after_tzid_only_event():
+            self.mkcalendar("/calendar.ics/")
+            self.put(path, get_file_content("event_issue2413_weekly_dst.ics"))
+            # 2026-03-16 09:00 CDT is 14:00 UTC
+            assert self._issue2413_matches(
+                path, "20260316T141500Z", "20260316T143000Z")
+            assert not self._issue2413_matches(
+                path, "20260316T151500Z", "20260316T153000Z")
+
+    @xfail_issue2413_registry
+    def test_report_time_range_same_tzid_different_vtimezone(self) -> None:
+        """Each item uses its own VTIMEZONE when two items define the
+        same TZID differently (issue #2413)."""
+        tzid = "Radicale/Issue2413"
+        template = get_file_content("event_issue2413_tzid_only.ics").replace(
+            "America/Chicago", tzid).replace(
+            "20261201T090000", "20260115T120000").replace(
+            "20261201T100000", "20260115T130000")
+        with self._issue2413_tzid_map(tzid):
+            self.mkcalendar("/test/")
+            for hours in (1, 2):
+                vtimezone = (
+                    f"BEGIN:VTIMEZONE\nTZID:{tzid}\nBEGIN:STANDARD\n"
+                    f"DTSTART:19700101T000000\nTZOFFSETFROM:+0{hours}00\n"
+                    f"TZOFFSETTO:+0{hours}00\nEND:STANDARD\n"
+                    f"END:VTIMEZONE\n")
+                event = template.replace(
+                    "BEGIN:VEVENT\n", vtimezone + "BEGIN:VEVENT\n").replace(
+                    "UID:event_issue2413_tzid_only",
+                    f"UID:issue2413-offset{hours}")
+                self.put(f"/test/issue2413-offset{hours}.ics", event)
+            for hours in (1, 2):
+                # 12:00 local is 11:00 UTC at +01:00 and 10:00 UTC at +02:00
+                assert self._issue2413_matches(
+                    f"/test/issue2413-offset{hours}.ics",
+                    f"20260115T{12 - hours:02}1500Z",
+                    f"20260115T{12 - hours:02}3000Z")
+
+    @skipif_no_tzid_fallback
+    @xfail_issue2413_registry
+    def test_report_time_range_tzid_only_after_vtimezone(self) -> None:
+        """A TZID-only event does not use another item's VTIMEZONE for the
+        same TZID (issue #2413)."""
+        vtimezone = (
+            "BEGIN:VTIMEZONE\nTZID:America/Chicago\nBEGIN:STANDARD\n"
+            "DTSTART:19700101T000000\nTZOFFSETFROM:+0100\n"
+            "TZOFFSETTO:+0100\nEND:STANDARD\nEND:VTIMEZONE\n")
+        event = get_file_content("event_issue2413_tzid_only.ics").replace(
+            "20261201T090000", "20260115T120000").replace(
+            "20261201T100000", "20260115T130000")
+        custom = event.replace(
+            "BEGIN:VEVENT\n", vtimezone + "BEGIN:VEVENT\n").replace(
+            "UID:event_issue2413_tzid_only", "UID:issue2413-custom")
+        with self._issue2413_tzid_map("America/Chicago"):
+            self.mkcalendar("/a/")
+            self.put("/a/issue2413-custom.ics", custom)
+            self.mkcalendar("/b/")
+            self.put("/b/event_issue2413_tzid_only.ics", event)
+            # 2026-01-15 12:00 CST is 18:00 UTC; +01:00 would give 11:00
+            assert self._issue2413_matches(
+                "/b/event_issue2413_tzid_only.ics",
+                "20260115T181500Z", "20260115T183000Z")
+
+    @skipif_no_tzid_fallback
+    @pytest.mark.parametrize("zone, start, end, utc_start, utc_end", [
+        # 1995 US rules: DST from April 2 to October 29
+        ("America/Chicago", "19950715T120000", "19950715T130000",
+         "19950715T171500Z", "19950715T173000Z"),
+        ("America/Chicago", "19951030T120000", "19951030T130000",
+         "19951030T181500Z", "19951030T183000Z"),
+        # southern hemisphere, daylight time on January 1
+        ("Australia/Sydney", "19900301T120000", "19900301T130000",
+         "19900301T011500Z", "19900301T013000Z"),
+        # Israel 2022: DST started on March 25, the last onset of the
+        # 2019-2022 last-Friday rule
+        ("Asia/Jerusalem", "20220325T120000", "20220325T130000",
+         "20220325T091500Z", "20220325T093000Z"),
+    ])
+    def test_report_time_range_single_tzid_only_event(
+            self, zone: str, start: str, end: str,
+            utc_start: str, utc_end: str) -> None:
+        """A single TZID-only event, read back from storage, keeps the
+        zone's offset for its date (issue #2413). With vobject 1.0.0 this
+        also needs the generated VTIMEZONE fix, py-vobject/vobject#157."""
+        path = "/calendar.ics/event_issue2413_tzid_only.ics"
+        event = get_file_content("event_issue2413_tzid_only.ics").replace(
+            "America/Chicago", zone).replace(
+            "20261201T090000", start).replace("20261201T100000", end)
+        with self._issue2413_tzid_map(zone):
+            self.mkcalendar("/calendar.ics/")
+            self.put(path, event)
+            assert self._issue2413_matches(path, utc_start, utc_end)
+
+    @skipif_no_tzid_fallback
+    def test_tzid_only_event_stored_vtimezone(self) -> None:
+        """The VTIMEZONE stored for a TZID-only event keeps its name and
+        the 02:00 local DST transitions (issue #2413)."""
+        with self._issue2413_after_tzid_only_event():
+            _, answer = self.get("/other/event_issue2413_tzid_only.ics")
+        assert "DTSTART;TZID=America/Chicago:20261201T090000" in answer
+        assert "TZID:America/Chicago" in answer
+        assert "DTSTART:20071104T020000" in answer
+        assert "DTSTART:20070311T020000" in answer
+
+    def test_put_tzid_that_is_not_a_zone(self) -> None:
+        """TZIDs that name no zone are stored unchanged, without a
+        VTIMEZONE (issue #2413)."""
+        self.mkcalendar("/test/")
+        for i, tzid in enumerate(("America", "x" * 300, "Nope/Zone")):
+            event = get_file_content("event_issue2413_tzid_only.ics").replace(
+                "America/Chicago", tzid).replace(
+                "UID:event_issue2413_tzid_only", "UID:issue2413-%d" % i)
+            self.put("/test/issue2413-%d.ics" % i, event)
+            _, answer = self.get("/test/issue2413-%d.ics" % i)
+            unfolded = re.sub(r"\r?\n[ \t]", "", answer)
+            assert "DTSTART;TZID=%s:20261201T090000" % tzid in unfolded
+            assert "BEGIN:VTIMEZONE" not in unfolded
 
     def test_report_with_expand_property_max_occur(self) -> None:
         """Test report with expand property too many vevents"""
