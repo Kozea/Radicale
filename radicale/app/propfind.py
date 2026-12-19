@@ -33,6 +33,7 @@ from radicale import (httputils, pathutils, rights, sharing, storage, types,
 from radicale.app.base import Access, ApplicationBase
 from radicale.hook.email.scheduling import owner_addresses
 from radicale.log import logger
+from radicale.push import xml as push_xml
 
 
 def xml_propfind(
@@ -232,6 +233,19 @@ def xml_propfind_response(
                     continue
                 if clark_tag not in props:
                     props.append(clark_tag)
+
+    # Stricter than OPTIONS: no push properties for anonymous requests,
+    # shared paths, free-busy or write only access. As for PROPFIND itself,
+    # a tagged collection needs "r" and an untagged one (a principal) "R".
+    push_kind = self._push.capable_kind(item)
+    if push_kind and (
+            not user or freebusy_only or share or not rights.intersect(
+                raw_permissions, "r" if collection.tag else "R")):
+        push_kind = None
+    push_tags = ["{%s}%s" % (push_xml.NS, n) for n in
+                 ("transports", "topic", "supported-triggers")]
+    if push_kind and propname:
+        props = [*props, *push_tags]
 
     if propname and me_card_available:
         props = [*props, xmlutils.make_clark(xmlutils.ME_CARD_PROPERTY)]
@@ -485,6 +499,24 @@ def xml_propfind_response(
         elif tag == xmlutils.make_clark("C:max-resource-size"):
             # RFC4791#5.2.5
             element.text = str(max_resource_size)
+        elif self._push.enabled and tag in push_tags:
+            try:
+                if not push_kind:
+                    is404 = True
+                elif tag == push_tags[0]:
+                    assert self._push.vapid_keys is not None
+                    element = push_xml.transports_element(
+                        self._push.vapid_keys.public_key_b64url)
+                elif tag == push_tags[1]:
+                    element.text = self._push.topic_for(collection.path)
+                else:
+                    element = push_xml.supported_triggers_element(push_kind)
+            except Exception:
+                # Push must never change the status of a request.
+                logger.error("Cannot build the push property %r", tag,
+                             exc_info=True)
+                element = ET.Element(tag)
+                is404 = True
         elif is_collection:
             if tag == xmlutils.make_clark("D:getcontenttype"):
                 if is_leaf:

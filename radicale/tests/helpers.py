@@ -30,16 +30,39 @@ import hashlib
 import logging
 import os
 import re
+import tempfile
 import uuid
 from typing import IO, Any
 
+import pytest
+
 from radicale import config, types
+from radicale.push import vapid
 
 EXAMPLES_FOLDER: str = os.path.join(os.path.dirname(__file__), "static")
 
 
 def get_file_path(file_name: str) -> str:
     return os.path.join(EXAMPLES_FOLDER, file_name)
+
+
+def skip_without_hard_links() -> None:
+    """Skip the test when the temporary folder has no hard links.
+
+    The VAPID key is published with ``os.link``, so push cannot start in
+    the storage folder there. Pytest's own ``tmp_path`` is not checked: the
+    filesystem tox environments keep it off that filesystem.
+    """
+    with tempfile.TemporaryDirectory() as folder:
+        source = os.path.join(folder, "source")
+        with open(source, "w"):
+            pass
+        try:
+            os.link(source, os.path.join(folder, "link"))
+        except OSError as e:
+            if e.errno not in vapid.NO_HARD_LINKS:
+                raise
+            pytest.skip("the temporary folder does not support hard links")
 
 
 def get_file_content(file_name: str) -> str:

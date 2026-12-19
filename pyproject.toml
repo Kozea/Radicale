@@ -34,6 +34,8 @@ dependencies = [
     "defusedxml",
     "passlib>=1.9.6",
     "vobject>=0.9.6",
+    "pywebpush>=2.5.0; python_version>='3.10'",
+    "py-vapid>=1.9.6; python_version>='3.10'",
 ]
 
 

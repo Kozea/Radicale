@@ -22,7 +22,8 @@ import os
 from http import client
 
 from radicale import httputils, types
-from radicale.app.base import ApplicationBase
+from radicale.app.base import Access, ApplicationBase
+from radicale.log import logger
 
 
 class ApplicationPartOptions(ApplicationBase):
@@ -34,6 +35,14 @@ class ApplicationPartOptions(ApplicationBase):
             "Allow": ", ".join(
                 name[3:] for name in dir(self) if name.startswith("do_")),
             "DAV": httputils.DAV_HEADERS}
+        if user and self._push.enabled:
+            try:
+                if Access(self._rights, user, user_groups, path).check("r"):
+                    headers["DAV"] += ", webdav-push"
+            except Exception:
+                # Push must never change the status of a request.
+                logger.error("Cannot decide on advertising webdav-push",
+                             exc_info=True)
         if 'PYTEST_VERSION' in os.environ and 'PYTEST_RADICALE_RAISE_GENERIC_ERROR' in os.environ:
             # trigger special test case
             raise ValueError('PYTEST_RADICALE_RAISE_GENERIC_ERROR')

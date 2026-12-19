@@ -21,12 +21,12 @@ import re
 import sys
 import unicodedata
 import xml.etree.ElementTree as ET
-from typing import Optional, Union
+from typing import FrozenSet, Optional, Tuple, Union
 from urllib.parse import unquote
 
 from radicale import (auth, config, group, hook, httputils, item, log,
-                      pathutils, rights, sharing, storage, types, utils, web,
-                      xmlutils)
+                      pathutils, push, rights, sharing, storage, types, utils,
+                      web, xmlutils)
 from radicale.log import logger
 from radicale.rights import intersect
 
@@ -177,6 +177,27 @@ class ApplicationBase:
     _validate_user_value: str
     _validate_path_format: str
     _hook: hook.BaseHook
+    _push: push.Push
+
+    def _push_dont_notify(self, environ: types.WSGIEnviron, user: str
+                          ) -> Tuple[bool, FrozenSet[str]]:
+        """Read ``Push-Dont-Notify``; call before taking the storage lock."""
+        try:
+            return self._push.parse_dont_notify(
+                environ.get("HTTP_PUSH_DONT_NOTIFY"), user)
+        except Exception:
+            logger.error("[push] cannot read Push-Dont-Notify", exc_info=True)
+            return False, frozenset()
+
+    def _push_notify(self, dont_notify: Tuple[bool, FrozenSet[str]],
+                     kind: str, *paths: str) -> None:
+        """Tell the push subscribers of collections ``paths`` of a change.
+
+        Call after the change succeeded. ``Push.notify`` never raises.
+
+        """
+        for path in paths:
+            self._push.notify(path, kind, dont_notify[1], dont_notify[0])
 
     def _readable_me_card_uid(self, user: str, user_groups: set, path: str) -> Optional[str]:
         """Return the UID of a readable My Card target under the storage lock."""
@@ -212,6 +233,7 @@ class ApplicationBase:
         self._validate_user_value = configuration.get("server", "validate_user_value")
         self._validate_path_value = configuration.get("server", "validate_path_value")
         self._hook = hook.load(configuration)
+        self._push = push.load(configuration, self._storage, self._rights)
 
     def _read_xml_request_body(self,
                                environ: types.WSGIEnviron,

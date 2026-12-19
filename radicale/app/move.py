@@ -103,6 +103,7 @@ class ApplicationPartMove(ApplicationBase):
             logger.notice("MOVE request %r -> %r: missing write permission", path, to_path)
             return httputils.NOT_ALLOWED
 
+        dont_notify = self._push_dont_notify(environ, actor)
         with self._storage.acquire_lock("w", user, path=path, request="MOVE", to_path=to_path, actor=actor):
             item = next(iter(self._storage.discover(path)), None)
             if not item:
@@ -111,8 +112,14 @@ class ApplicationPartMove(ApplicationBase):
                     not to_access.check("w", item)):
                 return httputils.NOT_ALLOWED
             if isinstance(item, storage.BaseCollection):
-                return self._move_collection(item, path, to_path, access,
-                                             shared)
+                answer = self._move_collection(item, path, to_path, access,
+                                               shared)
+                if answer[0] == client.CREATED:
+                    self._push_notify(
+                        dont_notify, "content", path,
+                        pathutils.parent_path(path),
+                        pathutils.parent_path(to_path))
+                return answer
 
             to_item = next(iter(self._storage.discover(to_path)), None)
             if isinstance(to_item, storage.BaseCollection):
@@ -157,6 +164,8 @@ class ApplicationPartMove(ApplicationBase):
                     logger.warning(
                         "Bad MOVE request on %r: %s", path, e, exc_info=True)
                     return httputils.BAD_REQUEST
+            self._push_notify(dont_notify, "content",
+                              item.collection.path, to_collection.path)
             return client.NO_CONTENT if to_item else client.CREATED, {}, None, None
 
     def _move_collection(self, collection: storage.BaseCollection, path: str,

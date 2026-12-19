@@ -756,6 +756,25 @@ _(>= 3.7.0)_
 
 Verification of local sharing database
 
+##### --push-rotate-key
+
+_(>= 3.9.4)_
+
+Replace the WebDAV-Push VAPID key, then exit. Each distinct push target of
+the unexpired registrations gets a message that tells the client to register
+again; it is sent with the old key. Then all registrations are removed (they
+are bound to the old key) and a new key is written. The old key is kept as
+`vapid_private.pem.old` in the `.Radicale.push` folder of the storage; a
+second rotation overwrites that file. The number of clients told is printed,
+and a warning is logged that a running server keeps the old key until it is
+restarted. A failed message is logged and the rotation goes on. It exits with
+a non-zero status if push is not enabled or on an error.
+
+Stop Radicale before the rotation and start it again after it: a running
+server keeps the old key in memory, and a client that registers meanwhile
+registers for the old key. If the command is interrupted before the new key
+is written, run it again.
+
 ##### -C|--config <file>
 
 Load one or more specified config file(s)
@@ -2708,6 +2727,139 @@ The following event has been updated.
     
 This is an automated message. Please do not reply.
 ```
+
+#### [push]
+
+The options of WebDAV-Push (https://bitfire.at/webdav-push) support.
+It needs the `pywebpush` and `py_vapid` libraries. Radicale depends on
+them on Python 3.10 and later. On Python 3.9 they are not installed and
+push stays off.
+
+With push on, `OPTIONS` adds `webdav-push` to the `DAV` header for an
+authenticated user with read access to the path. `PROPFIND` returns the
+properties `P:transports` (the VAPID public key), `P:topic` and
+`P:supported-triggers` (namespace `https://bitfire.at/webdav-push`) on
+calendars, address books and principals, when asked for them by name or
+with `propname`. The `OPTIONS` header is a hint based on the rights of
+the path. The properties are authoritative and are withheld in addition
+for anonymous, write-only, free-busy-only and token-shared access.
+
+A client registers by sending a `POST` with a `P:push-register` body to a
+calendar, an address book or a principal that it may read, with the same
+rights as for the push properties above. The answer is `201` for a new
+registration and `204` when the same user registers the same push URL
+again on the same collection. It carries a `Location`
+(the path `<base_prefix>/.push/<id>`) and an `Expires` date, which is the
+requested date, or 30 days if there is none or the requested date is already
+in the past, and never later than `max_lifetime` from now. A client removes its
+registration with `DELETE` on that `Location` (`204`; `403` for another user's
+registration; `404` if unknown or expired).
+A user may hold 50 registrations and a collection may hold 50; registering
+the same push URL again on the same collection still works at the limit,
+because it replaces the old one. Expired registrations do not count. Over the
+limit the request is refused with `P:invalid-subscription`.
+Refusals are `403` with the precondition `P:invalid-subscription`,
+`P:push-not-available` or `P:no-supported-trigger`. If the registrations
+cannot be stored, or any other unexpected error happens while registering,
+the answer is `P:push-not-available`; a failed removal is `500`. The cause
+is logged.
+
+The push resource of a registration is checked against server-side request
+forgery: it must be an `https` URL without credentials, and its host must
+resolve only to public addresses. Loopback, link-local (such as the cloud
+metadata address `169.254.169.254`), private, unspecified, multicast and
+reserved addresses are refused with `P:invalid-subscription`, unless
+`allow_private_targets` is on. The check is repeated when a message is sent,
+and the connection is refused when it reaches a non-public address.
+
+A change made through `PUT`, `DELETE`, `PROPPATCH`, `MKCOL`, `MKCALENDAR` or
+`MOVE` queues a message, for the triggers a registration asked for only. A
+`PROPPATCH` of a share overlay changes no collection and sends nothing. Content
+updates are always depth 1: a request for depth 0 is registered as 1.
+
+A request header `Push-Dont-Notify` leaves registrations out of the message
+for that request. `*` alone leaves all out. A list of registration URLs leaves
+out those of the user's own registrations; the first 32 distinct well-formed
+ids are read, and ids of other users count toward the 32. `*` mixed with URLs
+is ignored, as is a quoted `"*"`. Another write to the same collection within
+the merge delay still notifies.
+
+Before a message is sent, the rights of the user who registered are checked
+again, with the groups saved at registration. A user who lost the right gets no
+message, and the registration stays. Only the rights are evaluated: the server
+does not check that the user still exists or still belongs to the saved groups.
+A user who was removed or disabled, or removed from a group, keeps receiving
+content messages (they carry the sync token only, no data) until the
+registration expires, when the rights rules still grant the read. A client can
+remove the registration, or `--push-rotate-key` drops all of them.
+
+A registration stores the property names of its `property-update` trigger, but
+they are not used to filter: any `PROPPATCH` of the collection sends a property
+message to every registration that asked for property updates.
+
+Known limits: 
+- a shared collection cannot be subscribed. 
+- Deleting a principal does not notify the registrations below it. 
+- A registration stays on its path after a `MOVE` or `DELETE` of the collection, so a calendar created there later inherits it. 
+- A message still waiting for the merge delay is lost at shutdown. 
+- The sync token of a message costs a full listing of the collection.
+
+Messages are sent by a background thread, so a push service never delays a
+request and the server must run threads (uWSGI needs `--enable-threads`). Once its name is resolved, a push service gets 10 seconds per network
+operation and 20 seconds in all to answer (name resolution is not limited).
+Redirects are not followed and proxy settings of the environment are
+ignored. An answer of `404` or `410` removes the registration. A failure
+without answer, `429` and `5xx` is retried after 30 seconds, 2 minutes and
+10 minutes (a `Retry-After` of `429` or `503` is used when longer); other
+failures are not retried. After the third retry nothing more is sent for that message; the next change to the collection starts again. A registration that has failed for 3 days, without a successful message in between, is removed the next time messages are sent. A registration that nothing was sent to stays. A `Retry-After` is capped at one day.
+
+##### enabled
+
+_(>= 3.9.4)_
+
+`auto`, `true` or `false`. `auto` turns push on if the `pywebpush` and
+`py_vapid` modules are found. `true` does the same, but logs an error
+if they are missing. `false` turns push off.
+
+Default: auto
+
+##### max_lifetime
+
+_(>= 3.9.4)_
+
+Longest lifetime of a push registration in seconds. Values below 259200
+(3 days) are raised to 259200 and a warning is logged.
+
+Default: 2592000
+
+##### merge_delay
+
+_(>= 3.9.4)_
+
+Seconds to wait after a change before the push message is sent, so that
+changes in a short time make one push message. A larger value means fewer
+messages and a later notification. `0` sends the message at once without waiting to merge, but then also.
+
+Default: 5
+
+##### subject
+
+_(>= 3.9.4)_
+
+The VAPID subject claim sent to push services: a `mailto:` address or
+a https URL.
+
+Default: https://radicale.org
+
+##### allow_private_targets
+
+_(>= 3.9.4)_
+
+Allow push targets on private, loopback and link-local addresses, and
+skip the address check of a registration. Keep it off unless the push
+service runs inside your network.
+
+Default: False
 
 #### [reporting]
 

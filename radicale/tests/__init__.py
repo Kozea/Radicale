@@ -64,6 +64,7 @@ class BaseTest:
     application: app.Application
 
     def setup_method(self) -> None:
+        self._applications: List[app.Application] = []
         if os.environ.get("PYTHONPATH"):
             info = "with PYTHONPATH=%r " % os.environ.get("PYTHONPATH")
         else:
@@ -82,9 +83,25 @@ class BaseTest:
     def configure(self, config_: types.CONFIG) -> None:
         self.configuration.update(config_, "test", privileged=True)
         self.application = app.Application(self.configuration)
+        # configure() may replace the application; stop every one at the end
+        self._applications.append(self.application)
 
     def teardown_method(self) -> None:
-        shutil.rmtree(self.colpath)
+        errors: List[BaseException] = []
+        try:
+            for application in self._applications:
+                try:
+                    application._push.stop()
+                    worker = application._push.worker
+                    assert worker is None or worker._thread is None or (
+                        not worker._thread.is_alive()
+                    ), "push worker still running"
+                except BaseException as e:  # the others are stopped too
+                    errors.append(e)
+        finally:
+            shutil.rmtree(self.colpath)
+        if errors:
+            raise errors[0]
 
     def request(self, method: str, path: str, data: Optional[str] = None,
                 check: Optional[int] = None, **kwargs
