@@ -90,6 +90,14 @@ def positive_float(value: Any) -> float:
     return value
 
 
+def auth_server_timeout(value: Any) -> float:
+    value = positive_float(value)
+    # the socket and LDAP libraries fail on every login with huge values
+    if value > 600:
+        raise ValueError("value is larger than 600 (0 disables the timeout): %f" % value)
+    return value
+
+
 def rights_permission(value: Any) -> str:
     for permission in value:
         if permission not in rights.INTERNAL_PERMISSIONS:
@@ -458,6 +466,10 @@ DEFAULT_CONFIG_SCHEMA: types.CONFIG_SCHEMA = OrderedDict([
             "value": "True",
             "help": "raise padding to failed_max_padding upon failed authentication taking longer than this value",
             "type": bool}),
+        ("server_timeout", {
+            "value": "10",
+            "help": "timeout for connecting to the ldap, imap or oauth2 server and for each wait for its answer (seconds, 0 disables)",
+            "type": auth_server_timeout}),
         ("ldap_uri", {
             "value": "ldap://localhost",
             "help": "URI to the LDAP server",

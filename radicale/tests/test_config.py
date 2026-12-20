@@ -196,6 +196,19 @@ class TestConfig:
         assert "section 'server" in str(e)
         assert "'x'" in str(e)
 
+    def test_auth_server_timeout(self) -> None:
+        configuration = config.load()
+        for value, expected in (("0", 0.0), ("2.5", 2.5), ("600", 600.0)):
+            configuration.update({"auth": {"server_timeout": value}}, "test")
+            assert configuration.get("auth", "server_timeout") == expected
+        for value in ("-1", "601", "1e10", "inf", "nan", "x"):
+            with pytest.raises(Exception) as exc_info:
+                configuration.update({"auth": {"server_timeout": value}}, "test")
+            e = exc_info.value
+            assert ("Invalid auth_server_timeout value for option 'server_timeout' "
+                    "in section 'auth' in test: %r" % value) in str(e)
+        assert configuration.get("auth", "server_timeout") == 600.0
+
     def test_privileged(self) -> None:
         configuration = config.load()
         configuration.update({"server": {"_internal_server": "True"}},

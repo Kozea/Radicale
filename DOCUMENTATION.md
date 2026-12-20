@@ -968,6 +968,10 @@ Default: `10000`
 
 Socket timeout. (seconds)
 
+This is the timeout for the connections of clients to Radicale. The timeout
+for the connections of Radicale to an authentication server is
+`[auth] server_timeout`.
+
 Default: `30`
 
 ##### ssl
@@ -1398,6 +1402,60 @@ Default: True
 Message displayed in the client when a password is needed.
 
 Default: `Radicale - Password Required`
+
+##### server_timeout
+
+_(>= 3.9.4)_
+
+Timeout (in seconds) for the auth types `ldap`, `imap` and `oauth2`: the
+longest time to wait for the connection to the authentication server and for
+each further piece of data from it. It is not a limit for the whole login,
+which consists of several such waits, it does not end a connection to a
+server that keeps sending data slowly, and it does not cover the name
+resolution of the server. It is not related to `[server] timeout`, which is
+for the connections of clients to Radicale.
+
+With the `ldap3` module the value is rounded up to whole seconds once the
+connection is established. With the `python-ldap` module the limit applies to
+each LDAP operation; an answer that starts and then stalls, and a TLS
+handshake of an `ldaps://` connection, may not be covered, depending on the
+LDAP library it is built with.
+
+A login that runs into the timeout is not a failed login but an error of the
+authentication backend: the request is answered with `500`, and the error
+`auth/login permanent error of backend` names the server, the step of the
+login and `server_timeout`, e.g. `LDAP server ldap://... did not answer in
+time during the bind of the user (server_timeout = 10.0)`. The warning
+`Failed login attempt ... (ldap/error:perm:backend)` still follows it. With
+`ldap3` the step is not named if the timeout occurs while a connection is
+closed after its last step.
+
+As the login was not completed, nothing is stored in the cache of failed
+logins (`cache_logins`), so the next login with the same credentials asks the
+server again, and the padding of failed logins (`failed_auth_delay_min`) is
+neither applied nor raised. The answer is still delayed by `[auth] delay`
+and by `[server] delay_on_error`, like any other `500` of a login.
+
+Any other failure to reach the server is answered as before: `401`
+for `imap` and `oauth2`; for `ldap` with `ldap3` `401` at the user search and
+at StartTLS and bind of the user, `500` at the other steps; for `ldap` with
+`python-ldap` `401` at the bind of the user, `500` before it. So with `ldap`
+the answer depends on the step that is reached: a directory that only stalls
+at the bind of the user answers `500` for an existing user and `401` for an
+unknown one. A timeout of the operating system that ends the connection
+before `server_timeout` has passed, or while `server_timeout` is `0`, is
+reported like a timeout of `server_timeout`.
+
+With `ldap3` the group search also fails the request when the connection is
+lost, where it used to continue without the groups from that search.
+
+Increase the value for a server that answers slowly. Values well below a
+second are not useful: the server cannot answer in time and every login
+fails. `0` disables the timeout: a server that accepts the connection and
+never answers then blocks the request forever. Values above `86400` are
+refused.
+
+Default: `10`
 
 ##### ldap_uri
 
