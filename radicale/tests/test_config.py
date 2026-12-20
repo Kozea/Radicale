@@ -198,10 +198,10 @@ class TestConfig:
 
     def test_auth_server_timeout(self) -> None:
         configuration = config.load()
-        for value, expected in (("0", 0.0), ("2.5", 2.5), ("86400", 86400.0)):
+        for value, expected in (("0", 0.0), ("2.5", 2.5), ("600", 600.0)):
             configuration.update({"auth": {"server_timeout": value}}, "test")
             assert configuration.get("auth", "server_timeout") == expected
-        for value in ("-1", "86401", "1e10", "inf", "nan", "x"):
+        for value in ("-1", "601", "1e10", "inf", "nan", "x"):
             with pytest.raises(Exception) as exc_info:
                 configuration.update({"auth": {"server_timeout": value}}, "test")
             e = exc_info.value
