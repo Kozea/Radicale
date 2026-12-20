@@ -207,7 +207,7 @@ class TestConfig:
             e = exc_info.value
             assert ("Invalid auth_server_timeout value for option 'server_timeout' "
                     "in section 'auth' in test: %r" % value) in str(e)
-        assert configuration.get("auth", "server_timeout") == 86400.0
+        assert configuration.get("auth", "server_timeout") == 600.0
 
     def test_privileged(self) -> None:
         configuration = config.load()
