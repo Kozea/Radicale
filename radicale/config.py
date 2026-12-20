@@ -93,8 +93,8 @@ def positive_float(value: Any) -> float:
 def auth_server_timeout(value: Any) -> float:
     value = positive_float(value)
     # the socket and LDAP libraries fail on every login with huge values
-    if value > 86400:
-        raise ValueError("value is larger than 86400 (0 disables the timeout): %f" % value)
+    if value > 600:
+        raise ValueError("value is larger than 600 (0 disables the timeout): %f" % value)
     return value
 
 
