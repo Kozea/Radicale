@@ -247,6 +247,27 @@ def unsatisfiable_rules(rules: Iterable[str], dtstart: date) -> Iterator[str]:
             yield rule
 
 
+def nonpositive_interval_rules(rules: Iterable[str]) -> Iterator[str]:
+    """Yield those of ``rules`` whose INTERVAL part is zero or negative.
+
+    RFC 5545 defines no behavior for such a rule and dateutil's generator
+    never advances the period (dateutil issue #1441): expanding it either
+    hangs (with UNTIL) or enumerates the same occurrence without end.
+    A malformed INTERVAL value is left to vobject and dateutil.
+
+    """
+    for rule in rules:
+        values = _rrule_parts(rule).get("INTERVAL")
+        if not values:
+            continue
+        try:
+            interval = int(values[0])
+        except ValueError:
+            continue  # left to vobject and dateutil
+        if interval <= 0:
+            yield rule
+
+
 def comp_match(item: "item.Item", filter_: ET.Element, level: int = 0,
                max_occurrences: int = 0) -> bool:
     """Check whether the ``item`` matches the comp ``filter_``.
@@ -461,6 +482,18 @@ def visit_time_ranges(vobject_item: vobject.base.Component, child_name: str,
 
     def getrruleset(child: vobject.base.Component, ignore: Sequence[date]
                     ) -> Tuple[Iterable[date], bool]:
+        # Skip expansion for rules with INTERVAL <= 0: dateutil's
+        # generator never advances the period (dateutil issue #1441), so
+        # expansion either hangs (with UNTIL) or enumerates the same
+        # occurrence without end. vobject merges every RRULE and EXRULE
+        # line into one set, and dateutil scans each of them.
+        nonpositive_interval = next(nonpositive_interval_rules(
+            [rrule.value for rrule in child.contents.get("rrule", [])] +
+            [exrule.value for exrule in child.contents.get("exrule", [])]), None)
+        if nonpositive_interval is not None:
+            logger.warning("item/filter: recurrence rule %r has INTERVAL <= 0 (never advances), skipping expansion",
+                           nonpositive_interval)
+            return (), False
         # Skip expansion entirely for rules whose date-level parts can
         # never match (see probe_rrule_satisfiable): the generator yields
         # nothing, so the occurrence cap in _capped_iter never trips,

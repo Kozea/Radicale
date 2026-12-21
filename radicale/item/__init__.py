@@ -344,6 +344,18 @@ def check_and_sanitize_items(
                         or dtstart.tzinfo is None
                     )
                     rrule = vobject.icalendar.rrule.rrulestr(component.rrule.value, ignoretz=ignoretz)
+                # early check for INTERVAL <= 0 to avoid DoS: dateutil's generator
+                # never advances the period (dateutil issue #1441), so expansion
+                # either hangs (with UNTIL) or enumerates the same occurrence
+                # without end; RFC 5545 defines no behavior for such a rule
+                _nonpositive_interval = next(radicale_filter.nonpositive_interval_rules(
+                    [line.value for line in component.contents["rrule"]
+                     + component.contents.get("exrule", [])]), None)
+                if _nonpositive_interval is not None:
+                    logger.error("Recurrence rule %r in %s in object %r REJECTED, INTERVAL <= 0 (rule never advances)",
+                                 _nonpositive_interval, component.name, component_uid)
+                    raise ValueError("Recurrence rule in %s in object %r has INTERVAL <= 0"
+                                     % (component.name, component_uid))
                 # early check for unsatisfiable date-level parts (e.g. FREQ=DAILY;BYMONTH=2;BYMONTHDAY=31;COUNT=1) to avoid DoS:
                 # such a rule never yields an occurrence, so neither the COUNT nor the UNTIL heuristic below applies, and
                 # the "last resort" check below (len(list(rruleset))) would enumerate toward the far future without end
@@ -431,6 +443,14 @@ def check_and_sanitize_items(
                     else:
                         logger.debug("Recurrence rule %r entries in %s in object %r: %d (calculated/PASSED/limit: %d)", component.rrule.value, component.name, component_uid, rrule_entries, max_vevent_rrule_occurrence)
             elif hasattr(component, "exrule"):
+                # early check for INTERVAL <= 0 to avoid DoS (see RRULE branch above)
+                _nonpositive_interval = next(radicale_filter.nonpositive_interval_rules(
+                    [line.value for line in component.contents["exrule"]]), None)
+                if _nonpositive_interval is not None:
+                    logger.error("Recurrence rule %r in %s in object %r REJECTED, INTERVAL <= 0 (rule never advances)",
+                                 _nonpositive_interval, component.name, component_uid)
+                    raise ValueError("Recurrence rule in %s in object %r has INTERVAL <= 0"
+                                     % (component.name, component_uid))
                 # generic check by vobject
                 try:
                     component.getrruleset()

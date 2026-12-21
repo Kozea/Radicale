@@ -26,6 +26,7 @@
 * Fix: an item is rejected when a component inside it has no name (`BEGIN:` without a value). vobject writes such a component without its BEGIN and END lines, so its properties, for example an RRULE, became properties of the event or contact around it that none of the checks had seen. An item that itself does not start with `BEGIN` (but with `PROFILE` or a property) is rejected as well; it was stored without its BEGIN and END lines and could not be read again. An item file with such a component, put into the storage folder by other means, is treated as a broken item when it is read
 * Adjustment: minimum vobject version is now 0.9.8
 * Improve: storage/hook: placeholder validation
+* Fix: reject recurrence rules with INTERVAL <= 0 at PUT and skip their expansion (dateutil issue #1441)
 
 ## 3.9.3
 * Fix: [rights] from_file: the rights file is read as UTF-8, with or without a BOM, like configuration files. It used to be read with the locale encoding, so on Windows with a legacy code page, or another non-UTF-8 locale, a non-ASCII rule failed to load or silently did not match. A rights file saved in a legacy encoding has to be converted to UTF-8
