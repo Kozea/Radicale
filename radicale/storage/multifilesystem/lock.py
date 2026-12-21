@@ -32,9 +32,14 @@ from radicale.storage.multifilesystem.base import CollectionBase, StorageBase
 
 
 def _escape_hook_value(value: str) -> str:
-    """Escape a value for the double-quoted shell word a placeholder feeds."""
-    return (shlex.quote(value.replace("\\", "\\\\").replace('"', '\\"')
-                             .replace("`", "\\`").replace("$", "\\$")))
+    """Escape a value for the shell word a placeholder feeds.
+
+    Only a value that shlex.quote leaves unquoted reads as data in a
+    double-quoted word, between single quotes and as a bare word.
+    """
+    if shlex.quote(value) != value and value:
+        raise ValueError(value)
+    return value
 
 
 class CollectionPartLock(CollectionBase):
@@ -91,17 +96,24 @@ class StoragePartLock(StorageBase):
                 request = kwargs.get('request', "NONE")
                 to_path = kwargs.get('to_path', "")
                 actor = kwargs.get('actor', user)
-                if to_path != "":
-                    to_path = _escape_hook_value(os.path.join(self._get_collection_root_folder(), to_path.removeprefix('/')))
+                values = {}
                 try:
-                    command = self._hook % {
-                        "path": _escape_hook_value(os.path.join(self._get_collection_root_folder(), path.removeprefix('/'))),
-                        "to_path": to_path,
-                        "cwd": _escape_hook_value(self._filesystem_folder),
-                        "request": _escape_hook_value(request),
-                        "actor": _escape_hook_value(actor or "Anonymous"),
-                        "user": _escape_hook_value(user or "Anonymous")
-                        }
+                    for name, value in {
+                        "path": os.path.join(self._get_collection_root_folder(), path.removeprefix('/')),
+                        "to_path": os.path.join(self._get_collection_root_folder(), to_path.removeprefix('/')) if to_path else "",
+                        "cwd": self._filesystem_folder,
+                        "request": request,
+                        "actor": actor or "Anonymous",
+                        "user": user or "Anonymous"
+                    }.items():
+                        if "%(" + name + ")" not in self._hook:
+                            continue
+                        try:
+                            values[name] = _escape_hook_value(value)
+                        except ValueError:
+                            logger.warning("Storage hook placeholder '%%(%s)s' contains a character that cannot be quoted safely in every hook position (skip execution of: %r)", name, self._hook)
+                            return
+                    command = self._hook % values
                 except KeyError as e:
                     logger.error(
                         "Storage hook contains not supported placeholder %s "
