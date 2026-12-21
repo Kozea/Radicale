@@ -511,6 +511,7 @@ def default_send(sub: Subscription, payload: bytes, headers: Dict[str, str],
             data = b""
             while len(data) < MAX_RESPONSE_BYTES:
                 if time.monotonic() > deadline:
+                    expired.set()
                     response.close()
                     raise TimeoutError("the push time limit is over")
                 # read1 needs urllib3 2; requests allows 1.26, where read
