@@ -149,6 +149,26 @@ def test_put_of_unsatisfiable_rrule_is_rejected():
         check_and_sanitize_items([text], max_vevent_rrule_occurrence=50000, tag="VCALENDAR")
 
 
+def test_put_of_unsatisfiable_rrule_is_rejected_interval_0_with_until():
+    text = vobject.readOne(_ics(
+        "BEGIN:VEVENT\r\nUID:never@example.com\r\n"
+        "DTSTAMP:20250101T000000Z\r\nDTSTART:20250101T100000Z\r\n"
+        "DURATION:PT1H\r\nRRULE:FREQ=DAILY;INTERVAL=0;UNTIL=20991231T000000Z\r\n"
+        "END:VEVENT\r\n"))
+    with pytest.raises(ValueError, match="INTERVAL <= 0"):
+        check_and_sanitize_items([text], max_vevent_rrule_occurrence=50000, tag="VCALENDAR")
+
+
+def test_put_of_unsatisfiable_rrule_is_rejected_interval_0_with_count():
+    text = vobject.readOne(_ics(
+        "BEGIN:VEVENT\r\nUID:never@example.com\r\n"
+        "DTSTAMP:20250101T000000Z\r\nDTSTART:20250101T100000Z\r\n"
+        "DURATION:PT1H\r\nRRULE:FREQ=DAILY;INTERVAL=0;COUNT=5\r\n"
+        "END:VEVENT\r\n"))
+    with pytest.raises(ValueError, match="INTERVAL <= 0"):
+        check_and_sanitize_items([text], max_vevent_rrule_occurrence=50000, tag="VCALENDAR")
+
+
 def test_put_of_satisfiable_rrule_still_passes():
     text = vobject.readOne(_ics(
         "BEGIN:VEVENT\r\nUID:daily@example.com\r\n"
