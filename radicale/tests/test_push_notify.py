@@ -188,6 +188,24 @@ class TestPushNotify(BaseTest):
         assert sorted(url for url, _ in self._flush()) == [
             "https://push.example.org/a", "https://push.example.org/b"]
 
+    def test_move_inside_one_collection_notifies_it_once(
+            self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._configure()
+        self.put(CAL + "event1.ics", get_file_content("event1.ics"))
+        self._register()
+        calls: List[str] = []
+        push = self.application._push
+        original = push.notify
+
+        def notify(path: str, *args: Any) -> Any:
+            calls.append(path)
+            return original(path, *args)
+        monkeypatch.setattr(push, "notify", notify)
+        self.request("MOVE", CAL + "event1.ics", check=201,
+                     HTTP_DESTINATION="http://127.0.0.1/user/cal/e2.ics")
+        assert len(calls) == 1
+        assert len(self._flush()) == 1
+
     def test_move_collection_notifies_old_and_new_parent_and_collection(
             self) -> None:
         self._configure()

@@ -196,7 +196,7 @@ class ApplicationBase:
         Call after the change succeeded. ``Push.notify`` never raises.
 
         """
-        for path in paths:
+        for path in dict.fromkeys(paths):  # a MOVE inside one collection
             self._push.notify(path, kind, dont_notify[1], dont_notify[0])
 
     def _readable_me_card_uid(self, user: str, user_groups: set, path: str) -> Optional[str]:
