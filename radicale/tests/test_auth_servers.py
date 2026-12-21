@@ -687,7 +687,7 @@ class TestAuthServers(BaseTest):
             user, user_groups = auth_any._login_ext_with_groups("owner", "secret", None)
             assert "staff" in user_groups
             assert "family" in user_groups
-            assert directory.servers[0] == {"connect_timeout": 10.0}
+            assert directory.servers[0] == {"connect_timeout": 30.0}
             assert _principal(self, "a(b):secret") == quote("/a(b)/")
             assert _principal(self, "a*:secret", check=401) == ""
 
@@ -785,7 +785,7 @@ class TestAuthServers(BaseTest):
             with storage.acquire_lock("r"):
                 assert next(iter(storage.discover("/OwnerAlias/")), None) is None
 
-            assert directory.servers[0] == {"connect_timeout": 10.0}
+            assert directory.servers[0] == {"connect_timeout": 30.0}
 
             # Retain the original LDAP filter-escaping checks.
             assert _principal(self, "a(b):secret") == quote("/a(b)/")
@@ -1052,8 +1052,8 @@ class TestAuthServers(BaseTest):
         assert conn.started_tls is False
         assert conn.options[ldap_mod.OPT_X_TLS_REQUIRE_CERT] == ldap_mod.OPT_X_TLS_ALLOW
         assert conn.options[ldap_mod.OPT_X_TLS_CACERTFILE] == os.path.join(self.colpath, "ca.pem")
-        assert conn.options[ldap_mod.OPT_NETWORK_TIMEOUT] == 10.0
-        assert conn.options[ldap_mod.OPT_TIMEOUT] == 10.0
+        assert conn.options[ldap_mod.OPT_NETWORK_TIMEOUT] == 30.0
+        assert conn.options[ldap_mod.OPT_TIMEOUT] == 30.0
         assert conn.unbound is True
 
         state.connections.clear()
@@ -1269,7 +1269,7 @@ class TestAuthServers(BaseTest):
 
         url, data, headers, timeout = calls[0]
         assert url == endpoint
-        assert timeout == 10.0
+        assert timeout == 30.0
         assert data["username"] == "owner"
         assert data["password"] == "secret"
         assert data["grant_type"] == "password"

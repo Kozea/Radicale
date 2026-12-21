@@ -1452,10 +1452,10 @@ lost, where it used to continue without the groups from that search.
 Increase the value for a server that answers slowly. Values well below a
 second are not useful: the server cannot answer in time and every login
 fails. `0` disables the timeout: a server that accepts the connection and
-never answers then blocks the request forever. Values above `86400` are
+never answers then blocks the request forever. Values above `600` are
 refused.
 
-Default: `10`
+Default: `30`
 
 ##### ldap_uri
 

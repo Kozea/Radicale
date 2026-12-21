@@ -467,7 +467,7 @@ DEFAULT_CONFIG_SCHEMA: types.CONFIG_SCHEMA = OrderedDict([
             "help": "raise padding to failed_max_padding upon failed authentication taking longer than this value",
             "type": bool}),
         ("server_timeout", {
-            "value": "10",
+            "value": "30",
             "help": "timeout for connecting to the ldap, imap or oauth2 server and for each wait for its answer (seconds, 0 disables)",
             "type": auth_server_timeout}),
         ("ldap_uri", {
