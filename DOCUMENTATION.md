@@ -55,6 +55,8 @@ and start creating calendars and address books.
 If Radicale fits your needs, it may be time for some [basic configuration](#basic-configuration)
 to support remote clients and desired authentication type.
 
+For container deployment see hints below [Download/Docker](#docker).
+
 Follow one of the chapters below depending on your operating system.
 
 #### Linux / \*BSD
