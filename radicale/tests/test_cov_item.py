@@ -22,6 +22,7 @@ from xml.etree import ElementTree as ET
 
 import pytest
 import vobject
+from packaging.version import Version
 
 from radicale import pathutils, utils, xmlutils
 from radicale.item import (UID_SUFFIX, Item, check_and_sanitize_items,
@@ -367,13 +368,16 @@ def test_sanitize_copies_dtstart_value_param_onto_converted_exdate():
     assert exdate.params.get("VALUE") == ["DATE-TIME"]
 
 
-@pytest.mark.skipif(utils.vobject_supports_period(), reason="vobject > 0.9.9 does support PERIOD")
 def test_sanitize_rejects_period_when_vobject_cannot_round_trip():
     """This vobject build parses PERIOD but cannot serialize it."""
     items = read_components(get_file_content(
         "event_rdate_period_start_stop.ics"))
-    with pytest.raises(ValueError, match="PERIOD not supported"):
+    if utils.vobject_supports_period():
+        # no longer throws an exception
         _sanitize(items)
+    else:
+        with pytest.raises(ValueError, match="PERIOD not supported"):
+            _sanitize(items)
 
 
 def test_sanitize_checks_period_shape_when_support_is_enabled(
@@ -510,8 +514,12 @@ def test_sanitize_wraps_rruleset_failures():
     items = read_components(get_file_content(
         "event_rdate_period_start_stop.ics"))
     items[0].vevent.rdate.value = []
-    with pytest.raises(ValueError, match="Invalid recurrence rules in VEVENT"):
+    if Version(utils.package_version("vobject")) >= Version("0.9.13"):
+        # no longer throws an exception
         _sanitize(items)
+    else:
+        with pytest.raises(ValueError, match="Invalid recurrence rules in VEVENT"):
+            _sanitize(items)
 
 
 def test_verify_reports_unpredictable_and_unconstructable_items(
