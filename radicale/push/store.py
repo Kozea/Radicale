@@ -219,10 +219,16 @@ class SubscriptionStore:
                 if (old.user, old.path, old.push_resource) == (
                         sub.user, sub.path, sub.push_resource):
                     subs[i] = dataclasses.replace(sub, id=old.id)
-                    return subs[i], False
-            new = dataclasses.replace(sub, id=secrets.token_urlsafe(16))
-            subs.append(new)
-            return new, True
+                    result = subs[i], False
+                    break
+            else:
+                new = dataclasses.replace(
+                    sub, id=secrets.token_urlsafe(16))
+                subs.append(new)
+                result = new, True
+        # Not returned inside the with: when saving fails, PyPy 3.11 then
+        # raises "'tuple' object is not callable" instead of the OSError.
+        return result
 
     def count_others(self, sub: Subscription) -> Tuple[int, int]:
         """The unexpired subscriptions of ``sub.user`` and of ``sub.path``.
