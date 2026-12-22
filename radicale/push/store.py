@@ -40,6 +40,7 @@ import json
 import os
 import secrets
 import tempfile
+import threading
 import time
 from typing import Any, Collection, Dict, Iterator, List, Optional, Tuple
 
@@ -124,6 +125,9 @@ class SubscriptionStore:
         self._folder = folder
         self._path = os.path.join(folder, SUBSCRIPTIONS_FILE)
         self._lock = pathutils.RwLock(os.path.join(folder, LOCK_FILE))
+        # RwLock only detects two threads in its section (on Windows the file
+        # lock does not keep them apart); this keeps them out of it.
+        self._thread_lock = threading.Lock()
         # Only touched while the lock is held; the path without a lock
         # (no file, nothing to protect) must not touch it.
         self._dirty = False
@@ -145,7 +149,7 @@ class SubscriptionStore:
         elif not os.path.exists(self._path):
             yield []
             return
-        with self._lock.acquire("w"):
+        with self._thread_lock, self._lock.acquire("w"):
             subs = self._load()
             self._dirty = False
             yield subs
