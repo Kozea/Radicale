@@ -197,6 +197,8 @@ jobs:
       - name: Install Test dependencies
         run: pip install tox
       - name: Test with older Python on Ubuntu
+        env:
+          PIP_CONSTRAINT: ${{ github.workspace }}/.github/pypy-constraints.txt
         run: tox -c pyproject.toml -e py
 
   test-ubuntu-python-versions-older:
