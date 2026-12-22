@@ -1,5 +1,7 @@
 # Changelog
 
+## 3.9.5.dev
+
 ## 3.9.4
 * Add: GitHub Actions dependency audit on pushes to master and a daily schedule
 * Improve: shift sharing resolver-by-map skip for existing path to a later stage to suppress unexpected log entries
