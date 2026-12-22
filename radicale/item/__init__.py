@@ -56,6 +56,10 @@ VCF_TO_ICS_SUPPORTED_PLACEHOLDERS: list = ["fn", "n:f", "n:g", "n:a", "age", "ni
 # List of BDAY years acting as flag for "no year specified"
 VCF_TO_ICS_BDAY_NO_YEAR: list = ["1604"]
 
+# Work budget to find the first transitions of a VTIMEZONE part (see
+# RRULE_SCAN_WORK): as much as 10 years of a FREQ=DAILY rule
+TIMEZONE_SCAN_WORK: int = 10 * 366
+
 # List of RRULE frequencies and their interval in seconds
 RRULE_FREQUENCIES_TO_INTERVAL: dict[str, float] = {
                                   "YEARLY": 60*60*24*365,
@@ -139,6 +143,36 @@ def _check_begin(component: vobject.base.Component) -> None:
         _check_begin(child)
 
 
+def _check_timezones(vobject_item: vobject.base.Component) -> None:
+    """Raise ``ValueError`` if dateutil cannot read a VTIMEZONE, or if the
+    first transitions of a STANDARD or DAYLIGHT part of it are too close
+    together, or take too much work to find.
+
+    To convert a time in a zone with more than one part, dateutil expands the
+    rules of each part from its DTSTART up to that time, without a limit.
+    vobject already does that when it transforms the VTIMEZONE, so this has
+    to be checked before.
+
+    """
+    for vtimezone in vobject_item.contents.get("vtimezone", []):
+        try:
+            tzinfo = vobject.icalendar.TimezoneComponent.gettzinfo(vtimezone)
+            parts = getattr(tzinfo, "_comps", [])
+            if len(parts) < 2:
+                continue  # dateutil does not use the rule of a single part
+            for part in parts:
+                found = radicale_filter.scan_limited(part.rrule, budget=TIMEZONE_SCAN_WORK)
+                transitions = list(islice(found, 10))
+                if len(transitions) == 10 and transitions[-1].year - transitions[0].year < 3:
+                    # rare, but there are calendars with 31 in each year
+                    transitions += islice(found, 90)
+                    if len(transitions) == 100 and transitions[-1].year - transitions[0].year < 2:
+                        raise ValueError("Transitions are too close together")
+        except Exception as e:
+            tzid = getattr(getattr(vtimezone, "tzid", None), "value", None)
+            raise ValueError("Invalid VTIMEZONE %.200r: %s" % (tzid, e)) from e
+
+
 def read_components(s: str) -> List[vobject.base.Component]:
     """Wrapper for vobject.readComponents"""
     # Workaround for bug in InfCloud
@@ -157,7 +191,11 @@ def read_components(s: str) -> List[vobject.base.Component]:
     # Delete trailing space on TZID and TZNAME (Microsoft Outlook bug)
     s = re.sub(r'(TZID|TZNAME)(:[^\r\n]+) (\r?\n)', r"\1\2\3", s)  # fix VTIMEZONE
     s = re.sub(r'(TZID=[^:]+) (:)', r"\1\2", s)  # fix DTSTART/DTEND
-    vobject_items = list(vobject.readComponents(s, allowQP=True))
+    vobject_items = []
+    for vobject_item in vobject.readComponents(s, allowQP=True, transform=False):
+        _check_timezones(vobject_item)
+        vobject_item.transformChildrenToNative()
+        vobject_items.append(vobject_item)
     for vobject_item in vobject_items:
         _check_line_breaks(vobject_item)
         _check_begin(vobject_item)

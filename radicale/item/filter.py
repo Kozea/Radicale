@@ -75,6 +75,14 @@ def add_capped(d: datetime, delta: timedelta) -> datetime:
         return DATETIME_MAX
 
 
+def is_long_before(d: datetime, start: datetime) -> bool:
+    """Return whether the clock time of ``d`` is more than a day before
+    ``start``, a UTC datetime. Then ``d`` is before it in any timezone, as the
+    offset is less than a day. Looking up the offset is slow for a
+    VTIMEZONE."""
+    return start.replace(tzinfo=None) - d.replace(tzinfo=None) > DAY
+
+
 def parse_time_range(time_filter: ET.Element) -> Tuple[datetime, datetime]:
     start_text = time_filter.get("start")
     end_text = time_filter.get("end")
@@ -146,8 +154,9 @@ class RruleScanLimitError(ValueError):
 class _Scan:
     """The work that one expansion has left."""
 
-    def __init__(self) -> None:
-        self.left: float = RRULE_SCAN_WORK
+    def __init__(self, budget: Optional[int] = None) -> None:
+        self.budget = budget or RRULE_SCAN_WORK
+        self.left: float = self.budget
 
     def charge(self, work: float) -> None:
         self.left -= work
@@ -228,20 +237,24 @@ def _count_work(rule: Any, scan: _Scan) -> None:
     scan.charge(interval.work)  # the first period comes before any step
 
 
-def scan_limited(rruleset: Any, start: Optional[date] = None) -> Iterator[date]:
+def scan_limited(rruleset: Any, start: Optional[date] = None,
+                 budget: Optional[int] = None) -> Iterator[datetime]:
     """Yield the occurrences of ``rruleset``, a new one of vobject, within
     the work budget, or raise ``RruleScanLimitError``. This changes
     ``rruleset``.
 
     With ``start`` (DTSTART), add it as ``getrruleset(addRDate=True)`` does,
     which would scan to the first occurrence of each rule without a limit.
+    With ``budget``, use that as the work budget, and do not make the rules
+    any cheaper to scan: that tells what they cost where dateutil expands them.
 
     """
-    scan = _Scan()
+    scan = _Scan(budget)
     rrules = getattr(rruleset, "_rrule", [])
     exrules = getattr(rruleset, "_exrule", [])
-    for lines in (rrules, exrules):
-        lines[:] = map(_coarsen, lines)
+    if budget is None:
+        for lines in (rrules, exrules):
+            lines[:] = map(_coarsen, lines)
     for rule in rrules + exrules:
         if rule._interval < 1:
             raise RruleScanLimitError()  # with 0, dateutil would repeat the first period
@@ -257,9 +270,9 @@ def scan_limited(rruleset: Any, start: Optional[date] = None) -> Iterator[date]:
                 rruleset.rdate(start)
                 if rule._count is not None:
                     rule._count -= 1
-        scan.left = RRULE_SCAN_WORK  # what follows scans up to there again
+        scan.left = scan.budget  # what follows scans up to there again
     for value in rruleset:
-        scan.left = min(RRULE_SCAN_WORK, scan.left + RRULE_SCAN_WORK_PER_OCCURRENCE)
+        scan.left = min(scan.budget, scan.left + RRULE_SCAN_WORK_PER_OCCURRENCE)
         yield value
 
 
@@ -490,6 +503,8 @@ def time_range_match(vobject_item: vobject.base.Component,
             else:
                 logger.warning("item/filter/time_range_match/range_fn: unsupported data format of provided trigger=%r", trigger)
                 return True
+        if is_long_before(range_end, start):
+            return False
         if start < range_end and range_start < end:
             matched = True
             return True

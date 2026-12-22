@@ -28,6 +28,7 @@ import vobject
 from radicale.app import report as radicale_report
 from radicale.item import Item, check_and_sanitize_items
 from radicale.item import filter as radicale_filter
+from radicale.item import read_components
 from radicale.tests import BaseTest
 from radicale.tests.test_cov_app import _grant
 
@@ -56,6 +57,28 @@ def _event(*lines, **kwargs):
 def _put(*lines, **kwargs):
     check_and_sanitize_items([_event(*lines, **kwargs)],
                              max_vevent_rrule_occurrence=10000, tag="VCALENDAR")
+
+
+AUTUMN = "RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU"
+SPRING = "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU"
+
+
+def _zone(tzid, *parts):
+    """A VTIMEZONE with these (DTSTART, rule) parts."""
+    lines = ["BEGIN:VTIMEZONE", "TZID:" + tzid]
+    for i, (dtstart, rule) in enumerate(parts):
+        kind = "DAYLIGHT" if i else "STANDARD"
+        lines += ["BEGIN:" + kind, "DTSTART:" + dtstart, "TZOFFSETFROM:+0%d00" % (2 - i),
+                  "TZOFFSETTO:+0%d00" % (1 + i), rule, "END:" + kind]
+    return "\r\n".join(lines + ["END:VTIMEZONE", ""])
+
+
+def _zone_calendar(*parts):
+    """An event in a timezone with these parts, between two other zones."""
+    other = ("19961027T030000", AUTUMN), ("19810329T020000", SPRING)
+    zones = _zone("first", *other) + _zone("zone", *parts) + _zone("last", *other)
+    return _calendar(dtstart="DTSTART;TZID=zone:20250601T100000").replace(
+        "BEGIN:VEVENT", zones + "BEGIN:VEVENT")
 
 
 @pytest.mark.parametrize("freq, parts, steps", [
@@ -349,6 +372,14 @@ def test_warning_has_the_start_of_a_long_uid(caplog):
     assert "with UID '" + "u" * 199 + " " + STOPPED in caplog.records[-1].getMessage()
 
 
+@pytest.mark.parametrize("hours", [-23.9, -12, 0, 14, 23.9])
+def test_time_in_the_range_is_not_long_before_it(hours):
+    start = datetime.datetime(2025, 6, 1, tzinfo=UTC)
+    time = start.astimezone(datetime.timezone(datetime.timedelta(hours=hours)))
+    assert not radicale_filter.is_long_before(time, start)
+    assert radicale_filter.is_long_before(time - datetime.timedelta(days=2), start)
+
+
 def test_expand_includes_an_occurrence_at_the_start_of_the_range():
     item = Item(collection_path="calendar", href="daily.ics", vobject_item=_event("RRULE:FREQ=DAILY"))
     _, n_vevents = radicale_report._expand(
@@ -356,6 +387,16 @@ def test_expand_includes_an_occurrence_at_the_start_of_the_range():
         start=datetime.datetime(2025, 1, 5, 10, tzinfo=UTC),
         end=datetime.datetime(2025, 1, 7, 11, tzinfo=UTC))
     assert n_vevents == 3
+
+
+def test_expand_includes_an_occurrence_that_began_long_before_the_range():
+    item = Item(collection_path="calendar", href="monthly.ics",
+                vobject_item=_event("DURATION:P5D", "RRULE:FREQ=MONTHLY"))
+    _, n_vevents = radicale_report._expand(
+        ET.Element("calendar-data"), item,
+        start=datetime.datetime(2025, 6, 5, tzinfo=UTC),
+        end=datetime.datetime(2025, 6, 6, tzinfo=UTC))
+    assert n_vevents == 1
 
 
 def test_expand_of_interval_zero_ends(caplog):
@@ -368,6 +409,81 @@ def test_expand_of_interval_zero_ends(caplog):
         end=datetime.datetime(2026, 1, 1, tzinfo=UTC))
     assert n_vevents == 0
     assert STOPPED in caplog.text
+
+
+class TestTimezone(BaseTest):
+    """Rules of a VTIMEZONE, which dateutil expands to convert a time."""
+
+    def setup_method(self):
+        super().setup_method()
+        _grant(self)
+        self.mkcalendar("/calendar.ics/")
+
+    @pytest.mark.parametrize("dtstart, rule, message", [
+        ("20200101T020000", "RRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30", TOO_MUCH),
+        # Within the budget of an event.
+        ("20200101T020000", "RRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=29", TOO_MUCH),
+        # Within the budget only with a coarser FREQ, which dateutil does not use.
+        ("20200101T020000", "RRULE:FREQ=HOURLY;BYMONTH=3;BYMONTHDAY=25;BYHOUR=23", TOO_MUCH),
+        ("20200101T020000", "RRULE:FREQ=WEEKLY", "too close together"),
+        # Not needed for the times that vobject converts, but for later ones.
+        ("20991231T200000", "RRULE:FREQ=HOURLY", "too close together"),
+        ("20200101T020000", "RRULE:FREQ=FOO", "invalid 'FREQ'"),
+    ])
+    def test_put_rejects_zone_before_vobject_uses_it(self, caplog, monkeypatch, dtstart, rule, message):
+        used = []
+        monkeypatch.setattr(vobject.icalendar.TimezoneComponent, "registerTzinfo",
+                            classmethod(lambda cls, tzinfo: used.append(tzinfo)))
+        for parts in ([("20200101T030000", AUTUMN), (dtstart, rule)],
+                      [(dtstart, rule), ("20200101T020000", SPRING)]):
+            caplog.clear()
+            self.put("/calendar.ics/event.ics", _zone_calendar(*parts), check=400)
+            assert [text for text in caplog.messages
+                    if "Invalid VTIMEZONE 'zone': " in text and message in text]
+        assert not used
+
+    @pytest.mark.parametrize("parts", [
+        # as Outlook writes it
+        [("16010101T030000", AUTUMN), ("16010101T020000", SPRING)],
+        # a rule that ended before its first match, and two dates in every year
+        [("19700101T030000", AUTUMN + ";UNTIL=19700101T000000Z"),
+         ("20100502T000000", "RDATE:" + ",".join(
+             "%d%s01T000000" % (year, month) for year in range(2010, 2020) for month in ("05", "08")))],
+        # many in one year, but none after it
+        [("20200101T020000", "RRULE:FREQ=MONTHLY;COUNT=12"), ("20200101T020000", SPRING)],
+        # a real one: dateutil takes this for each day of January
+        [("19700101T000000", "RRULE:FREQ=YEARLY;BYMONTH=1;BYMONTHDAY=0"), ("19810101T000000", SPRING)],
+        # the second Sunday of March, found from its days
+        [("20200101T030000", AUTUMN),
+         ("20200101T020000", "RRULE:FREQ=DAILY;BYMONTH=3;BYMONTHDAY=8,9,10,11,12,13,14;BYDAY=SU")],
+        # dateutil does not use the rule of a zone with one part
+        [("20200101T000000", "RRULE:FREQ=DAILY")],
+    ])
+    def test_put_accepts_zone(self, parts):
+        self.put("/calendar.ics/event.ics", _zone_calendar(*parts))
+
+    @pytest.mark.parametrize("name", ["time_range", "expand", "free_busy"])
+    def test_offsets_of_occurrences_long_before_the_range_are_not_looked_up(self, monkeypatch, name):
+        text = _zone_calendar(("19961027T030000", AUTUMN), ("19810329T020000", SPRING)).replace(
+            "20250601T100000", "20050601T100000\r\nRRULE:FREQ=DAILY")
+        item = Item(collection_path="calendar.ics", vobject_item=read_components(text)[0], href="event.ics")
+        start, end = datetime.datetime(2025, 6, 1, tzinfo=UTC), datetime.datetime(2025, 6, 3, tzinfo=UTC)
+        lookups = []
+        zone = type(item.vobject_item.vevent.dtstart.value.tzinfo)
+        find = zone._find_comp
+        monkeypatch.setattr(zone, "_find_comp", lambda self, dt: lookups.append(dt) or find(self, dt))
+        if name == "time_range":
+            assert radicale_filter.time_range_match(item.vobject_item, ET.Element(
+                "time-range", start="20250601T000000Z", end="20250603T000000Z"), "VEVENT", None)
+        elif name == "expand":
+            assert radicale_report._expand(ET.Element("data"), item, start, end)[1] == 2
+        else:
+            assert len(radicale_report.freebusy_periods(item, start, end, 10000)) == 2
+        assert 0 < len(lookups) < 50
+
+    def test_zone_without_parts_is_read(self):
+        text = _calendar().replace("BEGIN:VEVENT", "BEGIN:VTIMEZONE\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT")
+        assert len(read_components(text)) == 1
 
 
 class TestStoredRuleThatRunsOut(BaseTest):

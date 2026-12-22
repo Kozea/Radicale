@@ -186,6 +186,8 @@ def freebusy_periods(item: radicale_item.Item,
                  occurrence_end: datetime.datetime,
                  is_recurrence: bool) -> bool:
         nonlocal examined
+        if radicale_filter.is_long_before(occurrence_end, range_start):
+            return False
         occurrence_start = _to_utc(occurrence_start)
         occurrence_end = _to_utc(occurrence_end)
         if range_end < occurrence_start and not is_recurrence:
@@ -658,8 +660,12 @@ def _expand(
         # rruleset.between() ignores its count argument and builds the
         # whole list first, so stop the iteration at the limit instead
         recurrences: list = []
-        occurrences = itertools.takewhile(lambda recurrence: recurrence <= end,
-                                          radicale_filter.scan_limited(rruleset))
+        # drop those long before the range first: the comparisons after that
+        # look up the UTC offset, which is slow for a VTIMEZONE
+        occurrences = itertools.takewhile(
+            lambda recurrence: recurrence <= end,
+            itertools.dropwhile(lambda recurrence: radicale_filter.is_long_before(recurrence, rstart),
+                                radicale_filter.scan_limited(rruleset)))
         try:
             # one by one, to keep those found before the work budget runs out
             for recurrence in itertools.islice(
