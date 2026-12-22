@@ -25,6 +25,7 @@ import vobject
 
 from radicale.item import Item, check_and_sanitize_items
 from radicale.item.filter import (_rrule_weekno_matches,
+                                  nonpositive_interval_rules,
                                   probe_rrule_satisfiable, unsatisfiable_rules,
                                   visit_time_ranges)
 
@@ -328,3 +329,111 @@ def test_put_of_infinite_later_line_is_not_counted():
 def test_put_of_finite_rule_set_is_counted(first_line):
     with pytest.raises(ValueError, match=r": 10001 \(limit: 10000\)"):
         _put(_event(first_line, "RRULE:FREQ=MINUTELY;COUNT=20000"))
+
+
+# --- INTERVAL <= 0 (dateutil never advances the period, #1441) --------------
+
+@pytest.mark.parametrize("rrule,dtstart", [
+    ("FREQ=DAILY;INTERVAL=0;UNTIL=20991231T000000Z", datetime.date(2025, 1, 1)),
+    ("FREQ=DAILY;INTERVAL=-1;COUNT=5", datetime.date(2025, 1, 1)),
+    # The part comparison ignores case.
+    ("FREQ=DAILY;interval=0;UNTIL=20991231T000000Z", datetime.date(2025, 1, 1)),
+])
+def test_nonpositive_interval_rules_finds_them(rrule, dtstart):
+    assert list(nonpositive_interval_rules([rrule])) == [rrule]
+
+
+@pytest.mark.parametrize("rrule", [
+    "FREQ=DAILY;COUNT=3",            # omitted INTERVAL defaults to 1
+    "FREQ=DAILY;INTERVAL=30;COUNT=3",
+    "FREQ=DAILY;INTERVAL=x",         # malformed is left to vobject and dateutil
+    "FREQ=DAILY;INTERVAL=;COUNT=3",
+])
+def test_nonpositive_interval_rules_leaves_others_alone(rrule):
+    assert list(nonpositive_interval_rules([rrule])) == []
+
+
+@pytest.mark.parametrize("line", [
+    "RRULE:FREQ=DAILY;INTERVAL=0;UNTIL=20991231T000000Z",
+    "RRULE:FREQ=DAILY;INTERVAL=0;COUNT=5",
+    "RRULE:FREQ=DAILY;INTERVAL=-1;COUNT=5",
+    "RRULE:freq=daily;interval=0;count=5",
+    # An EXRULE is merged into the same set and scanned by dateutil, too.
+    "EXRULE:FREQ=DAILY;INTERVAL=0;UNTIL=20991231T000000Z",
+])
+def test_put_of_later_line_with_nonpositive_interval_is_rejected(line):
+    with pytest.raises(ValueError, match="INTERVAL <= 0"):
+        _put(_event("RRULE:FREQ=WEEKLY;COUNT=3", line))
+
+
+def test_put_of_exrule_without_rrule_with_nonpositive_interval_is_rejected():
+    with pytest.raises(ValueError, match="INTERVAL <= 0"):
+        _put(_event("RDATE:20250201T100000Z",
+                    "EXRULE:FREQ=DAILY;INTERVAL=0;UNTIL=20991231T000000Z"))
+
+
+def test_put_of_vtodo_with_nonpositive_interval_is_rejected():
+    with pytest.raises(ValueError, match="INTERVAL <= 0"):
+        _put(vobject.readOne(_ics(
+            "BEGIN:VTODO\r\nUID:todo@example.com\r\n"
+            "DTSTAMP:20250101T000000Z\r\nDUE:20250101T100000Z\r\n"
+            "RRULE:FREQ=DAILY;INTERVAL=0;UNTIL=20991231T000000Z\r\n"
+            "END:VTODO\r\n")))
+
+
+def test_put_of_vtodo_without_start_with_nonpositive_interval_is_rejected():
+    # The textual check runs before anything that needs DTSTART or DUE.
+    with pytest.raises(ValueError, match="INTERVAL <= 0"):
+        _put(vobject.readOne(_ics(
+            "BEGIN:VTODO\r\nUID:todo@example.com\r\n"
+            "DTSTAMP:20250101T000000Z\r\n"
+            "RRULE:FREQ=DAILY;INTERVAL=0;UNTIL=20991231T000000Z\r\n"
+            "END:VTODO\r\n")))
+
+
+# --- REPORT skips the expansion instead of hanging --------------------------
+
+@pytest.mark.parametrize("interval", ["0", "-1"])
+def test_report_of_nonpositive_interval_does_not_hang(caplog, interval):
+    # Without the guard, expansion of the UNTIL variant never terminates
+    # (dateutil issue #1441), so this test only passes with the guard.
+    caplog.set_level(logging.WARNING, logger="radicale")
+    body = ("BEGIN:VEVENT\r\nUID:frozen@example.com\r\n"
+            "DTSTAMP:20250101T000000Z\r\nDTSTART:20250101T100000Z\r\n"
+            "DURATION:PT1H\r\n"
+            "RRULE:FREQ=DAILY;INTERVAL=" + interval + ";UNTIL=20991231T000000Z\r\n"
+            "SUMMARY:frozen\r\nEND:VEVENT\r\n")
+    seen = []
+
+    def range_fn(start, end, is_recurrence):
+        seen.append((start, end, is_recurrence))
+        return False
+
+    _visit(body, range_fn, lambda _start: False)
+    assert seen == []
+    assert "INTERVAL <= 0" in caplog.text
+
+
+def test_report_of_nonpositive_interval_with_count_is_skipped(caplog):
+    caplog.set_level(logging.WARNING, logger="radicale")
+    body = ("BEGIN:VEVENT\r\nUID:frozen@example.com\r\n"
+            "DTSTAMP:20250101T000000Z\r\nDTSTART:20250101T100000Z\r\n"
+            "DURATION:PT1H\r\nRRULE:FREQ=DAILY;INTERVAL=0;COUNT=5\r\n"
+            "SUMMARY:frozen\r\nEND:VEVENT\r\n")
+    seen = []
+    _visit(body, lambda s, e, r: seen.append(s) or False, lambda _start: False)
+    assert seen == []
+    assert "INTERVAL <= 0" in caplog.text
+
+
+def test_report_of_exrule_with_nonpositive_interval_is_skipped(caplog):
+    caplog.set_level(logging.WARNING, logger="radicale")
+    body = ("BEGIN:VEVENT\r\nUID:frozen@example.com\r\n"
+            "DTSTAMP:20250101T000000Z\r\nDTSTART:20250101T100000Z\r\n"
+            "DURATION:PT1H\r\nRDATE:20250201T100000Z\r\n"
+            "EXRULE:FREQ=DAILY;INTERVAL=0;UNTIL=20991231T000000Z\r\n"
+            "END:VEVENT\r\n")
+    seen = []
+    _visit(body, lambda s, e, r: seen.append(s) or False, lambda _start: False)
+    assert seen == []
+    assert "INTERVAL <= 0" in caplog.text
