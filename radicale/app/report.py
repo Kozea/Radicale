@@ -657,10 +657,17 @@ def _expand(
         rstart = start - duration if duration and duration.total_seconds() > 0 else start
         # rruleset.between() ignores its count argument and builds the
         # whole list first, so stop the iteration at the limit instead
-        recurrences = list(itertools.islice(
-            itertools.takewhile(lambda recurrence: recurrence <= end,
-                                rruleset.xafter(rstart, inc=True)),
-            max_occurrence or None))
+        recurrences: list = []
+        occurrences = itertools.takewhile(lambda recurrence: recurrence <= end,
+                                          radicale_filter.scan_limited(rruleset))
+        try:
+            # one by one, to keep those found before the work budget runs out
+            for recurrence in itertools.islice(
+                    (recurrence for recurrence in occurrences if recurrence >= rstart),
+                    max_occurrence or None):
+                recurrences.append(recurrence)
+        except radicale_filter.RruleScanLimitError:
+            logger.warning("Recurrence rules in %r take too much work, stopping their expansion", item.href)
         if max_occurrence and len(recurrences) >= max_occurrence:
             # this shouldn't be > and if it's == then assume a limit
             # was hit and ignore that maybe some would be filtered out

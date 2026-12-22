@@ -190,6 +190,26 @@ def predict_tag_of_whole_collection(
     return fallback_tag
 
 
+def _count_occurrences(rruleset: Any, limit: Optional[int],
+                       component: vobject.base.Component, component_uid: str) -> int:
+    """Count the occurrences of ``rruleset``, the rule set of ``component``,
+    up to ``limit``. Raise ``ValueError`` if finding them takes too much work,
+    or if dateutil raises an error."""
+    try:
+        return sum(1 for _ in islice(radicale_filter.scan_limited(rruleset), limit))
+    except radicale_filter.RruleScanLimitError as e:
+        # any of the lines may be the one that takes the work
+        rules = ", ".join(line.value for name in ("rrule", "exrule")
+                          for line in component.contents.get(name, []))
+        logger.error("Recurrence rule %.500r in %s in object %r REJECTED, takes too much work to expand",
+                     rules, component.name, component_uid)
+        raise ValueError("Recurrence rule in %s in object %r takes too much work to expand"
+                         % (component.name, component_uid)) from e
+    except Exception as e:
+        raise ValueError("Invalid recurrence rules in %s in object %r: %s"
+                         % (component.name, component_uid, e)) from e
+
+
 def check_and_sanitize_items(
         vobject_items: List[vobject.base.Component],
         max_vevent_rrule_occurrence: int,
@@ -432,15 +452,19 @@ def check_and_sanitize_items(
                     infinite = True
 
                 # vobject has no rule set without DTSTART or DUE
-                if infinite is False and rruleset is not None:
-                    # stop counting one past the limit
-                    rrule_entries = len(list(islice(rruleset,
-                                                    max_vevent_rrule_occurrence + 1 if max_vevent_rrule_occurrence > 0 else None)))
+                if rruleset is not None:
+                    # stop counting one past the limit, or at the first occurrence of an infinite rule
+                    limit: Optional[int] = None
+                    if infinite:
+                        limit = 1
+                    elif max_vevent_rrule_occurrence > 0:
+                        limit = max_vevent_rrule_occurrence + 1
+                    rrule_entries = _count_occurrences(rruleset, limit, component, component_uid)
                     if max_vevent_rrule_occurrence > 0 and rrule_entries > max_vevent_rrule_occurrence:
                         logger.warning("Recurrence rule %r entries in %s in object %r: %d (calculated/REJECTED/limit: %d)", component.rrule.value, component.name, component_uid, rrule_entries, max_vevent_rrule_occurrence)
                         raise ValueError("Too many recurrence rule entries in %s in object %r: %d (limit: %d)"
                                          % (component.name, component_uid, rrule_entries, max_vevent_rrule_occurrence))
-                    else:
+                    elif not infinite:
                         logger.debug("Recurrence rule %r entries in %s in object %r: %d (calculated/PASSED/limit: %d)", component.rrule.value, component.name, component_uid, rrule_entries, max_vevent_rrule_occurrence)
             elif hasattr(component, "exrule"):
                 # early check for INTERVAL <= 0 to avoid DoS (see RRULE branch above)
@@ -453,7 +477,7 @@ def check_and_sanitize_items(
                                      % (component.name, component_uid))
                 # generic check by vobject
                 try:
-                    component.getrruleset()
+                    rruleset = component.getrruleset()
                 except Exception as e:
                     raise ValueError("Invalid recurrence rules in %s in object %r"
                                      % (component.name, component_uid)) from e
@@ -467,6 +491,9 @@ def check_and_sanitize_items(
                                      _unsatisfiable, component.name, component_uid)
                         raise ValueError("Recurrence rule line in %s in object %r never matches"
                                          % (component.name, component_uid))
+                # dateutil scans an EXRULE without an RRULE too: expand all of it
+                if rruleset is not None:
+                    _count_occurrences(rruleset, None, component, component_uid)
     elif tag == "VADDRESSBOOK":
         # https://tools.ietf.org/html/rfc6352#section-5.1
         object_uids = set()

@@ -27,8 +27,8 @@ import sys
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta, timezone
 from itertools import chain
-from typing import (Callable, Iterable, Iterator, List, Optional, Sequence,
-                    Tuple, Union)
+from typing import (Any, Callable, Iterable, Iterator, List, Optional,
+                    Sequence, Tuple, Union)
 
 import vobject
 
@@ -120,6 +120,159 @@ def _capped_iter(iterable: Iterable[date], limit: int) -> Iterator[date]:
                 "enumeration of recurrence rule", limit)
             return
         yield value
+
+
+# Work budget for expanding a set of recurrence rules: dateutil checks COUNT
+# and UNTIL only on a match, so a rule that rarely or never matches is
+# otherwise scanned up to the year 9999. One unit is about one scanned day of
+# a FREQ=DAILY rule. Each occurrence gives some back, up to the full budget.
+#
+# This relies on how dateutil iterates a rule (it adds the rule's INTERVAL to
+# the date at every step, and runs through its _timeset). A dateutil that
+# iterates differently would not be charged, and the budget would not bound
+# its scans: test_every_step_of_a_scan_is_charged and
+# test_times_of_day_are_charged guard against that.
+RRULE_SCAN_WORK: int = 400 * 366
+RRULE_SCAN_WORK_PER_OCCURRENCE: int = 64
+# work of one period, indexed by dateutil's FREQ from YEARLY to SECONDLY
+_RRULE_PERIOD_WORK: Tuple[int, ...] = (24, 4, 2, 1, 1, 1, 1)
+
+
+class RruleScanLimitError(ValueError):
+
+    def __init__(self) -> None:
+        super().__init__("Recurrence rule takes too much work to expand")
+
+
+class _Scan:
+    """The work that one expansion has left."""
+
+    def __init__(self) -> None:
+        self.left: float = RRULE_SCAN_WORK
+
+    def charge(self, work: float) -> None:
+        self.left -= work
+        if self.left < 0:
+            raise RruleScanLimitError()
+
+
+class _CountedInterval(int):
+    """INTERVAL of a rule, which charges for each step of a scan: dateutil
+    adds it to the date at every step (FREQ=WEEKLY multiplies it first)."""
+
+    scan: _Scan
+    work: float
+
+    def __radd__(self, other: int) -> int:
+        self.scan.charge(self.work)
+        return int.__add__(self, other)
+
+    def __mul__(self, other: int) -> int:
+        self.scan.charge(self.work)
+        return int.__mul__(self, other)
+
+
+class _CountedTimes(tuple):
+    """Times of day of a rule, which charge for each use: without BYSETPOS,
+    dateutil goes through them for each day that matches, also before DTSTART
+    and where an EXRULE takes the result."""
+
+    scan: _Scan
+
+    def __iter__(self) -> Iterator[Any]:
+        self.scan.charge(len(self))
+        return super().__iter__()
+
+
+def _coarsen(rule: Any) -> Any:
+    """Return the same rule with a coarser FREQ, up to DAILY, or ``rule``
+    itself where there is none: dateutil steps through each minute of
+    FREQ=MINUTELY;BYHOUR=9;BYMINUTE=0, but only through each day of the same
+    rule with FREQ=DAILY."""
+    rrule = vobject.icalendar.rrule
+    # for each FREQ finer than DAILY, the BYxxx part of the unit it steps by
+    unit_values = {rrule.HOURLY: rule._byhour, rrule.MINUTELY: rule._byminute,
+                   rrule.SECONDLY: rule._bysecond}
+    # INTERVAL and BYSETPOS count in periods of FREQ. A value that is out of
+    # range never matches, but is an error in the coarser rule.
+    if (rule._interval != 1 or rule._bysetpos or
+            not all(0 <= value < (24 if unit == rrule.HOURLY else 60)
+                    for unit, values in unit_values.items() for value in values or ())):
+        return rule
+    freq = rule._freq
+    while unit_values.get(freq):
+        freq -= 1
+    return rule if freq == rule._freq else rule.replace(freq=freq)
+
+
+def _count_work(rule: Any, scan: _Scan) -> None:
+    """Make ``rule`` charge ``scan`` for what dateutil does to iterate it."""
+    # dateutil looks through the BYxxx values for each day or time
+    entries = sum(len(getattr(rule, name) or ()) for name in (
+        "_bymonth", "_bymonthday", "_bynmonthday", "_byyearday", "_byweekno",
+        "_byweekday", "_bynweekday", "_byeaster", "_byhour", "_byminute",
+        "_bysecond"))
+    interval = _CountedInterval(rule._interval)
+    interval.scan = scan
+    interval.work = _RRULE_PERIOD_WORK[rule._freq] * (
+        1 + len(rule._bysetpos or ()) + entries // 16)
+    if rule._timeset:
+        rule._timeset = _CountedTimes(rule._timeset)
+        rule._timeset.scan = scan
+    else:  # FREQ=HOURLY and finer build the times of each period
+        interval.work += (len(rule._byminute or ()) or 1) * len(rule._bysecond or ()) // 4
+        if rule._byhour:
+            # a step to an hour that is not in BYHOUR takes about a quarter:
+            # charge the average of a day
+            interval.work *= (1 + 3 * len(rule._byhour) / 24) / 4
+    rule._interval = interval
+    scan.charge(interval.work)  # the first period comes before any step
+
+
+def scan_limited(rruleset: Any, start: Optional[date] = None) -> Iterator[date]:
+    """Yield the occurrences of ``rruleset``, a new one of vobject, within
+    the work budget, or raise ``RruleScanLimitError``. This changes
+    ``rruleset``.
+
+    With ``start`` (DTSTART), add it as ``getrruleset(addRDate=True)`` does,
+    which would scan to the first occurrence of each rule without a limit.
+
+    """
+    scan = _Scan()
+    rrules = getattr(rruleset, "_rrule", [])
+    exrules = getattr(rruleset, "_exrule", [])
+    for lines in (rrules, exrules):
+        lines[:] = map(_coarsen, lines)
+    for rule in rrules + exrules:
+        if rule._interval < 1:
+            raise RruleScanLimitError()  # with 0, dateutil would repeat the first period
+        _count_work(rule, scan)
+    if start is not None and rrules + getattr(rruleset, "_rdate", []):
+        if not isinstance(start, datetime):
+            start = datetime(start.year, start.month, start.day)
+        # DTSTART may get added twice: a rule set yields it once
+        if rruleset._rdate:
+            rruleset.rdate(start)
+        for rule in rrules:
+            if next(iter(rule), start) != start:
+                rruleset.rdate(start)
+                if rule._count is not None:
+                    rule._count -= 1
+        scan.left = RRULE_SCAN_WORK  # what follows scans up to there again
+    for value in rruleset:
+        scan.left = min(RRULE_SCAN_WORK, scan.left + RRULE_SCAN_WORK_PER_OCCURRENCE)
+        yield value
+
+
+def _occurrences(component: vobject.base.Component) -> Iterator[date]:
+    """Yield the occurrences of ``component``, DTSTART included, and stop
+    with a warning when the work budget runs out."""
+    start = getattr(component, "dtstart", None) or getattr(component, "due", None)
+    try:
+        yield from scan_limited(component.getrruleset(), start.value if start else None)
+    except RruleScanLimitError:
+        logger.warning("item/filter: recurrence rules in %s with UID %.200r take too much work, stopping their expansion",
+                       component.name, getattr(getattr(component, "uid", None), "value", None))
 
 
 RRULE_PROBE_YEARS: int = 400  # Gregorian calendar repeats every 400 years
@@ -553,16 +706,15 @@ def visit_time_ranges(vobject_item: vobject.base.Component, child_name: str,
                     ";COUNT=" not in rrule.value.upper()):
                 infinite = True
                 break
+        dtstarts: Iterator[date] = filter(
+            lambda dtstart: dtstart not in ignore, _occurrences(child))
         if infinite:
-            for dtstart in child.getrruleset(addRDate=True):
-                if dtstart in ignore:
-                    continue
-                if infinity_fn(date_to_datetime(dtstart)):
+            first = next(dtstarts, None)
+            if first is not None:
+                if infinity_fn(date_to_datetime(first)):
                     return (), True
-                break
-        return _capped_iter(filter(lambda dtstart: dtstart not in ignore,
-                                   child.getrruleset(addRDate=True)),
-                            max_occurrences), False
+                dtstarts = chain((first,), dtstarts)
+        return _capped_iter(dtstarts, max_occurrences), False
 
     def get_children(components: Iterable[vobject.base.Component]) -> Iterator[
                          Tuple[vobject.base.Component, bool, List[date]]]:

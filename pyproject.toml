@@ -33,6 +33,7 @@ requires-python = ">=3.9.0"
 dependencies = [
     "defusedxml",
     "passlib>=1.9.6",
+    "python-dateutil>=2.7.0",
     "vobject>=0.9.8,<1.0.0",
 ]
 

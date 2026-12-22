@@ -308,11 +308,12 @@ def test_report_leaves_a_line_the_probe_raises_on_to_dateutil(lines):
 # The lower-case spelling was taken for infinite. It is taken for finite
 # since the comparison ignores case, so it reaches the check for a
 # missing rule set.
-@pytest.mark.parametrize("rrule", ["RRULE:FREQ=DAILY;COUNT=3", "RRULE:freq=daily;count=3"])
-def test_put_of_vtodo_without_start_is_accepted(rrule):
+@pytest.mark.parametrize("line", [
+    "RRULE:FREQ=DAILY;COUNT=3", "RRULE:freq=daily;count=3", "EXRULE:FREQ=DAILY;COUNT=3"])
+def test_put_of_vtodo_without_start_is_accepted(line):
     # vobject has no rule set without DTSTART or DUE.
     _put(vobject.readOne(_ics("BEGIN:VTODO\r\nUID:todo@example.com\r\n"
-                              "DTSTAMP:20250101T000000Z\r\n" + rrule + "\r\nEND:VTODO\r\n")))
+                              "DTSTAMP:20250101T000000Z\r\n" + line + "\r\nEND:VTODO\r\n")))
 
 
 # --- the rule set is infinite if any RRULE line is --------------------------
