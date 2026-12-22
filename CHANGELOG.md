@@ -2,7 +2,7 @@
 
 ## 3.9.4.dev
 * Add: GitHub Actions dependency audit on pushes to master and a daily schedule
-* Improvement: shift sharing resolver-by-map skip for existing path to a later stage to suppress unexpected log entries
+* Improve: shift sharing resolver-by-map skip for existing path to a later stage to suppress unexpected log entries
 * Fix: `PUT` treats the recurrence rules of a component as infinite if any `RRULE` line has neither `COUNT` nor `UNTIL`, not only the first, and finds these parts in any case and position
 * Fix: `PUT` of a `VTODO` with neither `DTSTART` nor `DUE` and a finite recurrence rule no longer fails with "'NoneType' object is not iterable"
 * Fix: the `REPORT` check for recurrence rules that never match leaves a line it cannot check to the expansion instead of failing the `REPORT`
@@ -20,11 +20,11 @@
 * Fix: [auth] htpasswd_encryption = autodetect: a login whose BCRYPT or ARGON2 entry was added to a htpasswd file that had no entry of that method when Radicale was started answered HTTP 500, although the required module was installed. Such an entry is now verified without restart
 * Fix: [group] htgroup: look up the groups of the authenticated user. The login as sent was used, so with `lc_username`, `uc_username`, `urldecode_username` or `strip_domain` a login that only becomes the user name through that option (e.g. `USER` or `user@domain` for `user`) was looked up in its sent form and did not get the groups of the user. An htgroup file has to list the user name after authentication. This also applies when the authentication backend renames the login (e.g. ldap `ldap_user_attribute`): list the resulting user name, not the login. A user name that contains a space cannot be listed, as members are separated by spaces
 * Fix: a base prefix from `X-Script-Name` or `SCRIPT_NAME` that contains `//`, a backslash or a control character is rejected (`400` for the header, `500` for `SCRIPT_NAME`). It was copied into the `Location` of the redirects from `/`, `/.web` and its subpaths, `/.well-known/caldav` and `/.well-known/carddav`, where browsers resolve a value starting with `//` or `/\` as another host. The `[server] script_name` option is not checked
-* Improvement: LDAP auth: harden auth against ldap_user_attribute attacks
+* Improve: LDAP auth: harden auth against ldap_user_attribute attacks
 * Add: [auth] `server_timeout`: timeout for connecting to the ldap, imap or oauth2 server and for each wait for its answer, default 30 seconds. These backends used to wait without limit, so a server that accepted the connection and never answered blocked one request thread per login until none was left. A login that runs into the timeout is an error of the backend, not a failed login: it is answered with `500` and logged as `auth/login permanent error of backend`, and is neither cached as failed login nor padded. If the server needs longer than that for one answer, raise the value, or set `0` for the old behaviour. With ldap3, a group search that gets no answer or loses the connection fails the request instead of logging the user in without the groups from that search
 * Fix: an item is rejected when a property has a line break that would be stored as it is. vobject escapes a line break in a text property like DESCRIPTION, but not in a property like ATTENDEE, so the rest of such a value became a property or a component of the stored item, for example an RRULE, that none of the checks had seen. The value could get the line break from quoted-printable (`=0D=0A`, `=0A`, `=0D`), or contain a single carriage return, which in the value of a parameter made the stored item unreadable for a `REPORT` with a filter. The same holds for a line break in the name of a component (`BEGIN`, `END`). An item file with a single carriage return in such a place, written by an earlier version or put into the storage folder by other means, is treated as a broken item when it is read again
 * Fix: an item is rejected when a component inside it has no name (`BEGIN:` without a value). vobject writes such a component without its BEGIN and END lines, so its properties, for example an RRULE, became properties of the event or contact around it that none of the checks had seen. An item that itself does not start with `BEGIN` (but with `PROFILE` or a property) is rejected as well; it was stored without its BEGIN and END lines and could not be read again. An item file with such a component, put into the storage folder by other means, is treated as a broken item when it is read
-* Adjustment: minimum vobject version is now 0.9.8
+* Adjust: minimum vobject version is now 0.9.8
 * Improve: storage/hook: placeholder validation
 * Fix: reject recurrence rules with INTERVAL <= 0 at PUT and skip their expansion (dateutil issue #1441)
 
@@ -54,7 +54,7 @@
 * Fix: an empty `PUT` with `Content-Type: text/calendar` is rejected. It used to create a subscribed collection because that tag shares the same media type
 * Fix: storage startup does not report 1 ns mtime precision, or recommend the mtime cache, when the probe timestamp does not change
 * Fix: hexdump marks a UTF-8 lead byte with its real length. `0xE0` is 3 bytes and `0xC0`–`0xDF` are 2 bytes; bytes from `0xF8` up are not a 3-byte lead
-* Adjustment: the built-in server logs a warning at startup that it is meant for local testing, not for production (use `[server] type = cheroot` or `hypercorn`)
+* Adjust: the built-in server logs a warning at startup that it is meant for local testing, not for production (use `[server] type = cheroot` or `hypercorn`)
 * Fix: PROPFIND reports a shared principal's own URL, including from its parent
 * Fix: a calendar component that is only a recurrence override is reported once
 * Fix: proppatch: setting `resourcetype` (e.g. `CS:subscribed`) stored the change but answered `400 Bad Request`
@@ -103,11 +103,11 @@
 * Change: move `pika` to optional extra `rabbitmq` for the RabbitMQ hook (`pip install radicale[rabbitmq]`)
 * Add: [server] type: serve with cheroot (HTTP/1.1, keep-alive; `pip install radicale[cheroot]`)
 * Fix: [auth]: add server hostname as SNI option (ldap3+tls) for proper validation
-* Adjustment: CLI option --verify-storage returns now non-zero exit code in case of broken items are found and [storage] skip_broken_item=True
+* Adjust: CLI option --verify-storage returns now non-zero exit code in case of broken items are found and [storage] skip_broken_item=True
 * Fix: storage/hook: escape `$` on all placeholder values received from external
 * Fix: auth: reject empty login earlier and empty password on all external verification types
-* Improvement: auth/ldap: align catch of exceptions of python-ldap with python-ldap3
-* Improvement: extend USER/PATH blacklist "minimal" with backtick and `$`
+* Improve: auth/ldap: align catch of exceptions of python-ldap with python-ldap3
+* Improve: extend USER/PATH blacklist "minimal" with backtick and `$`
 * Feature: support zstd compression for responses
 
 ## 3.9.0
@@ -115,8 +115,8 @@
 * Adjustment WebUI: show incoming shares as cards
 * Fix: typo in /.mobileconfig
 * Fix: empty text-match filter no longer fails the REPORT
-* Improvement: sharing/api: reject unsupported overlay properties depending on collection type and conversion
-* Improvement: sharing/bday: remove default "(BDAY)" suffix from overlayed "displayname"
+* Improve: sharing/api: reject unsupported overlay properties depending on collection type and conversion
+* Improve: sharing/bday: remove default "(BDAY)" suffix from overlayed "displayname"
 * Fix: WebUI/Sharing: property overrides on transformed shares
 * Fix: PUT request: accept If-Match: * for an existing item
 * Add: new permission 'l' for locking properties by blocking write access to properties (PROPPATCH) and suppressing write-properties (PROPFIND)
@@ -165,7 +165,7 @@
 ## 3.8.1
 * Add: tests: optional caldav-server-tester based CalDAV compatibility test suite (caldav_compat_tests)
 * Fix: sharing/bday-conversion: add missing support for comma separated text components in vcard field N (name)
-* Improvement: rights/from_file: extend detection of conflicting/unsupported permissions on startup
+* Improve: rights/from_file: extend detection of conflicting/unsupported permissions on startup
 * Fix: sharing: fix logic of permit/deny permissions for map (mM) and token (tT)
 * Add: support for /.mobileconfig for authenticated user
 * Fix: WebUI sharing/propatch issue
@@ -177,8 +177,8 @@
 * Feature: [sharing] add sharing-by-group/realm
 * Feature: [group] with type "htgroup", "none", "from_auth" (NEW)
 * Extension: [auth] type "pam": set groups of user to be used later
-* Adjustment: reject usernames starting or ending with "@" or having more than one "@"
-* Adjustment: reject usernames containing ":" or ","
+* Adjust: reject usernames starting or ending with "@" or having more than one "@"
+* Adjust: reject usernames containing ":" or ","
 * Add: [group] group_collections_folder replacing hardcoded "GROUPS"
 * Fix: pathutils: detect missing permission to create symbolic link on Microsoft Windows
 * Fix: sharing-by-token: requests to dedicated items
@@ -202,7 +202,7 @@
 
 ## 3.7.6
 * Extension: item verification on commandline
-* Improvement: catch lack of support of PERIOD in vobject <= 0.9.9
+* Improve: catch lack of support of PERIOD in vobject <= 0.9.9
 * Fix: sharing: backmap of REPORT/PROPPATCH hrefs is now URL-encode-aware (edit of a shared collection failed when the principal contains '@')
 * Workaround: remove trailing spaces on TZID and TZNAME appended by buggy Microsoft clients
 * Extension: [auth] imap_append_domain option (optional)
@@ -237,7 +237,7 @@
 ## 3.7.2
 * Fix: broken storage/mtime granularity detection on vfat
 * Improve: `path_to_filesystem()` by pre-detection of collision-free file system
-* Adjustment: MKCOL/MKCALENDAR return now CONFLICT instead of BADREQUEST of file name collision
+* Adjust: MKCOL/MKCALENDAR return now CONFLICT instead of BADREQUEST of file name collision
 * Improve: [auth] catch bcrypt>=5.0.0 enforced max password length early and support legacy "passlib" as well as "libpass" (rework 3.6.0, "packaging" not needed anymore)
 * Improve: application will stop on startup if TEMP is provided but not existing or not writable
 * Extension: tox with new optional test cases to test with LinuxOS vfat, hfsplus, ntfs filesystems
@@ -253,8 +253,8 @@
 ## 3.7.1
 * Fix: share address book collection as birthday calendar not working on non-DEBUG level
 * Extension: share accept now PATH and USER for matching email addresses as well
-* Adjustment: replace logging/trace_on_debug by new log level "trace"
-* Adjustment: sharing/token: adjust default permissions to "rp"
+* Adjust: replace logging/trace_on_debug by new log level "trace"
+* Adjust: sharing/token: adjust default permissions to "rp"
 * Fix: sharing/propfind+proppatch: permission check related to properties
 * Fix: hook/email: add support for date-only events
 * Extension: hook/email: in case of mass-email was enabled but only one attendee fall-back to non-mass-email
@@ -459,13 +459,13 @@
 
 ## 3.3.0
 
-* Adjustment: option [auth] htpasswd_encryption change default from "md5" to "autodetect"
+* Adjust: option [auth] htpasswd_encryption change default from "md5" to "autodetect"
 * Add: option [auth] type=ldap with (group) rights management via LDAP/LDAPS
 * Enhancement: permit_delete_collection can be now controlled also per collection by rights 'D' or 'd'
 * Add: option [rights] permit_overwrite_collection (default=True) which can be also controlled per collection by rights 'O' or 'o'
 * Fix: only expand VEVENT on REPORT request containing 'expand'
-* Adjustment: switch from setup.py to pyproject.toml (but keep files for legacy packaging)
-* Adjustment: 'rights' file is now read only during startup
+* Adjust: switch from setup.py to pyproject.toml (but keep files for legacy packaging)
+* Adjust: 'rights' file is now read only during startup
 * Cleanup: Python 3.7 leftovers
 
 ## 3.2.3
