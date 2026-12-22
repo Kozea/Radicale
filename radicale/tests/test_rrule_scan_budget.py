@@ -87,7 +87,7 @@ def test_every_step_of_a_scan_is_charged(freq, parts, steps):
 
 
 @pytest.mark.parametrize("lines", [
-    # The 400 year probe does not see that these never match.
+    # These never match.
     ("RRULE:FREQ=SECONDLY;BYSETPOS=2",),
     ("RRULE:FREQ=HOURLY;BYSETPOS=2",),
     (NEVER,),

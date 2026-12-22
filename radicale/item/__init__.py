@@ -376,16 +376,6 @@ def check_and_sanitize_items(
                                  _nonpositive_interval, component.name, component_uid)
                     raise ValueError("Recurrence rule in %s in object %r has INTERVAL <= 0"
                                      % (component.name, component_uid))
-                # early check for unsatisfiable date-level parts (e.g. FREQ=DAILY;BYMONTH=2;BYMONTHDAY=31;COUNT=1) to avoid DoS:
-                # such a rule never yields an occurrence, so neither the COUNT nor the UNTIL heuristic below applies, and
-                # the "last resort" check below (len(list(rruleset))) would enumerate toward the far future without end
-                _dtstart_probe = radicale_filter.rrule_probe_start(component)
-                if _dtstart_probe is not None:
-                    if not radicale_filter.probe_rrule_satisfiable(component.rrule.value, _dtstart_probe):
-                        logger.error("Recurrence rule %r in %s in object %r REJECTED, rule has no occurrences (unsatisfiable date-level parts)",
-                                     component.rrule.value, component.name, component_uid)
-                        raise ValueError("Recurrence rule in %s in object %r has no occurrences"
-                                         % (component.name, component_uid))
                 # early check of maximum of COUNT to avoid DoS (workaround)
                 if hasattr(rrule, "_count") and rrule._count is not None:
                     if logger.isEnabledFor(logging.DEBUG):
@@ -433,17 +423,6 @@ def check_and_sanitize_items(
                 except Exception as e:
                     raise ValueError("Invalid recurrence rules in %s in object %r"
                                      % (component.name, component_uid)) from e
-                # vobject merges every RRULE and EXRULE line into one set, and dateutil scans each of them;
-                # probe the lines after the first, which the generic check above has parsed
-                if _dtstart_probe is not None:
-                    _unsatisfiable = next(radicale_filter.unsatisfiable_rules(
-                        [line.value for line in component.contents["rrule"][1:] + component.contents.get("exrule", [])],
-                        _dtstart_probe), None)
-                    if _unsatisfiable is not None:
-                        logger.error("Recurrence rule %r in %s in object %r REJECTED, rule never matches (unsatisfiable date-level parts)",
-                                     _unsatisfiable, component.name, component_uid)
-                        raise ValueError("Recurrence rule line in %s in object %r never matches"
-                                         % (component.name, component_uid))
                 # check limit (last resort)
                 infinite = False
                 # vobject merges every RRULE line into one set: it is infinite if any line is
@@ -481,16 +460,6 @@ def check_and_sanitize_items(
                 except Exception as e:
                     raise ValueError("Invalid recurrence rules in %s in object %r"
                                      % (component.name, component_uid)) from e
-                # vobject adds the EXRULE lines to the rule set without an RRULE too, and dateutil scans each of them
-                _dtstart_probe = radicale_filter.rrule_probe_start(component)
-                if _dtstart_probe is not None:
-                    _unsatisfiable = next(radicale_filter.unsatisfiable_rules(
-                        [line.value for line in component.contents["exrule"]], _dtstart_probe), None)
-                    if _unsatisfiable is not None:
-                        logger.error("Recurrence rule %r in %s in object %r REJECTED, rule never matches (unsatisfiable date-level parts)",
-                                     _unsatisfiable, component.name, component_uid)
-                        raise ValueError("Recurrence rule line in %s in object %r never matches"
-                                         % (component.name, component_uid))
                 # dateutil scans an EXRULE without an RRULE too: expand all of it
                 if rruleset is not None:
                     _count_occurrences(rruleset, None, component, component_uid)

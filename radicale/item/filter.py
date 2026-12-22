@@ -20,7 +20,6 @@
 # along with Radicale.  If not, see <http://www.gnu.org/licenses/>.
 
 
-import calendar
 import logging
 import math
 import sys
@@ -275,13 +274,6 @@ def _occurrences(component: vobject.base.Component) -> Iterator[date]:
                        component.name, getattr(getattr(component, "uid", None), "value", None))
 
 
-RRULE_PROBE_YEARS: int = 400  # Gregorian calendar repeats every 400 years
-
-_RRULE_WEEKDAYS: tuple = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
-_RRULE_DATE_PARTS: tuple = ("BYMONTH", "BYMONTHDAY", "BYYEARDAY",
-                            "BYWEEKNO", "BYDAY")
-
-
 def _rrule_parts(rrule_value: str) -> dict:
     parts: dict = {}
     for chunk in rrule_value.split(";"):
@@ -290,126 +282,6 @@ def _rrule_parts(rrule_value: str) -> dict:
         key, _, value = chunk.partition("=")
         parts[key.strip().upper()] = [v for v in value.split(",") if v]
     return parts
-
-
-def _rrule_ints(values: list) -> list:
-    return [int(v) for v in values]
-
-
-def _rrule_weekdays(byday: list) -> list:
-    # Strip ordinals ("-1FR" -> "FR"): this can only cause false negatives
-    # of the probe, never a false rejection.
-    result = []
-    for day in byday:
-        day = day.strip().upper()
-        for weekday in _RRULE_WEEKDAYS:
-            if day.endswith(weekday):
-                result.append(weekday)
-                break
-    return result
-
-
-def _rrule_weekno_matches(day: date, weeks: list) -> bool:
-    """Whether dateutil matches ``day`` with BYWEEKNO ``weeks`` (WKST=MO)."""
-    iso_year, iso_week, _ = day.isocalendar()
-    if iso_year == day.year:
-        # A negative week counts back from the last ISO week of the year,
-        # which always contains December 28.
-        year_weeks = date(iso_year, 12, 28).isocalendar()[1]
-        return iso_week in {w if w > 0 else year_weeks + 1 + w for w in weeks}
-    if iso_year > day.year:
-        # dateutil matches the days of the next year's week 1 only for 1,
-        # not for a negative week.
-        return 1 in weeks
-    # The days in the last week of the year before match -1, or that
-    # week's number as dateutil counts it from the length of the day's
-    # year, which differs from ISO for some years (e.g. 53 for 1994-01-01,
-    # in ISO week 52 of 1993). When the year before starts on a Tuesday to
-    # Thursday, dateutil counts it from that year instead, which gives the
-    # same number for every day in such a last week.
-    first_week_start = (7 - date(day.year, 1, 1).weekday()) % 7
-    last_weeks = 52 + (365 + calendar.isleap(day.year) - first_week_start) % 7 // 4
-    return -1 in weeks or last_weeks in weeks
-
-
-def _rrule_date_matches(day: date, parts: dict) -> bool:
-    if "BYMONTH" in parts and day.month not in _rrule_ints(parts["BYMONTH"]):
-        return False
-    if "BYMONTHDAY" in parts:
-        month_days = calendar.monthrange(day.year, day.month)[1]
-        allowed = {d if d > 0 else month_days + 1 + d
-                   for d in _rrule_ints(parts["BYMONTHDAY"])}
-        if day.day not in allowed:
-            return False
-    if "BYYEARDAY" in parts:
-        year_days = 366 if calendar.isleap(day.year) else 365
-        year_day = day.timetuple().tm_yday
-        allowed = {d if d > 0 else year_days + 1 + d
-                   for d in _rrule_ints(parts["BYYEARDAY"])}
-        if year_day not in allowed:
-            return False
-    if "BYWEEKNO" in parts:
-        # ISO week numbers assume WKST=MO; skip the probe for other WKST
-        # (the occurrence cap remains the guard there).
-        if (parts.get("WKST", ["MO"])[0].upper() == "MO"
-                and not _rrule_weekno_matches(day, _rrule_ints(parts["BYWEEKNO"]))):
-            return False
-    if "BYDAY" in parts and _RRULE_WEEKDAYS[day.weekday()] not in _rrule_weekdays(parts["BYDAY"]):
-        return False
-    return True
-
-
-def probe_rrule_satisfiable(rrule_value: str, dtstart: date) -> bool:
-    """Check whether the date-level parts of a recurrence rule can match
-    any date within 400 years of DTSTART.
-
-    The Gregorian calendar repeats every 400 years, so scanning 400 years
-    is a complete test for BYMONTH/BYMONTHDAY/BYYEARDAY/BYWEEKNO and
-    non-ordinal BYDAY. Omitted INTERVAL/BYSETPOS can only cause false
-    negatives of the probe, never a false rejection. Time-level parts
-    (BYHOUR/BYMINUTE/BYSECOND) are irrelevant at date granularity.
-
-    """
-    parts = _rrule_parts(rrule_value)
-    if not any(key in parts for key in _RRULE_DATE_PARTS):
-        return True
-    for offset in range(RRULE_PROBE_YEARS):
-        year = dtstart.year + offset
-        months = (_rrule_ints(parts["BYMONTH"]) if "BYMONTH" in parts
-                  else range(1, 13))
-        for month in months:
-            if not 1 <= month <= 12:
-                continue  # dateutil accepts such a BYMONTH and never matches it
-            _, month_days = calendar.monthrange(year, month)
-            for day_of_month in range(1, month_days + 1):
-                if _rrule_date_matches(date(year, month, day_of_month), parts):
-                    return True
-    return False
-
-
-def rrule_probe_start(component: vobject.base.Component) -> Optional[date]:
-    """The date the recurrence rules of ``component`` start on, as in
-    vobject: DTSTART, or DUE for a VTODO without DTSTART."""
-    start = getattr(component, "dtstart", None)
-    if start is None and component.name == "VTODO":
-        start = getattr(component, "due", None)
-    if start is None:
-        return None
-    value = start.value
-    return value.date() if isinstance(value, datetime) else value
-
-
-def unsatisfiable_rules(rules: Iterable[str], dtstart: date) -> Iterator[str]:
-    """Yield those of ``rules`` that never match (see
-    ``probe_rrule_satisfiable``). A rule the probe cannot evaluate
-    (malformed, or probed past the year 9999) is not yielded."""
-    for rule in rules:
-        try:
-            satisfiable = probe_rrule_satisfiable(rule, dtstart)
-        except (ValueError, IndexError):
-            satisfiable = True  # left to vobject and dateutil
-        if not satisfiable:
-            yield rule
 
 
 def nonpositive_interval_rules(rules: Iterable[str]) -> Iterator[str]:
@@ -687,19 +559,6 @@ def visit_time_ranges(vobject_item: vobject.base.Component, child_name: str,
             logger.warning("item/filter: recurrence rule %r has INTERVAL <= 0 (never advances), skipping expansion",
                            nonpositive_interval)
             return (), False
-        # Skip expansion entirely for rules whose date-level parts can
-        # never match (see probe_rrule_satisfiable): the generator yields
-        # nothing, so the occurrence cap in _capped_iter never trips,
-        # while dateutil internally scans toward the far future.
-        dtstart_probe = rrule_probe_start(child)
-        if dtstart_probe is not None:
-            # a line the probe cannot evaluate is left to dateutil
-            unsatisfiable = next(unsatisfiable_rules(
-                [rrule.value for rrule in child.contents.get("rrule", [])], dtstart_probe), None)
-            if unsatisfiable is not None:
-                logger.warning("item/filter: unsatisfiable recurrence rule %r (no occurrence within %d years of its start), skipping expansion",
-                               unsatisfiable, RRULE_PROBE_YEARS)
-                return (), False
         infinite = False
         for rrule in child.contents.get("rrule", []):
             if (";UNTIL=" not in rrule.value.upper() and

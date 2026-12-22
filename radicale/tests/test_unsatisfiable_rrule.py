@@ -14,20 +14,17 @@
 # You should have received a copy of the GNU General Public License
 # along with Radicale.  If not, see <http://www.gnu.org/licenses/>.
 
-"""Unsatisfiable recurrence rules are rejected and never expanded."""
+"""Recurrence rules that never match give no occurrences, and PUT rejects them
+if it takes too much work to find that out."""
 
 import datetime
 import logging
 
-import dateutil.rrule
 import pytest
 import vobject
 
 from radicale.item import Item, check_and_sanitize_items
-from radicale.item.filter import (_rrule_weekno_matches,
-                                  nonpositive_interval_rules,
-                                  probe_rrule_satisfiable, unsatisfiable_rules,
-                                  visit_time_ranges)
+from radicale.item.filter import nonpositive_interval_rules, visit_time_ranges
 
 
 def _ics(event_body: str) -> str:
@@ -43,88 +40,58 @@ def _visit(body, range_fn, infinity_fn):
         max_occurrences=5)
 
 
-# --- probe_rrule_satisfiable ------------------------------------------------
-
-@pytest.mark.parametrize("rrule,dtstart", [
-    # The reported DoS repro: February 31st never exists.
-    ("FREQ=DAILY;BYMONTH=2;BYMONTHDAY=31;COUNT=1", datetime.date(2025, 1, 1)),
-    # 30-day months with month-day 31.
-    ("FREQ=MONTHLY;BYMONTHDAY=31;BYMONTH=4,6,9,11;COUNT=1", datetime.date(2025, 1, 1)),
-    # RFC 5545 limits BYMONTHDAY to 1..31 / -31..-1, so within the
-    # legal negative range no single value is unsatisfiable (-31 is day 1
-    # of a 31-day month). Use a valid combination instead: February 30
-    # never exists.
-    ("FREQ=MONTHLY;BYMONTHDAY=30;BYMONTH=2;COUNT=1", datetime.date(2025, 1, 1)),
-    # Time-level frequency with unsatisfiable date parts.
-    ("FREQ=MINUTELY;BYMONTHDAY=31;BYMONTH=2;COUNT=1", datetime.date(2025, 1, 1)),
-    # The last ISO week of a year never falls in June.
-    ("FREQ=YEARLY;BYWEEKNO=-1;BYMONTH=6", datetime.date(2025, 1, 1)),
-    # dateutil maps a negative week only into the year it counts back in,
-    # so the days of the next year's week 1 at the end of December never
-    # match -52.
-    ("FREQ=YEARLY;BYWEEKNO=-52;BYMONTH=12;BYMONTHDAY=29,30,31", datetime.date(2025, 1, 1)),
-    # dateutil accepts a month outside 1..12 and never matches it.
-    ("FREQ=YEARLY;BYMONTH=0,13", datetime.date(2025, 1, 1)),
-])
-def test_probe_rejects_unsatisfiable_rules(rrule, dtstart):
-    assert not probe_rrule_satisfiable(rrule, dtstart)
+def _starts(vobject_item, child_name="VEVENT"):
+    seen = []
+    visit_time_ranges(vobject_item, child_name, lambda s, e, r: seen.append(s) or False,
+                      lambda _start: False)
+    return seen
 
 
-def test_probe_matches_byweekno_as_dateutil_does():
-    # 1992 has 53 ISO weeks; dateutil puts 1994-01-01, in ISO week 52 of
-    # 1993, in week 53, and 1995-01-01, in ISO week 52 of 1994, in week 52.
-    start, end = datetime.datetime(1992, 1, 1), datetime.datetime(1995, 1, 31)
-    for weeks in [[w] for w in range(-53, 54) if w] + [[-1, 53], [1, -52]]:
-        expanded = {d.date() for d in dateutil.rrule.rrule(
-            dateutil.rrule.DAILY, byweekno=weeks, dtstart=start, until=end)}
-        day = start.date()
-        while day <= end.date():
-            assert _rrule_weekno_matches(day, weeks) == (day in expanded), (day, weeks)
-            day += datetime.timedelta(days=1)
-
-
-@pytest.mark.parametrize("rrule,dtstart", [
-    # Feb 29 does not exist from 2100 to 2103 but does exist within the
-    # 400-year window: must NOT be rejected.
-    ("FREQ=DAILY;BYMONTH=2;BYMONTHDAY=29", datetime.date(2100, 1, 1)),
-    # No date-level parts at all.
-    ("FREQ=DAILY;COUNT=10", datetime.date(2025, 1, 1)),
-    # Ordinal BYDAY: probe strips ordinals (safe false-negative direction).
-    ("FREQ=MONTHLY;BYDAY=5MO;COUNT=1", datetime.date(2025, 1, 1)),
-    # INTERVAL may skip the matching month for a long time.
-    ("FREQ=DAILY;INTERVAL=30;BYMONTH=2;COUNT=1", datetime.date(2025, 1, 1)),
-    # WKST other than MO with BYWEEKNO: probe skips the week check.
-    ("FREQ=YEARLY;BYWEEKNO=53;WKST=SU;COUNT=1", datetime.date(2025, 1, 1)),
-    # December 28 is always in the last ISO week (2029-12-28 is a Friday).
-    ("FREQ=YEARLY;BYWEEKNO=-1;BYMONTH=12;BYMONTHDAY=28;BYDAY=FR", datetime.date(2025, 1, 1)),
-    # A January 3 that is a Sunday is in the last ISO week of the year before.
-    ("FREQ=YEARLY;BYWEEKNO=-1;BYMONTH=1;BYMONTHDAY=3", datetime.date(2025, 1, 1)),
-    # dateutil matches the months within 1..12, whatever their order.
-    ("FREQ=YEARLY;BYMONTH=13,1", datetime.date(2025, 1, 1)),
-])
-def test_probe_accepts_satisfiable_rules(rrule, dtstart):
-    assert probe_rrule_satisfiable(rrule, dtstart)
+# February 31st never exists.
+_NEVER_VEVENT = _ics("BEGIN:VEVENT\r\nUID:never@example.com\r\n"
+                     "DTSTAMP:20250101T000000Z\r\nDTSTART:20250101T100000Z\r\n"
+                     "DURATION:PT1H\r\nRRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=31;COUNT=1\r\n"
+                     "END:VEVENT\r\n")
+# A VTODO without DTSTART starts at DUE.
+_NEVER_VTODO = _ics("BEGIN:VTODO\r\nUID:todo@example.com\r\n"
+                    "DTSTAMP:20250101T000000Z\r\nDUE:20250101T100000Z\r\n"
+                    "RRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=31;COUNT=1\r\n"
+                    "END:VTODO\r\n")
+# February 30th does not exist either, but every 4th year is soon scanned.
+_NEVER_BUT_CHEAP = "RRULE:FREQ=YEARLY;INTERVAL=4;BYMONTH=2;BYMONTHDAY=30"
 
 
 def test_put_of_month_outside_1_to_12_before_a_valid_one_passes():
     _put(_event("RRULE:FREQ=YEARLY;BYMONTH=13,1;COUNT=2"))
 
 
-# --- visit_time_ranges skips the expansion ----------------------------------
+# --- REPORT finds no occurrence of a rule which never matches ---------------
 
-def test_unsatisfiable_rrule_is_not_expanded():
-    body = ("BEGIN:VEVENT\r\nUID:never@example.com\r\n"
-            "DTSTAMP:20250101T000000Z\r\nDTSTART:20250101T100000Z\r\n"
-            "DURATION:PT1H\r\nRRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=31;COUNT=1\r\n"
-            "SUMMARY:never\r\nEND:VEVENT\r\n")
-    seen = []
+@pytest.mark.parametrize("text,child_name", [
+    (_NEVER_VEVENT, "VEVENT"),
+    (_NEVER_VTODO, "VTODO"),
+], ids=["VEVENT", "VTODO"])
+def test_report_of_unsatisfiable_rrule_is_stopped(caplog, text, child_name):
+    caplog.set_level(logging.WARNING, logger="radicale")
+    assert _starts(vobject.readOne(text), child_name) == []
+    assert "take too much work" in caplog.text
 
-    def range_fn(start, end, is_recurrence):
-        seen.append((start, end, is_recurrence))
-        return False
 
-    _visit(body, range_fn, lambda _start: False)
-    assert seen == []
+def test_report_of_unsatisfiable_rrule_within_the_budget(caplog):
+    caplog.set_level(logging.WARNING, logger="radicale")
+    # DTSTART is not an occurrence either.
+    assert _starts(_event(_NEVER_BUT_CHEAP)) == []
+    assert "too much work" not in caplog.text
+
+
+@pytest.mark.parametrize("lines", [
+    ("RRULE:FREQ=WEEKLY;COUNT=3", _NEVER_BUT_CHEAP),
+    (_NEVER_BUT_CHEAP, "RRULE:FREQ=WEEKLY;COUNT=3"),
+    # With an RDATE line, vobject counts DTSTART as well.
+    (_NEVER_BUT_CHEAP, "RDATE:20250201T100000Z,20250202T100000Z"),
+])
+def test_report_of_unsatisfiable_line_finds_those_of_the_other_line(lines):
+    assert len(_starts(_event(*lines))) == 3
 
 
 def test_satisfiable_rrule_is_still_expanded():
@@ -140,14 +107,19 @@ def test_satisfiable_rrule_is_still_expanded():
 
 # --- PUT-time rejection ------------------------------------------------------
 
-def test_put_of_unsatisfiable_rrule_is_rejected():
-    text = vobject.readOne(_ics(
-        "BEGIN:VEVENT\r\nUID:never@example.com\r\n"
-        "DTSTAMP:20250101T000000Z\r\nDTSTART:20250101T100000Z\r\n"
-        "DURATION:PT1H\r\nRRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=31;COUNT=1\r\n"
-        "END:VEVENT\r\n"))
-    with pytest.raises(ValueError, match="has no occurrences"):
-        check_and_sanitize_items([text], max_vevent_rrule_occurrence=50000, tag="VCALENDAR")
+@pytest.mark.parametrize("text", [_NEVER_VEVENT, _NEVER_VTODO], ids=["VEVENT", "VTODO"])
+def test_put_of_unsatisfiable_rrule_is_rejected(text):
+    with pytest.raises(ValueError, match="takes too much work to expand"):
+        _put(vobject.readOne(text))
+
+
+@pytest.mark.parametrize("lines", [
+    (_NEVER_BUT_CHEAP,),
+    (_NEVER_BUT_CHEAP + ";COUNT=1",),
+    ("RRULE:FREQ=WEEKLY;COUNT=3", _NEVER_BUT_CHEAP.replace("RRULE", "EXRULE")),
+], ids=" ".join)
+def test_put_of_unsatisfiable_rrule_within_the_budget_passes(lines):
+    _put(_event(*lines))
 
 
 def test_put_of_unsatisfiable_rrule_is_rejected_interval_0_with_until():
@@ -199,7 +171,7 @@ def test_put_count_stops_one_past_the_limit():
                     dtstart="20250101T000000Z"))
 
 
-# --- every RRULE and EXRULE line is probed ----------------------------------
+# --- every RRULE and EXRULE line is checked ---------------------------------
 
 @pytest.mark.parametrize("line", [
     "RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30;COUNT=1",
@@ -207,14 +179,13 @@ def test_put_count_stops_one_past_the_limit():
     "EXRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30",
 ])
 def test_put_of_unsatisfiable_later_line_is_rejected(line):
-    with pytest.raises(ValueError, match="never matches"):
+    with pytest.raises(ValueError, match="takes too much work to expand"):
         _put(_event("RRULE:FREQ=WEEKLY;COUNT=3", line))
 
 
 @pytest.mark.parametrize("line", [
     "RRULE:FREQ=YEARLY;BYMONTH=x",
     "RRULE:FREQ=YEARLY;BYWEEKNO=1;WKST=",
-    # The probe evaluates these, and finds that they never match.
     "RRULE:FREQ=YEARLY;BYMONTH=",
     "RRULE:FREQ=YEARLY;BYDAY=XX",
     "EXRULE:FREQ=YEARLY;BYMONTHDAY=",
@@ -224,55 +195,10 @@ def test_put_of_malformed_later_line_is_reported_by_vobject(line):
         _put(_event("RRULE:FREQ=WEEKLY;COUNT=3", line))
 
 
-def test_unsatisfiable_rules_probes_every_rule():
-    rules = ["FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30", "FREQ=DAILY",
-             "FREQ=YEARLY;BYMONTH=x", "FREQ=MONTHLY;BYMONTHDAY=31;BYMONTH=4"]
-    # A rule the probe cannot evaluate is not yielded.
-    assert list(unsatisfiable_rules(rules, datetime.date(2025, 1, 1))) == [rules[0], rules[3]]
-
-
-# --- a VTODO without DTSTART starts at DUE ----------------------------------
-
-def _starts(vobject_item, child_name="VEVENT"):
-    seen = []
-    visit_time_ranges(vobject_item, child_name, lambda s, e, r: seen.append(s) or False,
-                      lambda _start: False)
-    return seen
-
-
-_VTODO_DUE_ONLY = _ics("BEGIN:VTODO\r\nUID:todo@example.com\r\n"
-                       "DTSTAMP:20250101T000000Z\r\nDUE:20250101T100000Z\r\n"
-                       "RRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=31;COUNT=1\r\n"
-                       "END:VTODO\r\n")
-
-
-def test_put_of_vtodo_without_dtstart_is_probed_from_due():
-    with pytest.raises(ValueError, match="has no occurrences"):
-        _put(vobject.readOne(_VTODO_DUE_ONLY))
-
-
-def test_put_of_vtodo_without_dtstart_probes_later_lines_from_due():
-    with pytest.raises(ValueError, match="never matches"):
-        _put(vobject.readOne(_ics(
-            "BEGIN:VTODO\r\nUID:todo@example.com\r\n"
-            "DTSTAMP:20250101T000000Z\r\nDUE:20250101T100000Z\r\n"
-            "RRULE:FREQ=WEEKLY;COUNT=3\r\n"
-            "RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30\r\n"
-            "END:VTODO\r\n")))
-
-
-def test_report_of_vtodo_without_dtstart_is_probed_from_due(caplog):
-    caplog.set_level(logging.WARNING, logger="radicale")
-    assert _starts(vobject.readOne(_VTODO_DUE_ONLY), "VTODO") == []
-    assert "unsatisfiable recurrence rule" in caplog.text
-
-
-# --- the EXRULE lines of a component without RRULE are probed --------------
+# --- the EXRULE lines of a component without RRULE are checked -------------
 
 @pytest.mark.parametrize("exrule,message", [
-    ("FREQ=DAILY;BYMONTH=2;BYMONTHDAY=31", "never matches"),
     ("FREQ=YEARLY;BYMONTH=x", "Invalid recurrence rules"),
-    # The probe evaluates it, and finds that it never matches.
     ("FREQ=YEARLY;BYDAY=XX", "Invalid recurrence rules"),
     ("FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=28", None),
 ])
@@ -285,22 +211,13 @@ def test_put_of_exrule_without_rrule(exrule, message):
             _put(vobject_item)
 
 
-def test_put_of_exrule_without_rrule_in_vtodo_is_probed_from_due():
-    with pytest.raises(ValueError, match="never matches"):
+def test_put_of_unsatisfiable_exrule_in_vtodo_with_due_is_rejected():
+    with pytest.raises(ValueError, match="takes too much work to expand"):
         _put(vobject.readOne(_ics(
             "BEGIN:VTODO\r\nUID:todo@example.com\r\n"
             "DTSTAMP:20250101T000000Z\r\nDUE:20250101T100000Z\r\n"
             "RDATE:20250201T100000Z\r\nEXRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=31\r\n"
             "END:VTODO\r\n")))
-
-
-@pytest.mark.parametrize("lines", [
-    ("RRULE:FREQ=WEEKLY;COUNT=3", "RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30"),
-    ("RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30", "RRULE:FREQ=WEEKLY;COUNT=3"),
-])
-def test_report_leaves_a_line_the_probe_raises_on_to_dateutil(lines):
-    # From DTSTART in 9700 the probe runs past the year 9999.
-    assert len(_starts(_event(*lines, dtstart="97000101T100000Z"))) == 3
 
 
 # --- the rule set is counted only when there is one --------------------------
