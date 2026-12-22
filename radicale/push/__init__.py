@@ -18,7 +18,8 @@
 WebDAV-Push (https://bitfire.at/webdav-push).
 
 Needs ``pywebpush`` and ``py_vapid``. Radicale depends on them on Python 3.10
-and later; on Python 3.9 they are absent and push stays off. Neither module
+and later (PyPy: 3.11 and later); elsewhere they are absent and push stays
+off. Neither module
 is imported here, so the server starts without them.
 
 """
@@ -96,7 +97,8 @@ class Push:
             logger.error(
                 "[push] enabled = true, but the push libraries are missing "
                 "(%s). They are installed with Radicale on Python 3.10 and "
-                "later; on Python 3.9 push stays unavailable. Set "
+                "later (PyPy: 3.11 and later); on Python 3.9 and PyPy 3.10 "
+                "push stays unavailable. Set "
                 "enabled = auto or false. WebDAV-Push is disabled",
                 ", ".join(missing))
         self.vapid_keys = None
