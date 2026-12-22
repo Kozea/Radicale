@@ -566,6 +566,9 @@ def default_send(sub: Subscription, payload: bytes, headers: Dict[str, str],
         for connection in connections:
             with contextlib.suppress(OSError):
                 connection._raw.close()
+            # Closes the socket now; PyPy would leave that to the collector.
+            with contextlib.suppress(OSError):
+                connection.close()
     # The message of an error can hold the secret push URL: log the type.
     if blocked:
         logger.warning("[push] subscription %s is refused: it connects to a "
