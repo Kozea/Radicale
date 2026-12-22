@@ -1,0 +1,4 @@
+# cryptography ships no PyPy wheel for these versions of the latest release,
+# and the source build needs a newer PyO3 than PyPy 3.10 has (pywebpush needs it).
+cryptography<46.0.4; implementation_name == 'pypy' and python_version == '3.10'
+cryptography<51; implementation_name == 'pypy' and python_version == '3.11'
