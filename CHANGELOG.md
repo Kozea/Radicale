@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.9.4.dev
+## 3.9.4
 * Add: GitHub Actions dependency audit on pushes to master and a daily schedule
 * Improve: shift sharing resolver-by-map skip for existing path to a later stage to suppress unexpected log entries
 * Fix: `PUT` treats the recurrence rules of a component as infinite if any `RRULE` line has neither `COUNT` nor `UNTIL`, not only the first, and finds these parts in any case and position
