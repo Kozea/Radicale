@@ -441,6 +441,7 @@ def time_range_match(vobject_item: vobject.base.Component,
         nonlocal matched
         if trigger is not None:
             # if trigger is given, only check range_start
+            # rfc4791-9.9: start <= trigger-time and end > trigger-time
             if isinstance(trigger, timedelta):
                 # trigger is a offset, apply to range_start
                 try:
@@ -448,7 +449,7 @@ def time_range_match(vobject_item: vobject.base.Component,
                 except OverflowError:
                     # e.g. a todo without any date starts at DATETIME_MIN
                     return False
-                if start < trigger_time and trigger_time < end:
+                if start <= trigger_time and trigger_time < end:
                     matched = True
                     return True
                 else:
@@ -456,7 +457,7 @@ def time_range_match(vobject_item: vobject.base.Component,
             elif isinstance(trigger, datetime):
                 # trigger is absolute, use instead of range_start
                 trigger = date_to_datetime(trigger)
-                if start < trigger and trigger < end:
+                if start <= trigger and trigger < end:
                     matched = True
                     return True
                 else:

@@ -3,6 +3,7 @@
 ## 3.9.5.dev
 * Fix: the end of an occurrence is capped at the year 9999. It failed a `REPORT` with "date value out of range", e.g. with a time-range filter on the `VALARM` of a yearly all-day event on December 31, and a `PUT` of a finite recurrence or a single event that ends after that year
 * Fix: a `REPORT` with a time-range or property filter on `VALARM` checks all alarms of an event or todo, not only the first, no longer skips a recurring event because one overwritten recurrence has no alarm, and applies a `prop-filter` to the alarms instead of the event. An offset on a todo without dates no longer fails the `REPORT`, and an absolute trigger without timezone is taken as UTC
+* Fix: a `REPORT` with a time-range filter on `VALARM` finds an alarm exactly at the start of the time range (not yet for every offset on a todo without `DTSTART`)
 
 ## 3.9.4
 * Add: GitHub Actions dependency audit on pushes to master and a daily schedule

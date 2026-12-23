@@ -2970,6 +2970,19 @@ permissions: RrWw""")
                 4, '<C:time-range start="%s" end="%s"/>' % (start, end)
                 ) is expected, (start, end)
 
+    def test_time_range_filter_events_valarm_edges(self) -> None:
+        """An alarm at the start of the time range matches, one at the end
+           does not (rfc4791-9.9)."""
+        for item, start, end, expected in (
+                (1, "20151010T054500Z", "20151010T055000Z", True),
+                (1, "20151010T054000Z", "20151010T054500Z", False),
+                # absolute date
+                (2, "20151010T033000Z", "20151010T034000Z", True),
+                (2, "20151010T032000Z", "20151010T033000Z", False)):
+            assert self._test_filter_valarm(
+                item, '<C:time-range start="%s" end="%s"/>' % (start, end)
+                ) is expected, (item, start, end)
+
     def test_time_range_filter_events_valarm_recurrence_without(self) -> None:
         """Report request with time-range filter on recurring event having
            a VALARM, but not in an overwritten recurrence."""
