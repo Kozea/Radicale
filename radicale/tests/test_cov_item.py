@@ -32,7 +32,7 @@ from radicale.item import (UID_SUFFIX, Item, check_and_sanitize_items,
                            predict_tag_of_whole_collection, read_components,
                            replace_placeholders, trigger_to_timedelta, verify)
 from radicale.item.filter import (DATETIME_MAX, DATETIME_MIN, TIMESTAMP_MAX,
-                                  TIMESTAMP_MIN, comp_match,
+                                  TIMESTAMP_MIN, add_capped, comp_match,
                                   param_filter_match, parse_time_range,
                                   simplify_prefilters, text_match,
                                   time_range_match, visit_time_ranges)
@@ -950,6 +950,133 @@ def test_valarm_filter_requires_the_component_and_ignores_a_missing_trigger():
         "C:comp-filter", {"name": "VALARM"}, children=[
             _time_range("20130102T120000Z", "20130102T121000Z")]),
         level=2) is False
+
+
+def test_occurrence_that_ends_after_the_year_9999():
+    """The end of the last occurrence is capped, its start is kept."""
+    yearly = "\r\nRRULE:FREQ=YEARLY"
+    for kind, start, body in (
+            # all-day, as an expanded recurrence and as a single date
+            ("VEVENT", (0, 0, 0), ";VALUE=DATE:20121231\r\n"
+             "DTEND;VALUE=DATE:20130101" + yearly),
+            ("VEVENT", (0, 0, 0), ";VALUE=DATE:99991231"),
+            ("VJOURNAL", (0, 0, 0), ";VALUE=DATE:99991231"),
+            ("VEVENT", (12, 0, 0),
+             ":20121231T120000Z\r\nDURATION:P1D" + yearly),
+            ("VTODO", (12, 0, 0),
+             ":20121231T120000Z\r\nDUE:20130101T120000Z" + yearly),
+            ("VTODO", (12, 0, 0),
+             ":20121231T120000Z\r\nDURATION:P1D" + yearly),
+            # the last second of the year, extended by one second
+            ("VEVENT", (23, 59, 59), ":20121231T235959Z" + yearly),
+            ("VEVENT", (23, 59, 59),
+             ":20121231T235959Z\r\nDURATION:PT0S" + yearly),
+            ("VTODO", (23, 59, 59), ":20121231T235959Z" + yearly),
+            ("VJOURNAL", (23, 59, 59), ":20121231T235959Z" + yearly)):
+        item = _calendar_item("BEGIN:%s\r\nUID:a\r\nDTSTART%s\r\nEND:%s\r\n" % (
+            kind, body, kind))
+        ranges = []
+        visit_time_ranges(
+            item.vobject_item, kind,
+            lambda *args: ranges.append(args[:2]) or False, lambda _s: False)
+        assert (datetime.datetime(9999, 12, 31, *start, tzinfo=UTC),
+                DATETIME_MAX) in ranges, (kind, body)
+
+
+def test_add_capped_only_caps_the_end():
+    """A sum before the year 1 is still an error, not the latest date."""
+    second = datetime.timedelta(seconds=1)
+    assert add_capped(DATETIME_MIN, second) == DATETIME_MIN + second
+    assert add_capped(DATETIME_MAX, second) == DATETIME_MAX
+    with pytest.raises(OverflowError):
+        add_capped(DATETIME_MIN, -second)
+
+
+def test_valarm_filter_checks_every_alarm_of_a_todo():
+    """Each VALARM of a VTODO is compared; a VTODO without one is excluded."""
+    def _match(alarms, start, end):
+        item = _calendar_item(
+            "BEGIN:VTODO\r\nUID:t\r\nDTSTART:20130101T120000Z\r\n" + "".join(
+                "BEGIN:VALARM\r\nACTION:AUDIO\r\nTRIGGER:%s\r\nEND:VALARM\r\n"
+                % trigger for trigger in alarms) + "END:VTODO\r\n")
+        return comp_match(item, _el(
+            "C:comp-filter", {"name": "VALARM"},
+            children=[_time_range(start, end)]), level=2)
+
+    alarms = ("-PT15M", "-PT1H")
+    assert _match(alarms, "20130101T114000Z", "20130101T115000Z") is True
+    assert _match(alarms, "20130101T105000Z", "20130101T111000Z") is True
+    assert _match(alarms, "20130101T111000Z", "20130101T114000Z") is False
+    assert _match((), "20130101T110000Z", "20130101T130000Z") is False
+
+
+def test_valarm_filter_with_a_trigger_that_has_no_usable_time():
+    """An offset out of the date range matches nothing, a naive absolute
+    trigger is taken as UTC, and the other alarms are still checked."""
+    def _match(kind, date, triggers, start, end):
+        item = _calendar_item(
+            "BEGIN:%s\r\nUID:a\r\n%s" % (kind, date) + "".join(
+                "BEGIN:VALARM\r\nACTION:AUDIO\r\nTRIGGER%s\r\nEND:VALARM\r\n"
+                % trigger for trigger in triggers) + "END:%s\r\n" % kind)
+        return comp_match(item, _el(
+            "C:comp-filter", {"name": "VALARM"},
+            children=[_time_range(start, end)]), level=2)
+
+    absolute = ";VALUE=DATE-TIME:20130101T100000"
+    for triggers in ((":-PT15M", absolute + "Z"), (absolute + "Z", ":-PT15M")):
+        # neither DTSTART nor DUE: the offset is before the year 1
+        assert _match("VTODO", "", triggers,
+                      "20130101T095000Z", "20130101T101000Z") is True
+        assert _match("VTODO", "", triggers,
+                      "20130101T115000Z", "20130101T121000Z") is False
+
+    event = "DTSTART:20130101T120000Z\r\n"
+    for triggers in ((":-PT15M", absolute), (absolute, ":-PT15M")):
+        assert _match("VEVENT", event, triggers,
+                      "20130101T095000Z", "20130101T101000Z") is True
+        assert _match("VEVENT", event, triggers,
+                      "20130101T114000Z", "20130101T115000Z") is True
+        assert _match("VEVENT", event, triggers,
+                      "20130101T105000Z", "20130101T111000Z") is False
+
+    # rfc5545 has no alarms in a journal and vobject does not parse their
+    # trigger: the time of the journal must not be used instead
+    assert _match("VJOURNAL", event, (":-PT15M",),
+                  "20130101T115500Z", "20130101T120500Z") is False
+
+
+def test_valarm_filter_visits_the_occurrences_each_alarm_needs():
+    """An alarm that is past the time range does not end the search for the
+    others, and a rule that reaches the year 9999 ends it without error."""
+    def _match(body, start, end):
+        return comp_match(_calendar_item(body), _el(
+            "C:comp-filter", {"name": "VALARM"},
+            children=[_time_range(start, end)]), level=2)
+
+    # The first alarm uses the time of the event, which is after the range.
+    # The second one is in the range for the occurrence on January 3.
+    daily = (
+        "BEGIN:VEVENT\r\nUID:d\r\nDTSTART:20130101T120000Z\r\n"
+        "RRULE:FREQ=DAILY;COUNT=9\r\n"
+        "BEGIN:VALARM\r\nACTION:AUDIO\r\nEND:VALARM\r\n"
+        "BEGIN:VALARM\r\nACTION:AUDIO\r\nTRIGGER:-P3D\r\nEND:VALARM\r\n"
+        "END:VEVENT\r\n")
+    assert _match(daily, "20121231T115900Z", "20121231T120100Z") is True
+    assert _match(daily, "20121231T115000Z", "20121231T115900Z") is False
+
+    # The last occurrence starts in 9999 and ends in the year after
+    yearly = (
+        "BEGIN:%s\r\nUID:y\r\nDTSTART:20121231T120000Z\r\n"
+        "%s:20130101T120000Z\r\nRRULE:FREQ=YEARLY\r\n"
+        "BEGIN:VALARM\r\nACTION:AUDIO\r\nTRIGGER:-PT15M\r\nEND:VALARM\r\n"
+        "END:%s\r\n")
+    for names in (("VEVENT", "DTEND", "VEVENT"), ("VTODO", "DUE", "VTODO")):
+        assert _match(yearly % names,
+                      "20291231T114000Z", "20291231T115000Z") is True
+        assert _match(yearly % names,
+                      "20300201T000000Z", "20300201T010000Z") is False
+        assert _match(yearly % names,
+                      "99991231T114000Z", "99991231T115000Z") is True
 
 
 def test_recurrence_sets_require_one_master_and_ignore_its_first_override():

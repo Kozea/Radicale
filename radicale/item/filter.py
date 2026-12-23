@@ -64,6 +64,18 @@ def date_to_datetime(d: date, tzinfo=vobject.icalendar.utc) -> datetime:
     return d
 
 
+def add_capped(d: datetime, delta: timedelta) -> datetime:
+    """Return ``d + delta``, or ``DATETIME_MAX`` if that is after the year
+    9999, as for the end of the last occurrence of a yearly all-day event on
+    December 31."""
+    try:
+        return d + delta
+    except OverflowError:
+        if delta < timedelta(0):
+            raise
+        return DATETIME_MAX
+
+
 def parse_time_range(time_filter: ET.Element) -> Tuple[datetime, datetime]:
     start_text = time_filter.get("start")
     end_text = time_filter.get("end")
@@ -313,20 +325,18 @@ def comp_match(item: "item.Item", filter_: ET.Element, level: int = 0,
         logger.warning("Filtering %s is not supported", name)
         return True
     # Point #3 and #4 of rfc4791-9.7.1
-    trigger = None
     if level == 0:
         components = [item.vobject_item]
     elif level == 1:
         components = list(getattr(item.vobject_item, "%s_list" % tag.lower()))
     elif level == 2:
-        components = list(getattr(item.vobject_item, "%s_list" % tag.lower()))
-        for comp in components:
-            subcomp = getattr(comp, name.lower(), None)
-            if not subcomp:
-                return False
-            if hasattr(subcomp, "trigger"):
-                # rfc4791-7.8.5:
-                trigger = subcomp.trigger.value
+        # The filter is about the alarms, a component can have any number
+        components = [
+            alarm
+            for comp in getattr(item.vobject_item, "%s_list" % tag.lower())
+            for alarm in comp.contents.get(name.lower(), [])]
+        if not components:
+            return False
     for child in filter_:
         if child.tag == xmlutils.make_clark("C:prop-filter"):
             if logger.isEnabledFor(logging.DEBUG):
@@ -340,12 +350,12 @@ def comp_match(item: "item.Item", filter_: ET.Element, level: int = 0,
             if (level == 0) and (name == "VCALENDAR"):
                 for name_try in ("VTODO", "VEVENT", "VJOURNAL"):
                     try:
-                        if time_range_match(item.vobject_item, filter_[0], name_try, trigger, max_occurrences):
+                        if time_range_match(item.vobject_item, filter_[0], name_try, None, max_occurrences):
                             return True
                     except Exception:
                         continue
                 return False
-            if not time_range_match(item.vobject_item, filter_[0], tag, trigger, max_occurrences):
+            if not time_range_match(item.vobject_item, filter_[0], tag, None, max_occurrences, alarms=level == 2):
                 return False
         elif child.tag == xmlutils.make_clark("C:comp-filter"):
             if logger.isEnabledFor(logging.DEBUG):
@@ -394,9 +404,14 @@ def prop_match(vobject_item: vobject.base.Component,
 
 def time_range_match(vobject_item: vobject.base.Component,
                      filter_: ET.Element, child_name: str, trigger: TRIGGER,
-                     max_occurrences: int = 0) -> bool:
+                     max_occurrences: int = 0, alarms: bool = False) -> bool:
     """Check whether the component/property ``child_name`` of
-       ``vobject_item`` matches the time-range ``filter_``."""
+       ``vobject_item`` matches the time-range ``filter_``.
+
+    If ``alarms`` is set, ``trigger`` is ignored and the triggers of all
+    VALARMs in each visited component are checked instead.
+
+    """
     # supporting since 3.5.4 now optional trigger (either absolute or relative offset)
 
     if not filter_.get("start") and not filter_.get("end"):
@@ -404,22 +419,45 @@ def time_range_match(vobject_item: vobject.base.Component,
 
     start, end = parse_time_range(filter_)
     matched = False
+    triggers = [trigger]
+
+    def component_fn(component: vobject.base.Component) -> bool:
+        nonlocal triggers
+        # rfc4791-7.8.5
+        triggers = [
+            alarm.trigger.value if hasattr(alarm, "trigger") else None
+            for alarm in component.contents.get("valarm", [])]
+        return bool(triggers)
 
     def range_fn(range_start: datetime, range_end: datetime,
                  is_recurrence: bool) -> bool:
+        # Another alarm can still match when one is past the time range
+        done = [trigger_fn(value, range_start, range_end, is_recurrence)
+                for value in triggers]
+        return matched or all(done)
+
+    def trigger_fn(trigger: TRIGGER, range_start: datetime,
+                   range_end: datetime, is_recurrence: bool) -> bool:
         nonlocal matched
         if trigger is not None:
             # if trigger is given, only check range_start
+            # rfc4791-9.9: start <= trigger-time and end > trigger-time
             if isinstance(trigger, timedelta):
                 # trigger is a offset, apply to range_start
-                if start < range_start + trigger and range_start + trigger < end:
+                try:
+                    trigger_time = range_start + trigger
+                except OverflowError:
+                    # e.g. a todo without any date starts at DATETIME_MIN
+                    return False
+                if start <= trigger_time and trigger_time < end:
                     matched = True
                     return True
                 else:
                     return False
             elif isinstance(trigger, datetime):
                 # trigger is absolute, use instead of range_start
-                if start < trigger and trigger < end:
+                trigger = date_to_datetime(trigger)
+                if start <= trigger and trigger < end:
                     matched = True
                     return True
                 else:
@@ -440,6 +478,7 @@ def time_range_match(vobject_item: vobject.base.Component,
     if logger.isEnabledFor(logging.DEBUG):
         logger.trace("ITEM/FILTER/time_range_match: start=(%s) end=(%s) child_name=%s", start, end, child_name)
     visit_time_ranges(vobject_item, child_name, range_fn, infinity_fn,
+                      component_fn if alarms else None,
                       max_occurrences=max_occurrences)
     return matched
 
@@ -460,8 +499,9 @@ def visit_time_ranges(vobject_item: vobject.base.Component, child_name: str,
     with ``start`` datetime as argument. If the function returns True, the
     operation is cancelled.
 
-    ``component_fn``, if given, is called for each VEVENT before its
-    occurrences are visited. If it returns False, that VEVENT is skipped.
+    ``component_fn``, if given, is called for each VEVENT, VTODO or VJOURNAL
+    before its occurrences are visited. If it returns False, that component is
+    skipped.
 
     ``max_occurrences`` bounds how many occurrences of a single recurrence
     rule are enumerated (``0`` means no bound). This keeps one query from
@@ -609,30 +649,33 @@ def visit_time_ranges(vobject_item: vobject.base.Component, child_name: str,
 
                 if dtend is not None:
                     # Line 1
-                    dtend = dtstart + timedelta(seconds=original_duration)
+                    dtend = add_capped(dtstart, timedelta(seconds=original_duration))
                     if range_fn(dtstart, dtend, is_recurrence):
                         return
                 elif duration is not None:
                     if duration.total_seconds() > 0:
                         # Line 2
-                        if range_fn(dtstart, dtstart + duration, is_recurrence):
+                        if range_fn(dtstart, add_capped(dtstart, duration), is_recurrence):
                             return
                     else:
                         # Line 3
-                        if range_fn(dtstart, dtstart + SECOND, is_recurrence):
+                        if range_fn(dtstart, add_capped(dtstart, SECOND), is_recurrence):
                             return
                 elif dtstart_is_datetime:
                     # Line 4
-                    if range_fn(dtstart, dtstart + SECOND, is_recurrence):
+                    if range_fn(dtstart, add_capped(dtstart, SECOND), is_recurrence):
                         return
                 else:
                     # Line 5
-                    if range_fn(dtstart, dtstart + DAY, is_recurrence):
+                    if range_fn(dtstart, add_capped(dtstart, DAY), is_recurrence):
                         return
 
     elif child_name == "VTODO":
         for child, is_recurrence, recurrences in get_children(
                 vobject_item.vtodo_list):
+            if component_fn is not None and component_fn(child) is False:
+                continue
+
             dtstart = getattr(child, "dtstart", None)
             duration = getattr(child, "duration", None)
             due = getattr(child, "due", None)
@@ -677,25 +720,25 @@ def visit_time_ranges(vobject_item: vobject.base.Component, child_name: str,
                 if dtstart is not None and duration is not None:
                     # Line 1
                     if range_fn(reference_date,
-                                reference_date + duration + SECOND,
+                                add_capped(reference_date, duration + SECOND),
                                 is_recurrence):
                         return
-                    if range_fn(reference_date + duration - SECOND,
-                                reference_date + duration + SECOND,
+                    if range_fn(add_capped(reference_date, duration - SECOND),
+                                add_capped(reference_date, duration + SECOND),
                                 is_recurrence):
                         return
                 elif dtstart is not None and due is not None:
                     # Line 2
-                    due = reference_date + timedelta(seconds=original_duration)
+                    due = add_capped(reference_date, timedelta(seconds=original_duration))
                     if (range_fn(reference_date, due, is_recurrence) or
                             range_fn(reference_date,
-                                     reference_date + SECOND, is_recurrence) or
+                                     add_capped(reference_date, SECOND), is_recurrence) or
                             range_fn(due - SECOND, due, is_recurrence) or
-                            range_fn(due - SECOND, reference_date + SECOND,
+                            range_fn(due - SECOND, add_capped(reference_date, SECOND),
                                      is_recurrence)):
                         return
                 elif dtstart is not None:
-                    if range_fn(reference_date, reference_date + SECOND,
+                    if range_fn(reference_date, add_capped(reference_date, SECOND),
                                 is_recurrence):
                         return
                 elif due is not None:
@@ -709,13 +752,13 @@ def visit_time_ranges(vobject_item: vobject.base.Component, child_name: str,
                     # intersects the closed interval between CREATED and
                     # COMPLETED (in either order).
                     if range_fn(min(created, completed) - SECOND,
-                                max(created, completed) + SECOND,
+                                add_capped(max(created, completed), SECOND),
                                 is_recurrence):
                         return
                 elif completed is not None:
                     # Line 6
                     if range_fn(reference_date - SECOND,
-                                reference_date + SECOND, is_recurrence):
+                                add_capped(reference_date, SECOND), is_recurrence):
                         return
                 elif created is not None:
                     # Line 7
@@ -725,6 +768,9 @@ def visit_time_ranges(vobject_item: vobject.base.Component, child_name: str,
     elif child_name == "VJOURNAL":
         for child, is_recurrence, recurrences in get_children(
                 vobject_item.vjournal_list):
+            if component_fn is not None and component_fn(child) is False:
+                continue
+
             dtstart = getattr(child, "dtstart", None)
 
             if dtstart is not None:
@@ -742,11 +788,11 @@ def visit_time_ranges(vobject_item: vobject.base.Component, child_name: str,
 
                     if dtstart_is_datetime:
                         # Line 1
-                        if range_fn(dtstart, dtstart + SECOND, is_recurrence):
+                        if range_fn(dtstart, add_capped(dtstart, SECOND), is_recurrence):
                             return
                     else:
                         # Line 2
-                        if range_fn(dtstart, dtstart + DAY, is_recurrence):
+                        if range_fn(dtstart, add_capped(dtstart, DAY), is_recurrence):
                             return
 
     else:
