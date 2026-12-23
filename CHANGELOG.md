@@ -1,6 +1,7 @@
 # Changelog
 
 ## 3.9.5.dev
+* Fix: the end of an occurrence is capped at the year 9999. It failed a `REPORT` with "date value out of range", e.g. with a time-range filter on the `VALARM` of a yearly all-day event on December 31, and a `PUT` of a finite recurrence or a single event that ends after that year
 
 ## 3.9.4
 * Add: GitHub Actions dependency audit on pushes to master and a daily schedule

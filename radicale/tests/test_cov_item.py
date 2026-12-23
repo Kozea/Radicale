@@ -32,7 +32,7 @@ from radicale.item import (UID_SUFFIX, Item, check_and_sanitize_items,
                            predict_tag_of_whole_collection, read_components,
                            replace_placeholders, trigger_to_timedelta, verify)
 from radicale.item.filter import (DATETIME_MAX, DATETIME_MIN, TIMESTAMP_MAX,
-                                  TIMESTAMP_MIN, comp_match,
+                                  TIMESTAMP_MIN, add_capped, comp_match,
                                   param_filter_match, parse_time_range,
                                   simplify_prefilters, text_match,
                                   time_range_match, visit_time_ranges)
@@ -950,6 +950,46 @@ def test_valarm_filter_requires_the_component_and_ignores_a_missing_trigger():
         "C:comp-filter", {"name": "VALARM"}, children=[
             _time_range("20130102T120000Z", "20130102T121000Z")]),
         level=2) is False
+
+
+def test_occurrence_that_ends_after_the_year_9999():
+    """The end of the last occurrence is capped, its start is kept."""
+    yearly = "\r\nRRULE:FREQ=YEARLY"
+    for kind, start, body in (
+            # all-day, as an expanded recurrence and as a single date
+            ("VEVENT", (0, 0, 0), ";VALUE=DATE:20121231\r\n"
+             "DTEND;VALUE=DATE:20130101" + yearly),
+            ("VEVENT", (0, 0, 0), ";VALUE=DATE:99991231"),
+            ("VJOURNAL", (0, 0, 0), ";VALUE=DATE:99991231"),
+            ("VEVENT", (12, 0, 0),
+             ":20121231T120000Z\r\nDURATION:P1D" + yearly),
+            ("VTODO", (12, 0, 0),
+             ":20121231T120000Z\r\nDUE:20130101T120000Z" + yearly),
+            ("VTODO", (12, 0, 0),
+             ":20121231T120000Z\r\nDURATION:P1D" + yearly),
+            # the last second of the year, extended by one second
+            ("VEVENT", (23, 59, 59), ":20121231T235959Z" + yearly),
+            ("VEVENT", (23, 59, 59),
+             ":20121231T235959Z\r\nDURATION:PT0S" + yearly),
+            ("VTODO", (23, 59, 59), ":20121231T235959Z" + yearly),
+            ("VJOURNAL", (23, 59, 59), ":20121231T235959Z" + yearly)):
+        item = _calendar_item("BEGIN:%s\r\nUID:a\r\nDTSTART%s\r\nEND:%s\r\n" % (
+            kind, body, kind))
+        ranges = []
+        visit_time_ranges(
+            item.vobject_item, kind,
+            lambda *args: ranges.append(args[:2]) or False, lambda _s: False)
+        assert (datetime.datetime(9999, 12, 31, *start, tzinfo=UTC),
+                DATETIME_MAX) in ranges, (kind, body)
+
+
+def test_add_capped_only_caps_the_end():
+    """A sum before the year 1 is still an error, not the latest date."""
+    second = datetime.timedelta(seconds=1)
+    assert add_capped(DATETIME_MIN, second) == DATETIME_MIN + second
+    assert add_capped(DATETIME_MAX, second) == DATETIME_MAX
+    with pytest.raises(OverflowError):
+        add_capped(DATETIME_MIN, -second)
 
 
 def test_recurrence_sets_require_one_master_and_ignore_its_first_override():

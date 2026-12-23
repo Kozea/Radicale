@@ -64,6 +64,18 @@ def date_to_datetime(d: date, tzinfo=vobject.icalendar.utc) -> datetime:
     return d
 
 
+def add_capped(d: datetime, delta: timedelta) -> datetime:
+    """Return ``d + delta``, or ``DATETIME_MAX`` if that is after the year
+    9999, as for the end of the last occurrence of a yearly all-day event on
+    December 31."""
+    try:
+        return d + delta
+    except OverflowError:
+        if delta < timedelta(0):
+            raise
+        return DATETIME_MAX
+
+
 def parse_time_range(time_filter: ET.Element) -> Tuple[datetime, datetime]:
     start_text = time_filter.get("start")
     end_text = time_filter.get("end")
@@ -609,25 +621,25 @@ def visit_time_ranges(vobject_item: vobject.base.Component, child_name: str,
 
                 if dtend is not None:
                     # Line 1
-                    dtend = dtstart + timedelta(seconds=original_duration)
+                    dtend = add_capped(dtstart, timedelta(seconds=original_duration))
                     if range_fn(dtstart, dtend, is_recurrence):
                         return
                 elif duration is not None:
                     if duration.total_seconds() > 0:
                         # Line 2
-                        if range_fn(dtstart, dtstart + duration, is_recurrence):
+                        if range_fn(dtstart, add_capped(dtstart, duration), is_recurrence):
                             return
                     else:
                         # Line 3
-                        if range_fn(dtstart, dtstart + SECOND, is_recurrence):
+                        if range_fn(dtstart, add_capped(dtstart, SECOND), is_recurrence):
                             return
                 elif dtstart_is_datetime:
                     # Line 4
-                    if range_fn(dtstart, dtstart + SECOND, is_recurrence):
+                    if range_fn(dtstart, add_capped(dtstart, SECOND), is_recurrence):
                         return
                 else:
                     # Line 5
-                    if range_fn(dtstart, dtstart + DAY, is_recurrence):
+                    if range_fn(dtstart, add_capped(dtstart, DAY), is_recurrence):
                         return
 
     elif child_name == "VTODO":
@@ -677,25 +689,25 @@ def visit_time_ranges(vobject_item: vobject.base.Component, child_name: str,
                 if dtstart is not None and duration is not None:
                     # Line 1
                     if range_fn(reference_date,
-                                reference_date + duration + SECOND,
+                                add_capped(reference_date, duration + SECOND),
                                 is_recurrence):
                         return
-                    if range_fn(reference_date + duration - SECOND,
-                                reference_date + duration + SECOND,
+                    if range_fn(add_capped(reference_date, duration - SECOND),
+                                add_capped(reference_date, duration + SECOND),
                                 is_recurrence):
                         return
                 elif dtstart is not None and due is not None:
                     # Line 2
-                    due = reference_date + timedelta(seconds=original_duration)
+                    due = add_capped(reference_date, timedelta(seconds=original_duration))
                     if (range_fn(reference_date, due, is_recurrence) or
                             range_fn(reference_date,
-                                     reference_date + SECOND, is_recurrence) or
+                                     add_capped(reference_date, SECOND), is_recurrence) or
                             range_fn(due - SECOND, due, is_recurrence) or
-                            range_fn(due - SECOND, reference_date + SECOND,
+                            range_fn(due - SECOND, add_capped(reference_date, SECOND),
                                      is_recurrence)):
                         return
                 elif dtstart is not None:
-                    if range_fn(reference_date, reference_date + SECOND,
+                    if range_fn(reference_date, add_capped(reference_date, SECOND),
                                 is_recurrence):
                         return
                 elif due is not None:
@@ -709,13 +721,13 @@ def visit_time_ranges(vobject_item: vobject.base.Component, child_name: str,
                     # intersects the closed interval between CREATED and
                     # COMPLETED (in either order).
                     if range_fn(min(created, completed) - SECOND,
-                                max(created, completed) + SECOND,
+                                add_capped(max(created, completed), SECOND),
                                 is_recurrence):
                         return
                 elif completed is not None:
                     # Line 6
                     if range_fn(reference_date - SECOND,
-                                reference_date + SECOND, is_recurrence):
+                                add_capped(reference_date, SECOND), is_recurrence):
                         return
                 elif created is not None:
                     # Line 7
@@ -742,11 +754,11 @@ def visit_time_ranges(vobject_item: vobject.base.Component, child_name: str,
 
                     if dtstart_is_datetime:
                         # Line 1
-                        if range_fn(dtstart, dtstart + SECOND, is_recurrence):
+                        if range_fn(dtstart, add_capped(dtstart, SECOND), is_recurrence):
                             return
                     else:
                         # Line 2
-                        if range_fn(dtstart, dtstart + DAY, is_recurrence):
+                        if range_fn(dtstart, add_capped(dtstart, DAY), is_recurrence):
                             return
 
     else:
