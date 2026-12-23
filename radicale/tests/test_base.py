@@ -2948,6 +2948,52 @@ permissions: RrWw""")
 </C:comp-filter>"""], "valarm", items=[3])
         assert "/calendar.ics/valarm3.ics" not in answer  # event, not alarm
 
+    def _test_filter_valarm(self, item: int, inner: str) -> bool:
+        answer = self._test_filter(["""\
+<C:comp-filter name="VCALENDAR">
+    <C:comp-filter name="VEVENT">
+        <C:comp-filter name="VALARM">
+            %s
+        </C:comp-filter>
+    </C:comp-filter>
+</C:comp-filter>""" % inner], "valarm", items=[item])
+        return "/calendar.ics/valarm%d.ics" % item in answer
+
+    def test_time_range_filter_events_valarm_multiple(self) -> None:
+        """Report request with time-range filter on event having two VALARMs."""
+        for start, end, expected in (
+                ("20151010T054000Z", "20151010T055000Z", True),  # -15 min
+                ("20151010T045000Z", "20151010T051000Z", True),  # -1 hour
+                ("20151010T051000Z", "20151010T054000Z", False),  # between
+                ("20151010T061000Z", "20151010T062000Z", False)):  # event
+            assert self._test_filter_valarm(
+                4, '<C:time-range start="%s" end="%s"/>' % (start, end)
+                ) is expected, (start, end)
+
+    def test_time_range_filter_events_valarm_recurrence_without(self) -> None:
+        """Report request with time-range filter on recurring event having
+           a VALARM, but not in an overwritten recurrence."""
+        for start, end, expected in (
+                ("20151010T054000Z", "20151010T055000Z", True),
+                ("20151011T054000Z", "20151011T055000Z", False),  # moved
+                ("20151011T094000Z", "20151011T095000Z", False),  # no alarm
+                ("20151012T054000Z", "20151012T055000Z", True)):
+            assert self._test_filter_valarm(
+                5, '<C:time-range start="%s" end="%s"/>' % (start, end)
+                ) is expected, (start, end)
+
+    def test_prop_filter_events_valarm(self) -> None:
+        """Report request with prop-filter on properties of the VALARMs."""
+        for action, expected in (
+                ("AUDIO", True), ("DISPLAY", True), ("EMAIL", False)):
+            assert self._test_filter_valarm(4, """\
+<C:prop-filter name="ACTION">
+    <C:text-match>%s</C:text-match>
+</C:prop-filter>""" % action) is expected, action
+        # a property of the event, not of the alarms
+        assert not self._test_filter_valarm(
+            4, '<C:prop-filter name="SUMMARY"/>')
+
     def test_time_range_filter_todos_completed(self) -> None:
         answer = self._test_filter(["""\
 <C:comp-filter name="VCALENDAR">
