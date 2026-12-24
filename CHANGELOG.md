@@ -11,6 +11,7 @@
 * Improve: `REPORT` and the free/busy view are faster for most repeating events with a `VTIMEZONE` (except with a time-range filter on `VALARM`), as they no longer convert the times of occurrences long before the requested time range
 * Adjust: require python-dateutil >= 2.7.0
 * Fix: a `REPORT` with a time-range filter on `VALARM` applies the offset of an alarm of a todo to `DTSTART`, or to `DUE` without `DTSTART`. It also found the alarm at an offset from the end of a todo with `DTSTART`, and one second early for a todo without
+* Fix: a `REPORT` with a time-range filter or a free-busy query no longer finds an overwritten recurrence of an all-day event, todo or journal on its original day. For the first and last occurrence of an item that is already in the storage, this takes effect once its item cache is deleted or the item is uploaded again
 
 ## 3.9.4
 * Add: GitHub Actions dependency audit on pushes to master and a daily schedule

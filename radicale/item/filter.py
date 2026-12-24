@@ -587,6 +587,10 @@ def visit_time_ranges(vobject_item: vobject.base.Component, child_name: str,
             logger.warning("item/filter: recurrence rule %r has INTERVAL <= 0 (never advances), skipping expansion",
                            nonpositive_interval)
             return (), False
+        # The rule yields datetimes, but the RECURRENCE-ID of an all-day
+        # event is a date
+        ignore = [d if isinstance(d, datetime) else
+                  datetime.combine(d, datetime.min.time()) for d in ignore]
         infinite = False
         for rrule in child.contents.get("rrule", []):
             if (";UNTIL=" not in rrule.value.upper() and

@@ -2927,6 +2927,61 @@ permissions: RrWw""")
         assert "/calendar.ics/valarm1.ics" in answer  # -15 min offset
         assert "/calendar.ics/valarm2.ics" not in answer
 
+    def _test_filter_all_day(self, component: str, properties: str,
+                             start: str, end: str, *overrides: str) -> bool:
+        """Report request with time-range filter on an all-day component
+           without an end, whose first occurrence is on 20151009."""
+        self.delete("/calendar.ics/", check=None)
+        self.mkcalendar("/calendar.ics/")
+        head = "\n".join((
+            "BEGIN:%s" % component, "UID:allday", "DTSTAMP:20151001T000000Z",
+            "SUMMARY:All day", ""))
+        overridden = "".join("%s%s\nEND:%s\n" % (head, override, component)
+                             for override in overrides)
+        self.put("/calendar.ics/allday.ics", """\
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Radicale//NONSGML Radicale Server//EN
+%sDTSTART;VALUE=DATE:20151009
+%s
+END:%s
+%sEND:VCALENDAR
+""" % (head, properties, component, overridden))
+        _, responses = self.report("/calendar.ics/", """\
+<?xml version="1.0" encoding="utf-8" ?>
+<C:calendar-query xmlns:C="urn:ietf:params:xml:ns:caldav">
+    <C:filter>
+        <C:comp-filter name="VCALENDAR">
+            <C:comp-filter name="%s">
+                <C:time-range start="%s" end="%s"/>
+            </C:comp-filter>
+        </C:comp-filter>
+    </C:filter>
+</C:calendar-query>""" % (component, start, end))
+        return "/calendar.ics/allday.ics" in responses
+
+    def test_time_range_filter_all_day_overwritten(self) -> None:
+        """An overwritten recurrence of an all-day event, todo or journal does
+           not match on its original day."""
+        def override(old: str, new: str) -> str:
+            return ("RECURRENCE-ID;VALUE=DATE:201510%s\n"
+                    "DTSTART;VALUE=DATE:201510%s" % (old, new))
+
+        for component in ("VEVENT", "VTODO", "VJOURNAL"):
+            for rule, overrides, days in (
+                    ("FREQ=WEEKLY;COUNT=4",
+                     (override("16", "20"), override("23", "27")),
+                     (9, 20, 27, 30)),
+                    # The first occurrence of an infinite rule
+                    ("FREQ=WEEKLY", (override("09", "11"),),
+                     (11, 16, 23, 30))):
+                for day in range(8, 31):
+                    assert self._test_filter_all_day(
+                        component, "RRULE:%s" % rule,
+                        "201510%02dT000000Z" % day,
+                        "201510%02dT000001Z" % day, *overrides
+                        ) is (day in days), (component, rule, day)
+
     def test_time_range_filter_events_valarm_zero_offset(self) -> None:
         """Report request with time-range filter on event having VALARM TRIGGER:PT0S."""
         answer = self._test_filter(["""\
