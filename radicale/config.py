@@ -849,6 +849,20 @@ DEFAULT_CONFIG_SCHEMA: types.CONFIG_SCHEMA = OrderedDict([
             "value": "You have been added to an event",
             "help": "Template for the subject of the email sent when an event is created or attendee is added. Select placeholder words prefixed with $ will be replaced",
             "type": str}),
+        ("itip_outbox", {
+            "value": "False",
+            "help": "Opt in to a minimal RFC 6638 schedule outbox: a "
+                    "user's own principal lists "
+                    "schedule-outbox-URL and a POST of an iTIP "
+                    "METHOD:REPLY to /.outbox/<user>/, authenticated "
+                    "as that user, applies the reply's PARTSTAT to "
+                    "the matching attendee lines of the organizer's "
+                    "event. Only local organizers receive replies "
+                    "(no off-server relay); only the addresses the "
+                    "posting user owns through itip_owner_map or "
+                    "itip_organizer_is_username can be updated. "
+                    "Defaults to False.",
+            "type": bool}),
         ("new_or_added_to_event_template", {
             "value": """Hello $attendee_name,
 

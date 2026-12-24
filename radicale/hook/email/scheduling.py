@@ -14,12 +14,13 @@
 """Scheduling decisions for the email hook.
 
 This is not a full CalDAV Scheduling implementation (RFC 6638):
-no inbox/outbox, no REPLY processing, no calendar-auto-schedule.
-
-It decides, from the old and new events, which per-recipient
-iTIP REQUEST/CANCEL messages a change requires, and builds
-those messages as text/calendar parts listing only the
-recipient.
+no schedule inbox storage, no REQUEST auto-accept. It decides,
+from the old and new events, which per-recipient iTIP
+REQUEST/CANCEL messages a change requires, and builds those
+messages as text/calendar parts listing only the recipient. The
+inbound side (the opt-in schedule outbox, [hook] itip_outbox)
+reuses this module's REPLY parsing helpers; applying the reply
+happens in ``radicale.app.post``.
 
 Supported: single-VEVENT events only. A single VEVENT may
 define a recurring series with RRULE. Multi-VEVENT objects are
@@ -47,12 +48,16 @@ from dateutil.tz import tzutc
 __all__ = [
     "AttendeeInfo",
     "EventInfo",
+    "PARTSTAT_VALUES",
     "PlannedMessage",
+    "ScheduleReply",
+    "apply_partstat",
     "build_itip_ics",
     "build_itip_message",
     "check_ownership",
     "owner_addresses",
     "parse_owner_map",
+    "parse_schedule_reply",
     "resolve_owner_identities",
     "username_email",
     "extract_email",
@@ -541,6 +546,147 @@ def build_itip_ics(source_ics: str, method: str, recipient_email: str,
         # a recipient line with invented parameters).
         raise ValueError("recipient %r is not an attendee of the event" % recipient_email)
     return calendar.serialize()
+
+
+# The participation statuses RFC 5546 lets a reply report for an
+# attendee. Anything else in a reply makes the message unusable.
+PARTSTAT_VALUES = frozenset(
+    ("NEEDS-ACTION", "ACCEPTED", "DECLINED", "TENTATIVE", "DELEGATED"))
+
+
+@dataclass(frozen=True)
+class ScheduleReply:
+    """The parts of an iTIP REPLY message the schedule outbox applies."""
+
+    uid: str
+    organizer_email: str
+    # Lower-cased attendee address to reported PARTSTAT value.
+    attendees: Dict[str, str]
+
+
+def _single_vevent(calendar):
+    """The only VEVENT of a parsed calendar object, or None.
+
+    Two or more VEVENTs (a series with overrides) get None: the
+    outbox refuses to guess which instance a reply is about, the
+    same restriction the outbound builder already enforces.
+    """
+    vevents = getattr(calendar, "vevent_list", None)
+    if not vevents:
+        try:
+            vevents = [calendar.vevent]
+        except Exception:
+            return None
+    if len(vevents) != 1:
+        return None
+    return vevents[0]
+
+
+def parse_schedule_reply(ics: Optional[str]) -> Optional[ScheduleReply]:
+    """Parse a message posted to a schedule outbox, or None.
+
+    Only an iTIP REPLY for one plain (non overriding) VEVENT
+    parses. Anything else -- another method, no method, a
+    multi-VEVENT object, a RECURRENCE-ID override, a missing UID
+    or ORGANIZER, an unknown PARTSTAT, or no usable ATTENDEE line
+    -- returns None so the caller can reject the whole message
+    without applying anything. An ATTENDEE line without a
+    PARTSTAT parameter reports NEEDS-ACTION (RFC 5546 default).
+    """
+    if not ics:
+        return None
+    try:
+        calendar = vobject.readOne(ics)
+    except Exception:
+        return None
+    method = _first_value(calendar, "method")
+    if not method or method.strip().upper() != "REPLY":
+        return None
+    event = _single_vevent(calendar)
+    if event is None:
+        return None
+    if _first_value(event, "recurrence-id") is not None:
+        return None
+    uid = _first_value(event, "uid")
+    organizer_email = extract_email(_first_value(event, "organizer"))
+    if not uid or not organizer_email:
+        return None
+    attendees: Dict[str, str] = {}
+    for line in _content_lines(event, "attendee"):
+        email = extract_email(line.value)
+        if not email:
+            continue
+        partstat = _param_of(line, "PARTSTAT") or "NEEDS-ACTION"
+        partstat = partstat.strip().upper()
+        # Validate before de-duplicating: a bad value on any line,
+        # even one repeating an address already parsed, rejects the
+        # whole message.
+        if partstat not in PARTSTAT_VALUES:
+            return None
+        if email in attendees:
+            continue
+        attendees[email] = partstat
+    if not attendees:
+        return None
+    return ScheduleReply(
+        uid=str(uid).strip(),
+        organizer_email=organizer_email,
+        attendees=attendees)
+
+
+def apply_partstat(ics: Optional[str],
+                   updates: Sequence[Tuple[str, str]]
+                   ) -> Tuple[Optional[str], int]:
+    """Copy reported participation statuses into an organizer event.
+
+    ``updates`` maps a lower-cased attendee address to a PARTSTAT
+    value. Only the PARTSTAT parameter of an existing ATTENDEE
+    line whose address matches is ever changed; nothing else in
+    the stored event is touched, and no attendee line is added.
+
+    Returns ``(new_ics, matched)``. ``matched`` counts the event
+    ATTENDEE lines whose address is among the update addresses; 0
+    means the event does not list those attendees. ``new_ics`` is
+    None when there is nothing to write: nothing matched, or every
+    matched line already carries the reported value (a repeated
+    reply is then a no-op, not a second modification).
+
+    When something is written, the whole calendar object goes
+    through ``vobject.readOne`` and ``serialize()``, so the stored
+    bytes may be normalized beyond the PARTSTAT parameter (line
+    folding, parameter order). That is the same round trip every
+    ``PUT`` performs on Radicale, so re-saving an already stored
+    object is stable; the ETag can nevertheless change for reasons
+    other than the PARTSTAT itself.
+    """
+    update_map = dict(updates)
+    if not ics or not update_map:
+        return None, 0
+    try:
+        calendar = vobject.readOne(ics)
+    except Exception:
+        return None, 0
+    event = _single_vevent(calendar)
+    if event is None:
+        return None, 0
+    matched = 0
+    changed = False
+    for line in _content_lines(event, "attendee"):
+        email = extract_email(line.value)
+        if email not in update_map:
+            continue
+        matched += 1
+        wanted = update_map[email]
+        current = _param_of(line, "PARTSTAT")
+        current = current.strip().upper() if current else "NEEDS-ACTION"
+        if current != wanted:
+            if getattr(line, "params", None) is None:
+                line.params = {}
+            line.params["PARTSTAT"] = [wanted]
+            changed = True
+    if matched == 0 or not changed:
+        return None, matched
+    return calendar.serialize(), matched
 
 
 def build_itip_message(from_email: str, to_email: str, subject: str,

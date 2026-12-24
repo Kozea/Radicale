@@ -197,6 +197,15 @@ def xml_propfind_response(
             props.append(xmlutils.make_clark("D:principal-URL"))
             props.append(xmlutils.make_clark("CR:addressbook-home-set"))
             props.append(xmlutils.make_clark("C:calendar-home-set"))
+            if self.configuration.get("hook", "itip_outbox") and not allprop:
+                # RFC 6638 2.1.1: schedule-outbox-URL, where this
+                # user's clients post iTIP messages for processing.
+                # Like max-resource-size above, it is skipped for
+                # allprop on purpose. The OPTIONS DAV header keeps
+                # advertising no calendar-auto-schedule (RFC 6638 2),
+                # because a full implementation (inbox side included)
+                # is not offered.
+                props.append(xmlutils.make_clark("C:schedule-outbox-URL"))
 
         if not is_collection or is_leaf:
             props.append(xmlutils.make_clark("D:getetag"))
@@ -296,6 +305,20 @@ def xml_propfind_response(
                 if share_bday_automap and child_element.text.endswith(".vcf"):
                     child_element.text = child_element.text.removesuffix(".vcf") + ".ics"
             element.append(child_element)
+        elif tag == xmlutils.make_clark("C:schedule-outbox-URL"):
+            # Only the user's own principal exposes its outbox, and only
+            # while [hook] itip_outbox is on; a request for the property
+            # otherwise gets a 404 like any unsupported property.
+            if (is_collection and collection.is_principal and not shares and
+                    user and collection.path == user and
+                    self.configuration.get("hook", "itip_outbox")):
+                child_element = ET.Element(xmlutils.make_clark("D:href"))
+                # "uri" is this response's principal, e.g. "/alice/".
+                child_element.text = xmlutils.make_href(
+                    base_prefix, "/.outbox%s" % uri)
+                element.append(child_element)
+            else:
+                is404 = True
         elif tag == xmlutils.make_clark(xmlutils.ME_CARD_PROPERTY):
             if me_card_available:
                 ET.SubElement(element, xmlutils.make_clark("D:href")).text = me_card_href
