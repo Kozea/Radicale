@@ -3125,6 +3125,46 @@ END:VCALENDAR
             "VEVENT", "DTSTART:00010101T000000Z", ":-PT15M",
             "000000", "235959")
 
+    def test_time_range_filter_valarm_related_end(self) -> None:
+        """The offset of an alarm with RELATED=END is relative to the end of
+           the event or todo (rfc5545-3.8.6.3)."""
+        start = "DTSTART:20151010T060000Z"
+        for component, properties, trigger, trigger_start, trigger_end in (
+                ("VEVENT", start + "\nDTEND:20151010T080000Z",
+                 ";RELATED=END:-PT15M", "074500", "074501"),
+                ("VEVENT", start + "\nDTEND:20151010T080000Z",
+                 ";related=end:PT15M", "081500", "081501"),
+                ("VEVENT", start + "\nDTEND:20151010T080000Z",
+                 ";RELATED=START:PT15M", "061500", "061501"),
+                ("VEVENT", start + "\nDURATION:PT2H",
+                 ";RELATED=END:-PT15M", "074500", "074501"),
+                # ends when it starts
+                ("VEVENT", start, ";RELATED=END:PT0S", "060000", "060001"),
+                # all-day
+                ("VEVENT", "DTSTART;VALUE=DATE:20151009",
+                 ";RELATED=END:PT6H", "060000", "060001"),
+                ("VEVENT", "DTSTART;VALUE=DATE:20151007\n"
+                 "RRULE:FREQ=DAILY;COUNT=3",
+                 ";RELATED=END:PT6H", "060000", "060001"),
+                # the third occurrence
+                ("VEVENT", "DTSTART:20151008T060000Z\n"
+                 "DTEND:20151008T080000Z\nRRULE:FREQ=DAILY;COUNT=5",
+                 ";RELATED=END:-PT15M", "074500", "074501"),
+                ("VTODO", start + "\nDUE:20151010T080000Z",
+                 ";RELATED=END:-PT15M", "074500", "074501"),
+                ("VTODO", start + "\nDURATION:PT2H",
+                 ";RELATED=END:-PT15M", "074500", "074501"),
+                ("VTODO", "DUE:20151010T080000Z",
+                 ";RELATED=END:-PT15M", "074500", "074501")):
+            for range_start, range_end, expected in (
+                    (trigger_start, trigger_end, True),
+                    ("050000", trigger_start, False),
+                    (trigger_end, "090000", False)):
+                assert self._test_filter_trigger(
+                    component, properties, trigger, range_start, range_end
+                    ) is expected, (component, properties, trigger,
+                                    range_start, range_end)
+
     def test_prop_filter_events_valarm(self) -> None:
         """Report request with prop-filter on properties of the VALARMs."""
         for action, expected in (
