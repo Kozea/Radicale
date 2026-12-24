@@ -588,6 +588,11 @@ Content-Security-Policy = default-src 'self'; object-src 'none'
 # (e.g. single sign-on reverse proxy, LDAP mail as login)
 #itip_organizer_is_username = False
 #new_or_added_to_event_subject = You have been added to an event
+# RFC 6638 schedule outbox (minimal): POST an iTIP METHOD:REPLY to
+# /.outbox/<user>/ authenticated as that user; the reply's PARTSTAT is applied
+# to the poster's own attendee lines in the organizer's event. Local organizers
+# only; the poster's addresses come from itip_owner_map/itip_organizer_is_username.
+#itip_outbox = False
 #new_or_added_to_event_template =
 #deleted_or_removed_from_event_subject = An event you were invited to has been deleted
 #deleted_or_removed_from_event_template =

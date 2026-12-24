@@ -2689,6 +2689,104 @@ Providing any words prefixed with $ not included in that placeholder list will r
 
 Default: `You have been added to an event`
 
+##### itip_outbox
+
+_(>= 3.9.5)_
+
+When enabled, serve a pragmatic subset of the RFC 6638 schedule
+outbox: the user's own principal reports
+`CALDAV:schedule-outbox-URL` pointing to `/.outbox/<user>/`, and a
+`POST` of an iTIP message to that URL is processed. This closes the
+return path of `itip_enabled` scheduling: when an attendee replies,
+the reply's `PARTSTAT` is applied to the organizer's copy of the
+event.
+
+This first step is deliberately small:
+
+* Only `METHOD:REPLY` messages with exactly one plain `VEVENT` (no
+  `RECURRENCE-ID` override) are accepted; anything else gets `400` and
+  changes nothing.
+* The `POST` must be authenticated as the owner of the outbox (anonymous
+  gets `401`, another user's outbox `403`). The poster must own at least one
+  iTIP address through `itip_owner_map` or `itip_organizer_is_username`, and
+  must not be a user the `[rights]` file denies entirely (the poster needs
+  some access to its own principal). No rights on the organizer's calendar
+  are required: an attendee answers an invitation without being able to read
+  the organizer's calendar; what stays small is the write itself, limited to
+  the poster's own `PARTSTAT`.
+* If one address is mapped to several users in `itip_owner_map`, replies for
+  that organizer are refused (`403`) rather than applied to an arbitrary one
+  of them: disambiguate the map instead. The ambiguity counts users whose
+  principal exists on the server, so a reply can work today and start to be
+  refused once the second mapped user first connects.
+* Only `ATTENDEE` lines whose address the poster owns are applied; what the
+  message says about attendees the poster is not is ignored. The only field
+  the outbox decides to change is the `PARTSTAT` parameter of those attendee
+  lines (`NEEDS-ACTION`, `ACCEPTED`, `DECLINED`, `TENTATIVE`, `DELEGATED`);
+  as with every `PUT`, the stored object is re-serialized, so unrelated
+  formatting (line folding, parameter order) can still normalize.
+* The `ORGANIZER` address must belong to a local principal. Replies for
+  organizers on other servers are refused (`404`), never relayed, so no SMTP
+  is involved.
+* The write takes the organizer's storage lock and goes through the normal
+  item-upload path, so ETags, sync tokens, webhooks and the `[storage] hook`
+  behave as for a `PUT`. The email hook sends nothing for a `PARTSTAT`-only
+  change, because that is not an event update in its diff.
+
+Out of scope here: a schedule inbox that stores messages,
+`METHOD:REQUEST` auto-accept, off-server relaying, per-instance
+(override) replies, `SCHEDULE-STATUS` parameters on the updated
+`ATTENDEE` lines, and forwarding the status change to the event's
+other attendees. The OPTIONS `DAV:` header does not advertise
+`calendar-auto-schedule` (RFC 6638 section 2), because that token
+claims the full feature, inbox included.
+
+Deviations from RFC 6638, so nobody is surprised:
+
+* The transport is not the RFC's. RFC 6638 has no normative
+  "attendee's client POSTs a REPLY to its own outbox" flow for CalDAV
+  clients (an attendee normally updates their own copy, section B.3,
+  and the server delivers to the organizer's inbox; a strict
+  interpretation of the `CALDAV:valid-organizer` POST precondition,
+  section 5.2.2, would even reject this message shape). On a
+  single-server instance, accepting the reply at the poster's outbox
+  and applying it directly collapses outbox, inbox and processing
+  into one step: same end state, simpler mechanism.
+* The outbox is a processing endpoint, not a discoverable resource:
+  `/.outbox/<user>/` does not answer `PROPFIND` with
+  `CALDAV:schedule-outbox` in `DAV:resourcetype` and reports no
+  `schedule-send` privileges (RFC 6638 sections 2.1 and 6.2). A
+  client that validates the resource before posting may refuse to
+  use it; only the reply-application path described here works, and
+  everything else fails closed.
+* A successful `POST` answers `204` with an empty body, not the
+  `201` plus `cal:schedule-response` body of the RFC examples.
+* The `MUST` to set `SCHEDULE-STATUS` on the updated attendees and
+  the `SHOULD` to forward the change to other attendees (section
+  4.2) are not implemented (see the list above).
+
+With `rights` type `from_file` in a sharing-token or path-mapped
+layout, principal paths and configured usernames may not line up;
+the outbox then finds no organizer and refuses the reply (it fails
+closed, never writes to the wrong calendar).
+
+For example, with two users of the same server:
+
+```ini
+[hook]
+type = email
+itip_enabled = True
+itip_owner_map = {"alice": "alice@example.com", "bob": "bob@example.com"}
+itip_outbox = True
+```
+
+When Alice invites Bob (whose `mailto` is `bob@example.com`) and Bob's client
+posts the resulting reply to `/.outbox/bob/`, Alice's copy of the event shows
+Bob as `ACCEPTED`. Guests outside the server keep answering by email (iMIP);
+this outbox neither replaces nor blocks that path.
+
+Default: `False`
+
 ##### new_or_added_to_event_template
 
 _(>= 3.5.5)_
