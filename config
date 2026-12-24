@@ -587,8 +587,11 @@ Content-Security-Policy = default-src 'self'; object-src 'none'
 # Only enable if usernames are emails users cannot choose freely
 # (e.g. single sign-on reverse proxy, LDAP mail as login)
 #itip_organizer_is_username = False
+#new_or_added_to_event_subject = You have been added to an event
 #new_or_added_to_event_template =
+#deleted_or_removed_from_event_subject = An event you were invited to has been deleted
 #deleted_or_removed_from_event_template =
+#updated_event_subject = An event you are invited to has been updated
 #updated_event_template =
 
 
