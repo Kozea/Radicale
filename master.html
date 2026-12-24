@@ -2682,6 +2682,17 @@ another person's email address would let them send invitations and
 cancellations as that address.</p>
 <p>Default: <code>False</code></p>
 </section>
+<section class="level5" id="new_or_added_to_event_subject">
+<h5>new_or_added_to_event_subject <a class="headerlink" href="#new_or_added_to_event_subject">&para;</a></h5>
+<p><em>(&gt;= 3.9.5)</em></p>
+<p>Template to use for the subject of the email sent to an attendee when
+the event is created or they are added to a pre-existing event.</p>
+<p>The same placeholders as for
+<code>new_or_added_to_event_template</code> will be replaced.</p>
+<p>Providing any words prefixed with $ not included in that placeholder
+list will result in an error.</p>
+<p>Default: <code>You have been added to an event</code></p>
+</section>
 <section class="level5" id="new_or_added_to_event_template">
 <h5>new_or_added_to_event_template <a class="headerlink" href="#new_or_added_to_event_template">&para;</a></h5>
 <p><em>(&gt;= 3.5.5)</em></p>
@@ -2695,7 +2706,7 @@ Organizer" if not set in event</li>
 <li><code>$from_email</code>: Email address the email is sent from</li>
 <li><code>$attendee_name</code>: Name of the attendee (email recipient),
 or "everyone" if mass email enabled.</li>
-<li><code>$event_name</code>: Name/summary of the event, or "No Title"
+<li><code>$event_title</code>: Name/summary of the event, or "No Title"
 if not set in event</li>
 <li><code>$event_start_time</code>: Start time of the event in ISO 8601
 format</li>
@@ -2717,6 +2728,19 @@ You have been added as an attendee to the following calendar event.
 
 This is an automated message. Please do not reply.</code></pre>
 </section>
+<section class="level5" id="deleted_or_removed_from_event_subject">
+<h5>deleted_or_removed_from_event_subject <a class="headerlink" href="#deleted_or_removed_from_event_subject">&para;</a></h5>
+<p><em>(&gt;= 3.9.5)</em></p>
+<p>Template to use for the subject of the email sent to an attendee when
+the event is deleted or they are removed from the event.</p>
+<p>The same placeholders as for
+<code>deleted_or_removed_from_event_template</code> will be
+replaced.</p>
+<p>Providing any words prefixed with $ not included in that placeholder
+list will result in an error.</p>
+<p>Default:
+<code>An event you were invited to has been deleted</code></p>
+</section>
 <section class="level5" id="deleted_or_removed_from_event_template">
 <h5>deleted_or_removed_from_event_template <a class="headerlink" href="#deleted_or_removed_from_event_template">&para;</a></h5>
 <p><em>(&gt;= 3.5.5)</em></p>
@@ -2730,7 +2754,7 @@ Organizer" if not set in event</li>
 <li><code>$from_email</code>: Email address the email is sent from</li>
 <li><code>$attendee_name</code>: Name of the attendee (email recipient),
 or "everyone" if mass email enabled.</li>
-<li><code>$event_name</code>: Name/summary of the event, or "No Title"
+<li><code>$event_title</code>: Name/summary of the event, or "No Title"
 if not set in event</li>
 <li><code>$event_start_time</code>: Start time of the event in ISO 8601
 format</li>
@@ -2752,6 +2776,18 @@ The following event has been deleted.
 
 This is an automated message. Please do not reply.</code></pre>
 </section>
+<section class="level5" id="updated_event_subject">
+<h5>updated_event_subject <a class="headerlink" href="#updated_event_subject">&para;</a></h5>
+<p><em>(&gt;= 3.9.5)</em></p>
+<p>Template to use for the subject of the email sent to an attendee when
+non-attendee-related details of the event are updated.</p>
+<p>The same placeholders as for <code>updated_event_template</code> will
+be replaced.</p>
+<p>Providing any words prefixed with $ not included in that placeholder
+list will result in an error.</p>
+<p>Default:
+<code>An event you are invited to has been updated</code></p>
+</section>
 <section class="level5" id="updated_event_template">
 <h5>updated_event_template <a class="headerlink" href="#updated_event_template">&para;</a></h5>
 <p><em>(&gt;= 3.5.5)</em></p>
@@ -2766,7 +2802,7 @@ Organizer" if not set in event</li>
 <li><code>$from_email</code>: Email address the email is sent from</li>
 <li><code>$attendee_name</code>: Name of the attendee (email recipient),
 or "everyone" if mass email enabled.</li>
-<li><code>$event_name</code>: Name/summary of the event, or "No Title"
+<li><code>$event_title</code>: Name/summary of the event, or "No Title"
 if not set in event</li>
 <li><code>$event_start_time</code>: Start time of the event in ISO 8601
 format</li>
