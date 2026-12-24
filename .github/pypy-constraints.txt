@@ -1,0 +1,3 @@
+# cryptography 51 ships PyPy wheels for 3.12 only, and a source build fails.
+# pywebpush needs cryptography 47 or later, so PyPy 3.10 has none (see pyproject.toml).
+cryptography<51; implementation_name == 'pypy' and python_version == '3.11'
