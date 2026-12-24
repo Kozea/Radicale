@@ -845,6 +845,10 @@ DEFAULT_CONFIG_SCHEMA: types.CONFIG_SCHEMA = OrderedDict([
                     "user cannot choose freely (e.g. single sign-on "
                     "reverse proxy, LDAP mail as login).",
             "type": bool}),
+        ("new_or_added_to_event_subject", {
+            "value": "You have been added to an event",
+            "help": "Template for the subject of the email sent when an event is created or attendee is added. Select placeholder words prefixed with $ will be replaced",
+            "type": str}),
         ("new_or_added_to_event_template", {
             "value": """Hello $attendee_name,
 
@@ -857,6 +861,10 @@ You have been added as an attendee to the following calendar event.
 This is an automated message. Please do not reply.""",
             "help": "Template for the email sent when an event is created or attendee is added. Select placeholder words prefixed with $ will be replaced",
             "type": str}),
+        ("deleted_or_removed_from_event_subject", {
+            "value": "An event you were invited to has been deleted",
+            "help": "Template for the subject of the email sent when an event is deleted or attendee is removed. Select placeholder words prefixed with $ will be replaced",
+            "type": str}),
         ("deleted_or_removed_from_event_template", {
             "value": """Hello $attendee_name,
 
@@ -868,6 +876,10 @@ The following event has been deleted.
 
 This is an automated message. Please do not reply.""",
             "help": "Template for the email sent when an event is deleted or attendee is removed. Select placeholder words prefixed with $ will be replaced",
+            "type": str}),
+        ("updated_event_subject", {
+            "value": "An event you are invited to has been updated",
+            "help": "Template for the subject of the email sent when an event is updated. Select placeholder words prefixed with $ will be replaced",
             "type": str}),
         ("updated_event_template", {
             "value": """Hello $attendee_name,

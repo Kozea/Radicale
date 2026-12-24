@@ -2677,6 +2677,18 @@ send invitations and cancellations as that address.
 
 Default: `False`
 
+##### new_or_added_to_event_subject
+
+_(>= 3.9.5)_
+
+Template to use for the subject of the email sent to an attendee when the event is created or they are added to a pre-existing event.
+
+The same placeholders as for `new_or_added_to_event_template` will be replaced.
+
+Providing any words prefixed with $ not included in that placeholder list will result in an error.
+
+Default: `You have been added to an event`
+
 ##### new_or_added_to_event_template
 
 _(>= 3.5.5)_
@@ -2707,6 +2719,18 @@ You have been added as an attendee to the following calendar event.
 This is an automated message. Please do not reply.
 ```
 
+##### deleted_or_removed_from_event_subject
+
+_(>= 3.9.5)_
+
+Template to use for the subject of the email sent to an attendee when the event is deleted or they are removed from the event.
+
+The same placeholders as for `deleted_or_removed_from_event_template` will be replaced.
+
+Providing any words prefixed with $ not included in that placeholder list will result in an error.
+
+Default: `An event you were invited to has been deleted`
+
 ##### deleted_or_removed_from_event_template
 
 _(>= 3.5.5)_
@@ -2736,6 +2760,18 @@ The following event has been deleted.
 
 This is an automated message. Please do not reply.
 ```
+
+##### updated_event_subject
+
+_(>= 3.9.5)_
+
+Template to use for the subject of the email sent to an attendee when non-attendee-related details of the event are updated.
+
+The same placeholders as for `updated_event_template` will be replaced.
+
+Providing any words prefixed with $ not included in that placeholder list will result in an error.
+
+Default: `An event you are invited to has been updated`
 
 ##### updated_event_template
 

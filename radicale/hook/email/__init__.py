@@ -77,6 +77,10 @@ PLUGIN_CONFIG_SCHEMA = {
             "value": "",
             "type": str
         },
+        "new_or_added_to_event_subject": {
+            "value": "You have been added to an event",
+            "type": str
+        },
         "new_or_added_to_event_template": {
             "value": """Hello $attendee_name,
 
@@ -89,6 +93,10 @@ You have been added as an attendee to the following calendar event.
 This is an automated message. Please do not reply.""",
             "type": str
         },
+        "deleted_or_removed_from_event_subject": {
+            "value": "An event you were invited to has been deleted",
+            "type": str
+        },
         "deleted_or_removed_from_event_template": {
             "value": """Hello $attendee_name,
 
@@ -99,6 +107,10 @@ The following event has been deleted.
     $event_location
 
 This is an automated message. Please do not reply.""",
+            "type": str
+        },
+        "updated_event_subject": {
+            "value": "An event you are invited to has been updated",
             "type": str
         },
         "updated_event_template": {
@@ -1058,15 +1070,15 @@ class Hook(BaseHook):
             itip_organizer_is_username=self.configuration.get("hook", "itip_organizer_is_username"),
             itip_owner_reply_to=self.configuration.get("hook", "itip_owner_reply_to"),
             new_or_added_to_event_template=MessageTemplate(
-                subject="You have been added to an event",
+                subject=self.configuration.get("hook", "new_or_added_to_event_subject"),
                 body=self.configuration.get("hook", "new_or_added_to_event_template")
             ),
             deleted_or_removed_from_event_template=MessageTemplate(
-                subject="An event you were invited to has been deleted",
+                subject=self.configuration.get("hook", "deleted_or_removed_from_event_subject"),
                 body=self.configuration.get("hook", "deleted_or_removed_from_event_template")
             ),
             updated_event_template=MessageTemplate(
-                subject="An event you are invited to has been updated",
+                subject=self.configuration.get("hook", "updated_event_subject"),
                 body=self.configuration.get("hook", "updated_event_template")
             )
         )

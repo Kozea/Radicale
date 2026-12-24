@@ -23,6 +23,8 @@ import logging
 import os
 import re
 from datetime import datetime, timedelta
+from email import message_from_string
+from email.header import decode_header, make_header
 from typing import Any, cast
 
 import pytest
@@ -426,6 +428,41 @@ permissions: RrWw""")
         sent = cast(Any, self.application._hook).email_config._send_email(
             "subject line", "body", [type("A", (), {"email": "janedoe@example.com"})()])
         assert sent is True
+
+    def test_configurable_subject_templates(self, monkeypatch) -> None:
+        fake = self._install_fake_smtp(monkeypatch)
+        self._email_hook()
+        self.configure({"hook": {
+            "new_or_added_to_event_subject": "Added: $event_title",
+            "deleted_or_removed_from_event_subject": "Deleted: $event_title",
+            "updated_event_subject": "Updated: $event_title"}})
+        self.mkcalendar("/calendar.ics/")
+        path = "/calendar.ics/event1.ics"
+        self.put(path, self._future_event())
+        messages = [message for _sender, _recipients, message in fake.messages]
+        assert any("Subject: Added: Event" in message for message in messages)
+        self.request("PUT", path, self._future_event("EventMoved"), check=204)
+        messages = [message for _sender, _recipients, message in fake.messages]
+        assert any("Subject: Updated: EventMoved" in message for message in messages)
+        self.request("DELETE", path, check=200)
+        messages = [message for _sender, _recipients, message in fake.messages]
+        assert any("Subject: Deleted: EventMoved" in message for message in messages)
+        # The fixed English subjects must no longer be used once configured
+        assert not any("You have been added to an event" in message for message in messages)
+        assert not any("An event you were invited to has been deleted" in message for message in messages)
+        assert not any("An event you are invited to has been updated" in message for message in messages)
+
+    def test_non_ascii_subject_template(self, monkeypatch) -> None:
+        fake = self._install_fake_smtp(monkeypatch)
+        self._email_hook()
+        self.configure({"hook": {"new_or_added_to_event_subject": "Afegit: $event_title"}})
+        self.mkcalendar("/calendar.ics/")
+        self.put("/calendar.ics/event1.ics", self._future_event("Reunió"))
+        assert fake.messages
+        _sender, _recipients, message = fake.messages[0]
+        subject = str(make_header(decode_header(
+            message_from_string(message)["Subject"])))
+        assert subject == "Afegit: Reunió"
 
     def test_smtp_exception_returns_false(self, monkeypatch) -> None:
         self._install_fake_smtp(monkeypatch, boom=True)
