@@ -651,6 +651,8 @@ def visit_time_ranges(vobject_item: vobject.base.Component, child_name: str,
                 dtstart = child.dtstart.value
             except AttributeError:
                 raise AttributeError("missing DTSTART")
+            # The occurrences of a recurrence rule are always datetimes
+            dtstart_is_datetime = isinstance(dtstart, datetime)
 
             if child.rruleset:
                 dtstarts, infinity = getrruleset(child, recurrences)
@@ -687,7 +689,6 @@ def visit_time_ranges(vobject_item: vobject.base.Component, child_name: str,
                 original_duration = duration = duration.value
 
             for dtstart in dtstarts:
-                dtstart_is_datetime = isinstance(dtstart, datetime)
                 dtstart = date_to_datetime(dtstart)
 
                 if occurrence_fn is not None and occurrence_fn(dtstart):
@@ -824,6 +825,8 @@ def visit_time_ranges(vobject_item: vobject.base.Component, child_name: str,
 
             if dtstart is not None:
                 dtstart = dtstart.value
+                # The occurrences of a recurrence rule are always datetimes
+                dtstart_is_datetime = isinstance(dtstart, datetime)
                 if child.rruleset:
                     dtstarts, infinity = getrruleset(child, recurrences)
                     if infinity:
@@ -832,7 +835,6 @@ def visit_time_ranges(vobject_item: vobject.base.Component, child_name: str,
                     dtstarts = (dtstart,)
 
                 for dtstart in dtstarts:
-                    dtstart_is_datetime = isinstance(dtstart, datetime)
                     dtstart = date_to_datetime(dtstart)
 
                     if occurrence_fn is not None and occurrence_fn(dtstart):

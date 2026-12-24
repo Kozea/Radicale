@@ -12,6 +12,7 @@
 * Adjust: require python-dateutil >= 2.7.0
 * Fix: a `REPORT` with a time-range filter on `VALARM` applies the offset of an alarm of a todo to `DTSTART`, or to `DUE` without `DTSTART`. It also found the alarm at an offset from the end of a todo with `DTSTART`, and one second early for a todo without
 * Fix: a `REPORT` with a time-range filter or a free-busy query no longer finds an overwritten recurrence of an all-day event, todo or journal on its original day. For the first and last occurrence of an item that is already in the storage, this takes effect once its item cache is deleted or the item is uploaded again
+* Fix: a `REPORT` with a time-range filter (without `expand`) or a free-busy query finds a recurring all-day event without `DTEND` or a recurring all-day journal during the whole day of an occurrence, not only at its start. For the last occurrence of an item that is already in the storage, this takes effect once its item cache is deleted or the item is uploaded again
 
 ## 3.9.4
 * Add: GitHub Actions dependency audit on pushes to master and a daily schedule

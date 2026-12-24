@@ -2960,6 +2960,20 @@ END:%s
 </C:calendar-query>""" % (component, start, end))
         return "/calendar.ics/allday.ics" in responses
 
+    def test_time_range_filter_all_day_rrule(self) -> None:
+        """Each occurrence of a recurring all-day event or journal lasts the
+           whole day."""
+        for component in ("VEVENT", "VJOURNAL"):
+            for start, end, expected in (
+                    ("20151009T120000Z", "20151009T130000Z", True),
+                    ("20151016T120000Z", "20151016T130000Z", True),
+                    ("20151016T230000Z", "20151017T000000Z", True),
+                    ("20151017T000000Z", "20151017T010000Z", False),
+                    ("20151023T120000Z", "20151023T130000Z", True)):
+                assert self._test_filter_all_day(
+                    component, "RRULE:FREQ=WEEKLY;COUNT=3", start, end
+                    ) is expected, (component, start, end)
+
     def test_time_range_filter_all_day_overwritten(self) -> None:
         """An overwritten recurrence of an all-day event, todo or journal does
            not match on its original day."""
