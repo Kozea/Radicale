@@ -3,13 +3,14 @@
 ## 3.9.5.dev
 * Fix: the end of an occurrence is capped at the year 9999. It failed a `REPORT` with "date value out of range", e.g. with a time-range filter on the `VALARM` of a yearly all-day event on December 31, and a `PUT` of a finite recurrence or a single event that ends after that year
 * Fix: a `REPORT` with a time-range or property filter on `VALARM` checks all alarms of an event or todo, not only the first, no longer skips a recurring event because one overwritten recurrence has no alarm, and applies a `prop-filter` to the alarms instead of the event. An offset on a todo without dates no longer fails the `REPORT`, and an absolute trigger without timezone is taken as UTC
-* Fix: a `REPORT` with a time-range filter on `VALARM` finds an alarm exactly at the start of the time range (not yet for every offset on a todo without `DTSTART`)
+* Fix: a `REPORT` with a time-range filter on `VALARM` finds an alarm exactly at the start of the time range
 * Fix: limit the work to expand the recurrence rules of an item, so that a rule which rarely or never matches does not keep the server busy. `PUT` rejects an item that exceeds the limit; if an `RRULE` has no end, it only looks for the first occurrence. `REPORT` and the free/busy view leave out the occurrences beyond the limit and log a warning. The limit cannot be configured, and applies in addition to `[server] max_vevent_rrule_occurrence`
 * Fix: reject an item with a `VTIMEZONE` of several parts (`STANDARD` or `DAYLIGHT`) if the transitions of one of them are too close together (more than about 50 in each year) or take too much work to find. They were expanded without a limit while the item was read, so that a single event could keep the server busy
 * Change: an item file that `PUT` would reject for one of these reasons is treated as a broken item (see `[storage] skip_broken_item`) when it is read and has no valid entry in the item cache
 * Improve: remove the 400-year check for recurrence rules that never match (added in 3.9.3, changed in 3.9.4), as the work limit covers them. An item with such a rule is accepted if it stays within the limit, by `PUT` and when its file is read, and `REPORT` finds the occurrences of the other rules and dates of that component. If there are none, a `REPORT` for a time range with a start and an end still does not return the item
 * Improve: `REPORT` and the free/busy view are faster for most repeating events with a `VTIMEZONE` (except with a time-range filter on `VALARM`), as they no longer convert the times of occurrences long before the requested time range
 * Adjust: require python-dateutil >= 2.7.0
+* Fix: a `REPORT` with a time-range filter on `VALARM` applies the offset of an alarm of a todo to `DTSTART`, or to `DUE` without `DTSTART`. It also found the alarm at an offset from the end of a todo with `DTSTART`, and one second early for a todo without
 
 ## 3.9.4
 * Add: GitHub Actions dependency audit on pushes to master and a daily schedule

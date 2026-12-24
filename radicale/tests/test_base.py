@@ -2995,6 +2995,67 @@ permissions: RrWw""")
                 5, '<C:time-range start="%s" end="%s"/>' % (start, end)
                 ) is expected, (start, end)
 
+    def _test_filter_trigger(self, component: str, properties: str,
+                             trigger: str, start: str, end: str) -> bool:
+        """Report request with time-range filter on the VALARM of a component
+           with the given properties, whose times are all on 20151010."""
+        self.delete("/calendar.ics/", check=None)
+        self.mkcalendar("/calendar.ics/")
+        self.put("/calendar.ics/alarm.ics", """\
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Radicale//NONSGML Radicale Server//EN
+BEGIN:%(component)s
+UID:alarm
+DTSTAMP:20151001T000000Z
+SUMMARY:Alarm
+%(properties)s
+BEGIN:VALARM
+ACTION:AUDIO
+TRIGGER%(trigger)s
+END:VALARM
+END:%(component)s
+END:VCALENDAR
+""" % {"component": component, "properties": properties, "trigger": trigger})
+        _, responses = self.report("/calendar.ics/", """\
+<?xml version="1.0" encoding="utf-8" ?>
+<C:calendar-query xmlns:C="urn:ietf:params:xml:ns:caldav">
+    <C:filter>
+        <C:comp-filter name="VCALENDAR">
+            <C:comp-filter name="%s">
+                <C:comp-filter name="VALARM">
+                    <C:time-range start="20151010T%sZ" end="20151010T%sZ"/>
+                </C:comp-filter>
+            </C:comp-filter>
+        </C:comp-filter>
+    </C:filter>
+</C:calendar-query>""" % (component, start, end))
+        return "/calendar.ics/alarm.ics" in responses
+
+    def test_time_range_filter_todos_valarm(self) -> None:
+        """The offset of an alarm of a todo is relative to the start of the
+           todo, or to its due date if it has no start."""
+        start = "DTSTART:20151010T060000Z"
+        due = "DUE:20151010T080000Z"
+        for properties, trigger_start, trigger_end in (
+                (start, "054500", "054501"),
+                (start + "\n" + due, "054500", "054501"),
+                (start + "\nDURATION:PT2H", "054500", "054501"),
+                (due, "074500", "074501")):
+            for range_start, range_end, expected in (
+                    (trigger_start, trigger_end, True),
+                    ("050000", trigger_start, False),
+                    (trigger_end, "090000", False)):
+                assert self._test_filter_trigger(
+                    "VTODO", properties, ":-PT15M", range_start, range_end
+                    ) is expected, (properties, range_start, range_end)
+
+    def test_time_range_filter_valarm_out_of_range(self) -> None:
+        """An alarm before the year 1 matches nothing."""
+        assert not self._test_filter_trigger(
+            "VEVENT", "DTSTART:00010101T000000Z", ":-PT15M",
+            "000000", "235959")
+
     def test_prop_filter_events_valarm(self) -> None:
         """Report request with prop-filter on properties of the VALARMs."""
         for action, expected in (
