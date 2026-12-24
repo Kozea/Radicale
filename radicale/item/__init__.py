@@ -56,6 +56,10 @@ VCF_TO_ICS_SUPPORTED_PLACEHOLDERS: list = ["fn", "n:f", "n:g", "n:a", "age", "ni
 # List of BDAY years acting as flag for "no year specified"
 VCF_TO_ICS_BDAY_NO_YEAR: list = ["1604"]
 
+# Work budget to find the first transitions of a VTIMEZONE part (see
+# RRULE_SCAN_WORK): as much as 10 years of a FREQ=DAILY rule
+TIMEZONE_SCAN_WORK: int = 10 * 366
+
 # List of RRULE frequencies and their interval in seconds
 RRULE_FREQUENCIES_TO_INTERVAL: dict[str, float] = {
                                   "YEARLY": 60*60*24*365,
@@ -139,6 +143,36 @@ def _check_begin(component: vobject.base.Component) -> None:
         _check_begin(child)
 
 
+def _check_timezones(vobject_item: vobject.base.Component) -> None:
+    """Raise ``ValueError`` if dateutil cannot read a VTIMEZONE, or if the
+    first transitions of a STANDARD or DAYLIGHT part of it are too close
+    together, or take too much work to find.
+
+    To convert a time in a zone with more than one part, dateutil expands the
+    rules of each part from its DTSTART up to that time, without a limit.
+    vobject already does that when it transforms the VTIMEZONE, so this has
+    to be checked before.
+
+    """
+    for vtimezone in vobject_item.contents.get("vtimezone", []):
+        try:
+            tzinfo = vobject.icalendar.TimezoneComponent.gettzinfo(vtimezone)
+            parts = getattr(tzinfo, "_comps", [])
+            if len(parts) < 2:
+                continue  # dateutil does not use the rule of a single part
+            for part in parts:
+                found = radicale_filter.scan_limited(part.rrule, budget=TIMEZONE_SCAN_WORK)
+                transitions = list(islice(found, 10))
+                if len(transitions) == 10 and transitions[-1].year - transitions[0].year < 3:
+                    # rare, but there are calendars with 31 in each year
+                    transitions += islice(found, 90)
+                    if len(transitions) == 100 and transitions[-1].year - transitions[0].year < 2:
+                        raise ValueError("Transitions are too close together")
+        except Exception as e:
+            tzid = getattr(getattr(vtimezone, "tzid", None), "value", None)
+            raise ValueError("Invalid VTIMEZONE %.200r: %s" % (tzid, e)) from e
+
+
 def read_components(s: str) -> List[vobject.base.Component]:
     """Wrapper for vobject.readComponents"""
     # Workaround for bug in InfCloud
@@ -157,7 +191,11 @@ def read_components(s: str) -> List[vobject.base.Component]:
     # Delete trailing space on TZID and TZNAME (Microsoft Outlook bug)
     s = re.sub(r'(TZID|TZNAME)(:[^\r\n]+) (\r?\n)', r"\1\2\3", s)  # fix VTIMEZONE
     s = re.sub(r'(TZID=[^:]+) (:)', r"\1\2", s)  # fix DTSTART/DTEND
-    vobject_items = list(vobject.readComponents(s, allowQP=True))
+    vobject_items = []
+    for vobject_item in vobject.readComponents(s, allowQP=True, transform=False):
+        _check_timezones(vobject_item)
+        vobject_item.transformChildrenToNative()
+        vobject_items.append(vobject_item)
     for vobject_item in vobject_items:
         _check_line_breaks(vobject_item)
         _check_begin(vobject_item)
@@ -188,6 +226,26 @@ def predict_tag_of_whole_collection(
         # Maybe an empty address book
         return "VADDRESSBOOK"
     return fallback_tag
+
+
+def _count_occurrences(rruleset: Any, limit: Optional[int],
+                       component: vobject.base.Component, component_uid: str) -> int:
+    """Count the occurrences of ``rruleset``, the rule set of ``component``,
+    up to ``limit``. Raise ``ValueError`` if finding them takes too much work,
+    or if dateutil raises an error."""
+    try:
+        return sum(1 for _ in islice(radicale_filter.scan_limited(rruleset), limit))
+    except radicale_filter.RruleScanLimitError as e:
+        # any of the lines may be the one that takes the work
+        rules = ", ".join(line.value for name in ("rrule", "exrule")
+                          for line in component.contents.get(name, []))
+        logger.error("Recurrence rule %.500r in %s in object %r REJECTED, takes too much work to expand",
+                     rules, component.name, component_uid)
+        raise ValueError("Recurrence rule in %s in object %r takes too much work to expand"
+                         % (component.name, component_uid)) from e
+    except Exception as e:
+        raise ValueError("Invalid recurrence rules in %s in object %r: %s"
+                         % (component.name, component_uid, e)) from e
 
 
 def check_and_sanitize_items(
@@ -356,16 +414,6 @@ def check_and_sanitize_items(
                                  _nonpositive_interval, component.name, component_uid)
                     raise ValueError("Recurrence rule in %s in object %r has INTERVAL <= 0"
                                      % (component.name, component_uid))
-                # early check for unsatisfiable date-level parts (e.g. FREQ=DAILY;BYMONTH=2;BYMONTHDAY=31;COUNT=1) to avoid DoS:
-                # such a rule never yields an occurrence, so neither the COUNT nor the UNTIL heuristic below applies, and
-                # the "last resort" check below (len(list(rruleset))) would enumerate toward the far future without end
-                _dtstart_probe = radicale_filter.rrule_probe_start(component)
-                if _dtstart_probe is not None:
-                    if not radicale_filter.probe_rrule_satisfiable(component.rrule.value, _dtstart_probe):
-                        logger.error("Recurrence rule %r in %s in object %r REJECTED, rule has no occurrences (unsatisfiable date-level parts)",
-                                     component.rrule.value, component.name, component_uid)
-                        raise ValueError("Recurrence rule in %s in object %r has no occurrences"
-                                         % (component.name, component_uid))
                 # early check of maximum of COUNT to avoid DoS (workaround)
                 if hasattr(rrule, "_count") and rrule._count is not None:
                     if logger.isEnabledFor(logging.DEBUG):
@@ -413,17 +461,6 @@ def check_and_sanitize_items(
                 except Exception as e:
                     raise ValueError("Invalid recurrence rules in %s in object %r"
                                      % (component.name, component_uid)) from e
-                # vobject merges every RRULE and EXRULE line into one set, and dateutil scans each of them;
-                # probe the lines after the first, which the generic check above has parsed
-                if _dtstart_probe is not None:
-                    _unsatisfiable = next(radicale_filter.unsatisfiable_rules(
-                        [line.value for line in component.contents["rrule"][1:] + component.contents.get("exrule", [])],
-                        _dtstart_probe), None)
-                    if _unsatisfiable is not None:
-                        logger.error("Recurrence rule %r in %s in object %r REJECTED, rule never matches (unsatisfiable date-level parts)",
-                                     _unsatisfiable, component.name, component_uid)
-                        raise ValueError("Recurrence rule line in %s in object %r never matches"
-                                         % (component.name, component_uid))
                 # check limit (last resort)
                 infinite = False
                 # vobject merges every RRULE line into one set: it is infinite if any line is
@@ -432,15 +469,19 @@ def check_and_sanitize_items(
                     infinite = True
 
                 # vobject has no rule set without DTSTART or DUE
-                if infinite is False and rruleset is not None:
-                    # stop counting one past the limit
-                    rrule_entries = len(list(islice(rruleset,
-                                                    max_vevent_rrule_occurrence + 1 if max_vevent_rrule_occurrence > 0 else None)))
+                if rruleset is not None:
+                    # stop counting one past the limit, or at the first occurrence of an infinite rule
+                    limit: Optional[int] = None
+                    if infinite:
+                        limit = 1
+                    elif max_vevent_rrule_occurrence > 0:
+                        limit = max_vevent_rrule_occurrence + 1
+                    rrule_entries = _count_occurrences(rruleset, limit, component, component_uid)
                     if max_vevent_rrule_occurrence > 0 and rrule_entries > max_vevent_rrule_occurrence:
                         logger.warning("Recurrence rule %r entries in %s in object %r: %d (calculated/REJECTED/limit: %d)", component.rrule.value, component.name, component_uid, rrule_entries, max_vevent_rrule_occurrence)
                         raise ValueError("Too many recurrence rule entries in %s in object %r: %d (limit: %d)"
                                          % (component.name, component_uid, rrule_entries, max_vevent_rrule_occurrence))
-                    else:
+                    elif not infinite:
                         logger.debug("Recurrence rule %r entries in %s in object %r: %d (calculated/PASSED/limit: %d)", component.rrule.value, component.name, component_uid, rrule_entries, max_vevent_rrule_occurrence)
             elif hasattr(component, "exrule"):
                 # early check for INTERVAL <= 0 to avoid DoS (see RRULE branch above)
@@ -453,20 +494,13 @@ def check_and_sanitize_items(
                                      % (component.name, component_uid))
                 # generic check by vobject
                 try:
-                    component.getrruleset()
+                    rruleset = component.getrruleset()
                 except Exception as e:
                     raise ValueError("Invalid recurrence rules in %s in object %r"
                                      % (component.name, component_uid)) from e
-                # vobject adds the EXRULE lines to the rule set without an RRULE too, and dateutil scans each of them
-                _dtstart_probe = radicale_filter.rrule_probe_start(component)
-                if _dtstart_probe is not None:
-                    _unsatisfiable = next(radicale_filter.unsatisfiable_rules(
-                        [line.value for line in component.contents["exrule"]], _dtstart_probe), None)
-                    if _unsatisfiable is not None:
-                        logger.error("Recurrence rule %r in %s in object %r REJECTED, rule never matches (unsatisfiable date-level parts)",
-                                     _unsatisfiable, component.name, component_uid)
-                        raise ValueError("Recurrence rule line in %s in object %r never matches"
-                                         % (component.name, component_uid))
+                # dateutil scans an EXRULE without an RRULE too: expand all of it
+                if rruleset is not None:
+                    _count_occurrences(rruleset, None, component, component_uid)
     elif tag == "VADDRESSBOOK":
         # https://tools.ietf.org/html/rfc6352#section-5.1
         object_uids = set()

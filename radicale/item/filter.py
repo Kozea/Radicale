@@ -20,15 +20,14 @@
 # along with Radicale.  If not, see <http://www.gnu.org/licenses/>.
 
 
-import calendar
 import logging
 import math
 import sys
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta, timezone
 from itertools import chain
-from typing import (Callable, Iterable, Iterator, List, Optional, Sequence,
-                    Tuple, Union)
+from typing import (Any, Callable, Iterable, Iterator, List, Optional,
+                    Sequence, Tuple, Union)
 
 import vobject
 
@@ -74,6 +73,14 @@ def add_capped(d: datetime, delta: timedelta) -> datetime:
         if delta < timedelta(0):
             raise
         return DATETIME_MAX
+
+
+def is_long_before(d: datetime, start: datetime) -> bool:
+    """Return whether the clock time of ``d`` is more than a day before
+    ``start``, a UTC datetime. Then ``d`` is before it in any timezone, as the
+    offset is less than a day. Looking up the offset is slow for a
+    VTIMEZONE."""
+    return start.replace(tzinfo=None) - d.replace(tzinfo=None) > DAY
 
 
 def parse_time_range(time_filter: ET.Element) -> Tuple[datetime, datetime]:
@@ -122,11 +129,162 @@ def _capped_iter(iterable: Iterable[date], limit: int) -> Iterator[date]:
         yield value
 
 
-RRULE_PROBE_YEARS: int = 400  # Gregorian calendar repeats every 400 years
+# Work budget for expanding a set of recurrence rules: dateutil checks COUNT
+# and UNTIL only on a match, so a rule that rarely or never matches is
+# otherwise scanned up to the year 9999. One unit is about one scanned day of
+# a FREQ=DAILY rule. Each occurrence gives some back, up to the full budget.
+#
+# This relies on how dateutil iterates a rule (it adds the rule's INTERVAL to
+# the date at every step, and runs through its _timeset). A dateutil that
+# iterates differently would not be charged, and the budget would not bound
+# its scans: test_every_step_of_a_scan_is_charged and
+# test_times_of_day_are_charged guard against that.
+RRULE_SCAN_WORK: int = 400 * 366
+RRULE_SCAN_WORK_PER_OCCURRENCE: int = 64
+# work of one period, indexed by dateutil's FREQ from YEARLY to SECONDLY
+_RRULE_PERIOD_WORK: Tuple[int, ...] = (24, 4, 2, 1, 1, 1, 1)
 
-_RRULE_WEEKDAYS: tuple = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
-_RRULE_DATE_PARTS: tuple = ("BYMONTH", "BYMONTHDAY", "BYYEARDAY",
-                            "BYWEEKNO", "BYDAY")
+
+class RruleScanLimitError(ValueError):
+
+    def __init__(self) -> None:
+        super().__init__("Recurrence rule takes too much work to expand")
+
+
+class _Scan:
+    """The work that one expansion has left."""
+
+    def __init__(self, budget: Optional[int] = None) -> None:
+        self.budget = budget or RRULE_SCAN_WORK
+        self.left: float = self.budget
+
+    def charge(self, work: float) -> None:
+        self.left -= work
+        if self.left < 0:
+            raise RruleScanLimitError()
+
+
+class _CountedInterval(int):
+    """INTERVAL of a rule, which charges for each step of a scan: dateutil
+    adds it to the date at every step (FREQ=WEEKLY multiplies it first)."""
+
+    scan: _Scan
+    work: float
+
+    def __radd__(self, other: int) -> int:
+        self.scan.charge(self.work)
+        return int.__add__(self, other)
+
+    def __mul__(self, other: int) -> int:
+        self.scan.charge(self.work)
+        return int.__mul__(self, other)
+
+
+class _CountedTimes(tuple):
+    """Times of day of a rule, which charge for each use: without BYSETPOS,
+    dateutil goes through them for each day that matches, also before DTSTART
+    and where an EXRULE takes the result."""
+
+    scan: _Scan
+
+    def __iter__(self) -> Iterator[Any]:
+        self.scan.charge(len(self))
+        return super().__iter__()
+
+
+def _coarsen(rule: Any) -> Any:
+    """Return the same rule with a coarser FREQ, up to DAILY, or ``rule``
+    itself where there is none: dateutil steps through each minute of
+    FREQ=MINUTELY;BYHOUR=9;BYMINUTE=0, but only through each day of the same
+    rule with FREQ=DAILY."""
+    rrule = vobject.icalendar.rrule
+    # for each FREQ finer than DAILY, the BYxxx part of the unit it steps by
+    unit_values = {rrule.HOURLY: rule._byhour, rrule.MINUTELY: rule._byminute,
+                   rrule.SECONDLY: rule._bysecond}
+    # INTERVAL and BYSETPOS count in periods of FREQ. A value that is out of
+    # range never matches, but is an error in the coarser rule.
+    if (rule._interval != 1 or rule._bysetpos or
+            not all(0 <= value < (24 if unit == rrule.HOURLY else 60)
+                    for unit, values in unit_values.items() for value in values or ())):
+        return rule
+    freq = rule._freq
+    while unit_values.get(freq):
+        freq -= 1
+    return rule if freq == rule._freq else rule.replace(freq=freq)
+
+
+def _count_work(rule: Any, scan: _Scan) -> None:
+    """Make ``rule`` charge ``scan`` for what dateutil does to iterate it."""
+    # dateutil looks through the BYxxx values for each day or time
+    entries = sum(len(getattr(rule, name) or ()) for name in (
+        "_bymonth", "_bymonthday", "_bynmonthday", "_byyearday", "_byweekno",
+        "_byweekday", "_bynweekday", "_byeaster", "_byhour", "_byminute",
+        "_bysecond"))
+    interval = _CountedInterval(rule._interval)
+    interval.scan = scan
+    interval.work = _RRULE_PERIOD_WORK[rule._freq] * (
+        1 + len(rule._bysetpos or ()) + entries // 16)
+    if rule._timeset:
+        rule._timeset = _CountedTimes(rule._timeset)
+        rule._timeset.scan = scan
+    else:  # FREQ=HOURLY and finer build the times of each period
+        interval.work += (len(rule._byminute or ()) or 1) * len(rule._bysecond or ()) // 4
+        if rule._byhour:
+            # a step to an hour that is not in BYHOUR takes about a quarter:
+            # charge the average of a day
+            interval.work *= (1 + 3 * len(rule._byhour) / 24) / 4
+    rule._interval = interval
+    scan.charge(interval.work)  # the first period comes before any step
+
+
+def scan_limited(rruleset: Any, start: Optional[date] = None,
+                 budget: Optional[int] = None) -> Iterator[datetime]:
+    """Yield the occurrences of ``rruleset``, a new one of vobject, within
+    the work budget, or raise ``RruleScanLimitError``. This changes
+    ``rruleset``.
+
+    With ``start`` (DTSTART), add it as ``getrruleset(addRDate=True)`` does,
+    which would scan to the first occurrence of each rule without a limit.
+    With ``budget``, use that as the work budget, and do not make the rules
+    any cheaper to scan: that tells what they cost where dateutil expands them.
+
+    """
+    scan = _Scan(budget)
+    rrules = getattr(rruleset, "_rrule", [])
+    exrules = getattr(rruleset, "_exrule", [])
+    if budget is None:
+        for lines in (rrules, exrules):
+            lines[:] = map(_coarsen, lines)
+    for rule in rrules + exrules:
+        if rule._interval < 1:
+            raise RruleScanLimitError()  # with 0, dateutil would repeat the first period
+        _count_work(rule, scan)
+    if start is not None and rrules + getattr(rruleset, "_rdate", []):
+        if not isinstance(start, datetime):
+            start = datetime(start.year, start.month, start.day)
+        # DTSTART may get added twice: a rule set yields it once
+        if rruleset._rdate:
+            rruleset.rdate(start)
+        for rule in rrules:
+            if next(iter(rule), start) != start:
+                rruleset.rdate(start)
+                if rule._count is not None:
+                    rule._count -= 1
+        scan.left = scan.budget  # what follows scans up to there again
+    for value in rruleset:
+        scan.left = min(scan.budget, scan.left + RRULE_SCAN_WORK_PER_OCCURRENCE)
+        yield value
+
+
+def _occurrences(component: vobject.base.Component) -> Iterator[date]:
+    """Yield the occurrences of ``component``, DTSTART included, and stop
+    with a warning when the work budget runs out."""
+    start = getattr(component, "dtstart", None) or getattr(component, "due", None)
+    try:
+        yield from scan_limited(component.getrruleset(), start.value if start else None)
+    except RruleScanLimitError:
+        logger.warning("item/filter: recurrence rules in %s with UID %.200r take too much work, stopping their expansion",
+                       component.name, getattr(getattr(component, "uid", None), "value", None))
 
 
 def _rrule_parts(rrule_value: str) -> dict:
@@ -137,126 +295,6 @@ def _rrule_parts(rrule_value: str) -> dict:
         key, _, value = chunk.partition("=")
         parts[key.strip().upper()] = [v for v in value.split(",") if v]
     return parts
-
-
-def _rrule_ints(values: list) -> list:
-    return [int(v) for v in values]
-
-
-def _rrule_weekdays(byday: list) -> list:
-    # Strip ordinals ("-1FR" -> "FR"): this can only cause false negatives
-    # of the probe, never a false rejection.
-    result = []
-    for day in byday:
-        day = day.strip().upper()
-        for weekday in _RRULE_WEEKDAYS:
-            if day.endswith(weekday):
-                result.append(weekday)
-                break
-    return result
-
-
-def _rrule_weekno_matches(day: date, weeks: list) -> bool:
-    """Whether dateutil matches ``day`` with BYWEEKNO ``weeks`` (WKST=MO)."""
-    iso_year, iso_week, _ = day.isocalendar()
-    if iso_year == day.year:
-        # A negative week counts back from the last ISO week of the year,
-        # which always contains December 28.
-        year_weeks = date(iso_year, 12, 28).isocalendar()[1]
-        return iso_week in {w if w > 0 else year_weeks + 1 + w for w in weeks}
-    if iso_year > day.year:
-        # dateutil matches the days of the next year's week 1 only for 1,
-        # not for a negative week.
-        return 1 in weeks
-    # The days in the last week of the year before match -1, or that
-    # week's number as dateutil counts it from the length of the day's
-    # year, which differs from ISO for some years (e.g. 53 for 1994-01-01,
-    # in ISO week 52 of 1993). When the year before starts on a Tuesday to
-    # Thursday, dateutil counts it from that year instead, which gives the
-    # same number for every day in such a last week.
-    first_week_start = (7 - date(day.year, 1, 1).weekday()) % 7
-    last_weeks = 52 + (365 + calendar.isleap(day.year) - first_week_start) % 7 // 4
-    return -1 in weeks or last_weeks in weeks
-
-
-def _rrule_date_matches(day: date, parts: dict) -> bool:
-    if "BYMONTH" in parts and day.month not in _rrule_ints(parts["BYMONTH"]):
-        return False
-    if "BYMONTHDAY" in parts:
-        month_days = calendar.monthrange(day.year, day.month)[1]
-        allowed = {d if d > 0 else month_days + 1 + d
-                   for d in _rrule_ints(parts["BYMONTHDAY"])}
-        if day.day not in allowed:
-            return False
-    if "BYYEARDAY" in parts:
-        year_days = 366 if calendar.isleap(day.year) else 365
-        year_day = day.timetuple().tm_yday
-        allowed = {d if d > 0 else year_days + 1 + d
-                   for d in _rrule_ints(parts["BYYEARDAY"])}
-        if year_day not in allowed:
-            return False
-    if "BYWEEKNO" in parts:
-        # ISO week numbers assume WKST=MO; skip the probe for other WKST
-        # (the occurrence cap remains the guard there).
-        if (parts.get("WKST", ["MO"])[0].upper() == "MO"
-                and not _rrule_weekno_matches(day, _rrule_ints(parts["BYWEEKNO"]))):
-            return False
-    if "BYDAY" in parts and _RRULE_WEEKDAYS[day.weekday()] not in _rrule_weekdays(parts["BYDAY"]):
-        return False
-    return True
-
-
-def probe_rrule_satisfiable(rrule_value: str, dtstart: date) -> bool:
-    """Check whether the date-level parts of a recurrence rule can match
-    any date within 400 years of DTSTART.
-
-    The Gregorian calendar repeats every 400 years, so scanning 400 years
-    is a complete test for BYMONTH/BYMONTHDAY/BYYEARDAY/BYWEEKNO and
-    non-ordinal BYDAY. Omitted INTERVAL/BYSETPOS can only cause false
-    negatives of the probe, never a false rejection. Time-level parts
-    (BYHOUR/BYMINUTE/BYSECOND) are irrelevant at date granularity.
-
-    """
-    parts = _rrule_parts(rrule_value)
-    if not any(key in parts for key in _RRULE_DATE_PARTS):
-        return True
-    for offset in range(RRULE_PROBE_YEARS):
-        year = dtstart.year + offset
-        months = (_rrule_ints(parts["BYMONTH"]) if "BYMONTH" in parts
-                  else range(1, 13))
-        for month in months:
-            if not 1 <= month <= 12:
-                continue  # dateutil accepts such a BYMONTH and never matches it
-            _, month_days = calendar.monthrange(year, month)
-            for day_of_month in range(1, month_days + 1):
-                if _rrule_date_matches(date(year, month, day_of_month), parts):
-                    return True
-    return False
-
-
-def rrule_probe_start(component: vobject.base.Component) -> Optional[date]:
-    """The date the recurrence rules of ``component`` start on, as in
-    vobject: DTSTART, or DUE for a VTODO without DTSTART."""
-    start = getattr(component, "dtstart", None)
-    if start is None and component.name == "VTODO":
-        start = getattr(component, "due", None)
-    if start is None:
-        return None
-    value = start.value
-    return value.date() if isinstance(value, datetime) else value
-
-
-def unsatisfiable_rules(rules: Iterable[str], dtstart: date) -> Iterator[str]:
-    """Yield those of ``rules`` that never match (see
-    ``probe_rrule_satisfiable``). A rule the probe cannot evaluate
-    (malformed, or probed past the year 9999) is not yielded."""
-    for rule in rules:
-        try:
-            satisfiable = probe_rrule_satisfiable(rule, dtstart)
-        except (ValueError, IndexError):
-            satisfiable = True  # left to vobject and dateutil
-        if not satisfiable:
-            yield rule
 
 
 def nonpositive_interval_rules(rules: Iterable[str]) -> Iterator[str]:
@@ -465,6 +503,8 @@ def time_range_match(vobject_item: vobject.base.Component,
             else:
                 logger.warning("item/filter/time_range_match/range_fn: unsupported data format of provided trigger=%r", trigger)
                 return True
+        if is_long_before(range_end, start):
+            return False
         if start < range_end and range_start < end:
             matched = True
             return True
@@ -534,35 +574,21 @@ def visit_time_ranges(vobject_item: vobject.base.Component, child_name: str,
             logger.warning("item/filter: recurrence rule %r has INTERVAL <= 0 (never advances), skipping expansion",
                            nonpositive_interval)
             return (), False
-        # Skip expansion entirely for rules whose date-level parts can
-        # never match (see probe_rrule_satisfiable): the generator yields
-        # nothing, so the occurrence cap in _capped_iter never trips,
-        # while dateutil internally scans toward the far future.
-        dtstart_probe = rrule_probe_start(child)
-        if dtstart_probe is not None:
-            # a line the probe cannot evaluate is left to dateutil
-            unsatisfiable = next(unsatisfiable_rules(
-                [rrule.value for rrule in child.contents.get("rrule", [])], dtstart_probe), None)
-            if unsatisfiable is not None:
-                logger.warning("item/filter: unsatisfiable recurrence rule %r (no occurrence within %d years of its start), skipping expansion",
-                               unsatisfiable, RRULE_PROBE_YEARS)
-                return (), False
         infinite = False
         for rrule in child.contents.get("rrule", []):
             if (";UNTIL=" not in rrule.value.upper() and
                     ";COUNT=" not in rrule.value.upper()):
                 infinite = True
                 break
+        dtstarts: Iterator[date] = filter(
+            lambda dtstart: dtstart not in ignore, _occurrences(child))
         if infinite:
-            for dtstart in child.getrruleset(addRDate=True):
-                if dtstart in ignore:
-                    continue
-                if infinity_fn(date_to_datetime(dtstart)):
+            first = next(dtstarts, None)
+            if first is not None:
+                if infinity_fn(date_to_datetime(first)):
                     return (), True
-                break
-        return _capped_iter(filter(lambda dtstart: dtstart not in ignore,
-                                   child.getrruleset(addRDate=True)),
-                            max_occurrences), False
+                dtstarts = chain((first,), dtstarts)
+        return _capped_iter(dtstarts, max_occurrences), False
 
     def get_children(components: Iterable[vobject.base.Component]) -> Iterator[
                          Tuple[vobject.base.Component, bool, List[date]]]:

@@ -186,6 +186,8 @@ def freebusy_periods(item: radicale_item.Item,
                  occurrence_end: datetime.datetime,
                  is_recurrence: bool) -> bool:
         nonlocal examined
+        if radicale_filter.is_long_before(occurrence_end, range_start):
+            return False
         occurrence_start = _to_utc(occurrence_start)
         occurrence_end = _to_utc(occurrence_end)
         if range_end < occurrence_start and not is_recurrence:
@@ -657,10 +659,21 @@ def _expand(
         rstart = start - duration if duration and duration.total_seconds() > 0 else start
         # rruleset.between() ignores its count argument and builds the
         # whole list first, so stop the iteration at the limit instead
-        recurrences = list(itertools.islice(
-            itertools.takewhile(lambda recurrence: recurrence <= end,
-                                rruleset.xafter(rstart, inc=True)),
-            max_occurrence or None))
+        recurrences: list = []
+        # drop those long before the range first: the comparisons after that
+        # look up the UTC offset, which is slow for a VTIMEZONE
+        occurrences = itertools.takewhile(
+            lambda recurrence: recurrence <= end,
+            itertools.dropwhile(lambda recurrence: radicale_filter.is_long_before(recurrence, rstart),
+                                radicale_filter.scan_limited(rruleset)))
+        try:
+            # one by one, to keep those found before the work budget runs out
+            for recurrence in itertools.islice(
+                    (recurrence for recurrence in occurrences if recurrence >= rstart),
+                    max_occurrence or None):
+                recurrences.append(recurrence)
+        except radicale_filter.RruleScanLimitError:
+            logger.warning("Recurrence rules in %r take too much work, stopping their expansion", item.href)
         if max_occurrence and len(recurrences) >= max_occurrence:
             # this shouldn't be > and if it's == then assume a limit
             # was hit and ignore that maybe some would be filtered out
