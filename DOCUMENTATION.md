@@ -2699,7 +2699,7 @@ The following placeholders will be replaced:
 * `$organizer_name`: Name of the organizer, or "Unknown Organizer" if not set in event
 * `$from_email`: Email address the email is sent from
 * `$attendee_name`: Name of the attendee (email recipient), or "everyone" if mass email enabled.
-* `$event_name`: Name/summary of the event, or "No Title" if not set in event
+* `$event_title`: Name/summary of the event, or "No Title" if not set in event
 * `$event_start_time`: Start time of the event in ISO 8601 format
 * `$event_end_time`: End time of the event in ISO 8601 format, or "No End Time" if the event has no end time
 * `$event_location`: Location of the event, or "No Location Specified" if not set in event
@@ -2741,7 +2741,7 @@ The following placeholders will be replaced:
 * `$organizer_name`: Name of the organizer, or "Unknown Organizer" if not set in event
 * `$from_email`: Email address the email is sent from
 * `$attendee_name`: Name of the attendee (email recipient), or "everyone" if mass email enabled.
-* `$event_name`: Name/summary of the event, or "No Title" if not set in event
+* `$event_title`: Name/summary of the event, or "No Title" if not set in event
 * `$event_start_time`: Start time of the event in ISO 8601 format
 * `$event_end_time`: End time of the event in ISO 8601 format, or "No End Time" if the event has no end time
 * `$event_location`: Location of the event, or "No Location Specified" if not set in event
@@ -2785,7 +2785,7 @@ The following placeholders will be replaced:
 * `$organizer_name`: Name of the organizer, or "Unknown Organizer" if not set in event
 * `$from_email`: Email address the email is sent from
 * `$attendee_name`: Name of the attendee (email recipient), or "everyone" if mass email enabled.
-* `$event_name`: Name/summary of the event, or "No Title" if not set in event
+* `$event_title`: Name/summary of the event, or "No Title" if not set in event
 * `$event_start_time`: Start time of the event in ISO 8601 format
 * `$event_end_time`: End time of the event in ISO 8601 format, or "No End Time" if the event has no end time
 * `$event_location`: Location of the event, or "No Location Specified" if not set in event
