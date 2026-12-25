@@ -2938,7 +2938,7 @@ a lot of occurrences based on the time frame supplied. This setting
 limits the lookup to prevent potential denial of service attacks on
 large time frames. If the limit is reached, an HTTP error is thrown
 instead of returning the results.</p>
-<p>Default: 10000</p>
+<p>Default: <code>10000</code></p>
 </section>
 <section class="level5" id="max_freebusy_occurrence">
 <h5>max_freebusy_occurrence <a class="headerlink" href="#max_freebusy_occurrence">&para;</a></h5>
@@ -2949,7 +2949,29 @@ generate a lot of occurrences based on the time frame supplied. This
 setting limits the lookup to prevent potential denial of service attacks
 on large time frames. If the limit is reached, an HTTP error is thrown
 instead of returning the results.</p>
-<p>Default: 10000</p>
+<p>Default: <code>10000</code></p>
+</section>
+<section class="level5" id="max_expand_occurrence_size">
+<h5>max_expand_occurrence_size <a class="headerlink" href="#max_expand_occurrence_size">&para;</a></h5>
+<p><em>(&gt;= 3.9.5)</em></p>
+<p>When returning an expanded report, a list of occurrences are
+generated based on a given time frame. Large time frames could generate
+a lot of occurrences based on the time frame supplied. This setting
+limits the size to prevent potential denial of service attacks on large
+time frames. If the size limit is reached, an HTTP error is thrown
+instead of returning the results.</p>
+<p>Default: <code>10000000</code> (10 Mbyte)</p>
+</section>
+<section class="level5" id="max_freebusy_occurrence_size">
+<h5>max_freebusy_occurrence_size <a class="headerlink" href="#max_freebusy_occurrence_size">&para;</a></h5>
+<p><em>(&gt;= 3.9.5)</em></p>
+<p>When returning a free-busy report, a list of busy time occurrences
+are generated based on a given time frame. Large time frames could
+generate a lot of occurrences based on the time frame supplied. This
+setting limits the size to prevent potential denial of service attacks
+on large time frames. If the size limit is reached, an HTTP error is
+thrown instead of returning the results.</p>
+<p>Default: <code>10000000</code> (10 Mbyte)</p>
 </section>
 <section class="level5" id="freebusy_view_past_days">
 <h5>freebusy_view_past_days <a class="headerlink" href="#freebusy_view_past_days">&para;</a></h5>
@@ -2961,7 +2983,7 @@ read-only free/busy view (<code>GET</code> or <code>HEAD</code> with
 provides both <code>start</code> and <code>end</code>
 (<code>YYYYMMDDTHHMMSSZ</code>) overrides this default and
 <code>freebusy_view_future_days</code>.</p>
-<p>Default: 365</p>
+<p>Default: <code>365</code></p>
 </section>
 <section class="level5" id="freebusy_view_future_days">
 <h5>freebusy_view_future_days <a class="headerlink" href="#freebusy_view_future_days">&para;</a></h5>
@@ -2969,7 +2991,7 @@ provides both <code>start</code> and <code>end</code>
 <p>Number of days after today included in the default window of the
 read-only free/busy view. The window ends at midnight UTC that many days
 ahead. <code>0</code> ends the window at midnight UTC today.</p>
-<p>Default: 365</p>
+<p>Default: <code>365</code></p>
 <p>A share-by-token can omit <code>?view=freebusy</code>. Set that
 token's Actions config <code>view</code> to <code>freebusy</code>. Plain
 <code>GET</code> and <code>HEAD</code> of the token then use this view,
