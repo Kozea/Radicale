@@ -18,6 +18,7 @@
 * Fix: a `REPORT` with a time-range filter on `VALARM` applies the offset of a trigger with `RELATED=END` to the end of the event or todo instead of the start
 * Improve: shift content-length check to earlier stage and apply to all (not only internal server)
 * Improve: add options `max_expand_occurrence_size` and `max_freebusy_occurrence_size` with default 10 Mbyte to limit generated responses by size (and not only by number of entries)
+* Fix: a `REPORT` with `expand` and a time-range filter returns an all-day event without `DTEND` or `DURATION` during the whole day, not only if the time range starts before that day, and any other event without them if the time range starts exactly with it
 
 ## 3.9.4
 * Add: GitHub Actions dependency audit on pushes to master and a daily schedule
