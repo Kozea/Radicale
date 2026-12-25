@@ -90,15 +90,22 @@ def render_freebusy(periods: List[FreeBusyPeriod],
     vfb.add('dtstamp').value = _to_utc(datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0))
     vfb.add('dtstart').value = _to_utc(range_start)
     vfb.add('dtend').value = _to_utc(range_end)
-    n_vevents_size = 0
+    n_fb = 0
+    n_fb_size = 0
+    fb_size = 0
     for start, end, fbtype in _merge_freebusy_periods(periods):
         fb = vfb.add('freebusy')
         fb.value = [(_to_utc(start), _to_utc(end))]
         fb.params['FBTYPE'] = [fbtype]
-        n_vevents_size += len(fb.serialize())
-        if max_occurrence_size and n_vevents_size > max_occurrence_size:
-            raise ValueError("REPORT occurrences size limit of {} bytes"
-                             .format(max_occurrence_size))
+        n_fb += 1
+        if fb_size == 0:
+            fb_size = len(fb.serialize())
+        n_fb_size += fb_size
+        if logger.isEnabledFor(logging.DEBUG):
+            logger.trace("fb_size=%d n_fb=%d n_fb_size=%d", fb_size, n_fb, n_fb_size)
+        if max_occurrence_size and n_fb_size > max_occurrence_size:
+            raise ValueError("REPORT occurrences size {} reached limit of {} bytes after {} occurrencies"
+                             .format(n_fb_size, max_occurrence_size, n_fb))
     return cal.serialize()
 
 
@@ -131,7 +138,10 @@ def render_busy_events(periods: List[FreeBusyPeriod],
     DTSTAMP with the current time.
 
     """
+    n_vevents = 0
     n_vevents_size = 0
+    vevent_size_busy = 0
+    vevent_size_tentative = 0
     cal = vobject.iCalendar()
     for start, end, fbtype in _merge_freebusy_periods(periods):
         if fbtype == "FREE":
@@ -151,10 +161,20 @@ def render_busy_events(periods: List[FreeBusyPeriod],
         vevent.add('summary').value = summary
         vevent.add('transp').value = "OPAQUE"
         vevent.add('class').value = "PUBLIC"
-        n_vevents_size += len(vevent.serialize())
+        n_vevents += 1
+        if fbtype == "BUSY-TENTATIVE":
+            if (vevent_size_tentative == 0):
+                vevent_size_tentative = len(vevent.serialize())  # cached, assume equal all the time
+            n_vevents_size += vevent_size_tentative
+        else:
+            if (vevent_size_busy == 0):
+                vevent_size_busy = len(vevent.serialize())  # cached, assume equal all the time
+            n_vevents_size += vevent_size_busy
+        if logger.isEnabledFor(logging.DEBUG):
+            logger.trace("vevent_size_tentative=%d vevent_size_busy=%d n_vevents=%d n_vevents_size=%d", vevent_size_tentative, vevent_size_busy, n_vevents, n_vevents_size)
         if max_occurrence_size and n_vevents_size > max_occurrence_size:
-            raise ValueError("REPORT occurrences size limit of {} bytes"
-                             .format(max_occurrence_size))
+            raise ValueError("REPORT occurrences size {} reached limit of {} bytes after {} occurrencies"
+                             .format(n_vevents_size, max_occurrence_size, n_vevents))
     return cal.serialize()
 
 
@@ -512,6 +532,7 @@ def xml_report(base_prefix: str, path: str, xml_request: Optional[ET.Element],
                     xmlutils.make_clark("CR:address-data")):
                 element.text = item.serialize()
 
+                vevent_size: int = 0
                 if (expand is not None) and item.component_name == 'VEVENT':
                     starts = expand.get('start')
                     ends = expand.get('end')
@@ -545,22 +566,29 @@ def xml_report(base_prefix: str, path: str, xml_request: Optional[ET.Element],
                         continue
 
                     n_vevents += n_vev
-                    if expanded_element.text is not None:
-                        n_vevents_size += len(expanded_element.text)
                     if prop.tag == xmlutils.make_clark("D:getetag"):
                         # n_vev == 0 already continued above.
                         if logger.isEnabledFor(logging.DEBUG):
                             logger.trace("REPORT/xml_report: getetag/expanded element")
                         element.text = item.etag
                         found_props.append(element)
+                        if element.text is not None:
+                            vevent_size = len(element.text)
+                            n_vevents_size += vevent_size
                     else:
                         if logger.isEnabledFor(logging.DEBUG):
                             logger.trace("REPORT/xml_report: default")
                         found_props.append(expanded_element)
+                        if expanded_element.text is not None:
+                            vevent_size = len(expanded_element.text)
+                            n_vevents_size += vevent_size
                 else:
                     if prop.tag == xmlutils.make_clark("D:getetag"):
                         element.text = item.etag
                         found_props.append(element)
+                        if element.text is not None:
+                            vevent_size = len(element.text)
+                            n_vevents_size += vevent_size
                     else:
                         found_props.append(element)
                         # Count the VEVENTs in the text already served (the
@@ -568,15 +596,18 @@ def xml_report(base_prefix: str, path: str, xml_request: Optional[ET.Element],
                         n_vevents += sum(
                             1 for line in (element.text or "").splitlines()
                             if line.upper() == "BEGIN:VEVENT")
-                        n_vevents_size += len(element.text)
+                        vevent_size = len(element.text)
+                        n_vevents_size += vevent_size
                 # Avoid DoS with too many events
                 if max_occurrence and n_vevents > max_occurrence:
                     raise ValueError("REPORT occurrences limit of {} hit"
                                      .format(max_occurrence))
                 # Avoid DoS with too large response
+                if logger.isEnabledFor(logging.DEBUG):
+                    logger.trace("vevent_size=%d n_vevents=%d n_vevents_size=%d", vevent_size, n_vevents, n_vevents_size)
                 if max_occurrence_size and n_vevents_size > max_occurrence_size:
-                    raise ValueError("REPORT occurrences size limit of {} bytes"
-                                     .format(max_occurrence_size))
+                    raise ValueError("REPORT occurrences size {} reached limit of {} bytes after {} occurrencies"
+                                     .format(n_vevents_size, max_occurrence_size, n_vevents))
             else:
                 not_found_props.append(element)
 
