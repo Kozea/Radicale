@@ -27,6 +27,7 @@ import logging
 import os
 import plistlib
 import posixpath
+import re
 import sys
 import urllib
 from typing import (Any, Callable, ClassVar, Dict, Iterable, List, Optional,
@@ -46,6 +47,27 @@ from radicale import pathutils, storage, utils, xmlutils
 from radicale.item import get_etag
 from radicale.tests import RESPONSES, BaseTest
 from radicale.tests.helpers import busy_event_uid, get_file_content
+
+_PARIS_ZONE = """\
+BEGIN:VTIMEZONE
+TZID:Europe/Paris
+X-LIC-LOCATION:Europe/Paris
+BEGIN:STANDARD
+DTSTART:19701025T030000
+TZOFFSETFROM:+0200
+TZOFFSETTO:+0100
+TZNAME:CET
+RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU
+END:STANDARD
+BEGIN:DAYLIGHT
+DTSTART:19700329T020000
+TZOFFSETFROM:+0100
+TZOFFSETTO:+0200
+TZNAME:CEST
+RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU
+END:DAYLIGHT
+END:VTIMEZONE
+"""
 
 
 def _utc(value: datetime.datetime) -> datetime.datetime:
@@ -1007,6 +1029,318 @@ permissions: RrWw""")
         _, answer = self.get("/calendar.ics/")
         assert "\r\nUID:event\r\n" in answer and "\r\nUID:todo\r\n" in answer
         assert "\r\nUID:event1\r\n" not in answer
+
+    @pytest.mark.skipif(not hasattr(vobject.icalendar.VCalendar2_0, "transformContext"),
+                        reason="vobject lacks scoped timezone handling")
+    def test_put_whole_calendar_keeps_supplied_timezone(self) -> None:
+        """Split resources retain the supplied observances and extension."""
+        import io
+
+        from dateutil.tz import tzical
+
+        unused = """\
+BEGIN:VTIMEZONE
+TZID:Example/Unused
+BEGIN:STANDARD
+DTSTART:19700101T000000
+TZOFFSETFROM:+0300
+TZOFFSETTO:+0300
+END:STANDARD
+END:VTIMEZONE
+"""
+        event = """\
+BEGIN:VEVENT
+UID:one
+DTSTAMP:20250101T000000Z
+DTSTART;TZID=Europe/Paris:20250330T120000
+DTEND;TZID=Europe/Paris:20250330T130000
+RRULE:FREQ=DAILY;COUNT=2
+END:VEVENT
+BEGIN:VEVENT
+UID:one
+DTSTAMP:20250101T000000Z
+RECURRENCE-ID;TZID=Europe/Paris:20250331T120000
+DTSTART;TZID=Europe/Paris:20250331T140000
+END:VEVENT
+"""
+        second = """\
+BEGIN:VTODO
+UID:two
+DTSTAMP:20250101T000000Z
+DTSTART;TZID=Europe/Paris:20250115T120000
+END:VTODO
+"""
+        calendar = ("BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Example//Test//EN\n"
+                    + _PARIS_ZONE + unused + event + second + "END:VCALENDAR\n")
+        self.put("/calendar.ics/", calendar)
+        for name in ("one", "two"):
+            _, member = self.get("/calendar.ics/%s.ics" % name)
+            assert "DTSTART:19701025T030000\r\n" in member
+            assert "DTSTART:19700329T020000\r\n" in member
+            assert "X-LIC-LOCATION:Europe/Paris\r\n" in member
+            assert "TZID:Example/Unused" not in member
+            assert "TZID=Europe/Paris:" in member
+        # Parse the returned values and the returned definitions independently
+        # of vobject, including the moved occurrence and the VTODO.
+        expected = {
+            ("VEVENT", "one", None): ("20250330T120000", (2025, 3, 30, 10)),
+            ("VEVENT", "one", "20250331T120000"): (
+                "20250331T140000", (2025, 3, 31, 12)),
+            ("VTODO", "two", None): ("20250115T120000", (2025, 1, 15, 11)),
+        }
+        for path, uids in (("/calendar.ics/one.ics", {"one"}),
+                           ("/calendar.ics/two.ics", {"two"}),
+                           ("/calendar.ics/", {"one", "two"})):
+            _, body = self.get(path)
+            assert "X-LIC-LOCATION:Europe/Paris\r\n" in body
+            tz = tzical(io.StringIO(body.replace(
+                "X-LIC-LOCATION:Europe/Paris\r\n", ""))).get("Europe/Paris")
+            found = {}
+            for kind, block in re.findall(
+                    r"BEGIN:(VEVENT|VTODO)\r\n(.*?)END:\1\r\n", body, re.S):
+                uid_match = re.search(r"^UID:([^\r\n]+)", block, re.M)
+                assert uid_match is not None
+                uid = uid_match.group(1)
+                rid = re.search(r"^RECURRENCE-ID;TZID=Europe/Paris:([^\r\n]+)", block, re.M)
+                start = re.search(r"^DTSTART;TZID=Europe/Paris:([^\r\n]+)", block, re.M)
+                assert start is not None
+                key = (kind, uid, rid.group(1) if rid else None)
+                assert key not in found
+                found[key] = start.group(1)
+                if rid:
+                    recurrence = datetime.datetime.strptime(rid.group(1), "%Y%m%dT%H%M%S")
+                    assert recurrence.replace(tzinfo=tz).astimezone(datetime.timezone.utc) == (
+                        datetime.datetime(2025, 3, 31, 10, tzinfo=datetime.timezone.utc))
+                value, utc_parts = expected[key]
+                assert start.group(1) == value
+                local = datetime.datetime.strptime(start.group(1), "%Y%m%dT%H%M%S")
+                assert local.replace(tzinfo=tz).astimezone(datetime.timezone.utc) == (
+                    datetime.datetime(*utc_parts, tzinfo=datetime.timezone.utc))
+            assert found == {key: value[0] for key, value in expected.items()
+                             if key[1] in uids}
+        query = """\
+<C:calendar-query xmlns:C="urn:ietf:params:xml:ns:caldav" xmlns:D="DAV:">
+  <D:prop><D:getetag/></D:prop>
+  <C:filter><C:comp-filter name="VCALENDAR"><C:comp-filter name="VEVENT">
+    <C:time-range start="{start}" end="{end}"/>
+  </C:comp-filter></C:comp-filter></C:filter>
+</C:calendar-query>"""
+        _, matching = self.report("/calendar.ics/", query.format(
+            start="20250330T100000Z", end="20250330T103000Z"))
+        _, earlier = self.report("/calendar.ics/", query.format(
+            start="20250330T090000Z", end="20250330T093000Z"))
+        assert "/calendar.ics/one.ics" in matching
+        assert "/calendar.ics/one.ics" not in earlier
+
+    @pytest.mark.parametrize("limit,retained", [(625, False), (1000, True)])
+    @pytest.mark.skipif(not hasattr(vobject.icalendar.VCalendar2_0, "transformContext"),
+                        reason="vobject lacks scoped timezone handling")
+    def test_put_whole_calendar_timezone_size(self, limit: int,
+                                              retained: bool) -> None:
+        """Keep the native accepted resource when retention would exceed it."""
+        event = """\
+BEGIN:VEVENT
+UID:one@example.test
+DTSTAMP:20250101T000000Z
+DTSTART;TZID=Europe/Paris:19980701T120000
+DTEND;TZID=Europe/Paris:19980701T130000
+SUMMARY:First
+END:VEVENT
+"""
+        calendar = ("BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Example//Test//EN\n"
+                    + _PARIS_ZONE + event + event.replace("one@", "two@")
+                    + "END:VCALENDAR\n")
+        self.configure({"server": {"max_resource_size": str(limit)}})
+        self.put("/calendar.ics/", calendar)
+        for name in ("one", "two"):
+            _, member = self.get("/calendar.ics/%s@example.test.ics" % name)
+            assert ("X-LIC-LOCATION:Europe/Paris" in member) == retained
+            assert "DTSTART;TZID=Europe/Paris:19980701T120000" in member
+
+    @pytest.mark.skipif(not hasattr(vobject.icalendar.VCalendar2_0, "transformContext"),
+                        reason="vobject lacks scoped timezone handling")
+    def test_put_whole_calendar_scoped_timezone(self) -> None:
+        """The same TZID can have different definitions in two collections."""
+        query = """\
+<C:calendar-query xmlns:C="urn:ietf:params:xml:ns:caldav" xmlns:D="DAV:">
+<D:prop><D:getetag/></D:prop><C:filter><C:comp-filter name="VCALENDAR">
+<C:comp-filter name="VEVENT"><C:time-range start="{start}" end="{end}"/>
+</C:comp-filter></C:comp-filter></C:filter></C:calendar-query>"""
+        for name, offset in (("one", "+0100"), ("two", "+0300")):
+            zone = ("BEGIN:VTIMEZONE\nTZID:Example/Scoped\nX-LIC-LOCATION:Example/Scoped\n"
+                    "BEGIN:STANDARD\n"
+                    "DTSTART:19700101T000000\nTZOFFSETFROM:{offset}\n"
+                    "TZOFFSETTO:{offset}\nEND:STANDARD\nEND:VTIMEZONE\n").format(offset=offset)
+            event = ("BEGIN:VEVENT\nUID:{name}\nDTSTAMP:20250101T000000Z\n"
+                     "DTSTART;TZID=Example/Scoped:20250115T120000\n"
+                     "DTEND;TZID=Example/Scoped:20250115T130000\nEND:VEVENT\n").format(name=name)
+            calendar = ("BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Example//Test//EN\n"
+                        + zone + event + "END:VCALENDAR\n")
+            self.put("/%s.ics/" % name, calendar)
+        for name, offset, hour in (("one", "+0100", "11"), ("two", "+0300", "09")):
+            for path in ("/%s.ics/%s.ics" % (name, name), "/%s.ics/" % name):
+                _, body = self.get(path)
+                assert "TZOFFSETTO:%s" % offset in body
+                assert "DTSTART:19700101T000000" in body
+                assert "X-LIC-LOCATION:Example/Scoped" in body
+                assert "DTSTART;TZID=Example/Scoped:20250115T120000" in body
+            for window in ("09", "11"):
+                _, matches = self.report("/%s.ics/" % name, query.format(
+                    start="20250115T%s1500Z" % window,
+                    end="20250115T%s4500Z" % window))
+                assert ("/%s.ics/%s.ics" % (name, name) in matches) == (window == hour)
+
+    @pytest.mark.skipif(hasattr(vobject.icalendar.VCalendar2_0, "transformContext"),
+                        reason="vobject supports scoped timezone handling")
+    def test_put_whole_calendar_unscoped_timezone(self) -> None:
+        """Leave the native result alone when timezone handling is unscoped."""
+        zone = ("BEGIN:VTIMEZONE\nTZID:Example/Scoped\n"
+                "X-LIC-LOCATION:Example/Scoped\nBEGIN:STANDARD\n"
+                "DTSTART:19700101T000000\nTZOFFSETFROM:+0300\n"
+                "TZOFFSETTO:+0300\nEND:STANDARD\nEND:VTIMEZONE\n")
+        event = ("BEGIN:VEVENT\nUID:one\nDTSTAMP:20250101T000000Z\n"
+                 "DTSTART;TZID=Example/Scoped:20250115T120000\nEND:VEVENT\n")
+        calendar = ("BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Example//Test//EN\n"
+                    + zone + event + "END:VCALENDAR\n")
+        self.put("/calendar.ics/", calendar)
+        for path in ("/calendar.ics/one.ics", "/calendar.ics/"):
+            _, body = self.get(path)
+            assert "X-LIC-LOCATION:Example/Scoped" not in body
+            assert "DTSTART;TZID=Example/Scoped:20250115T120000" in body
+
+    def test_put_whole_calendar_native_size_rejection(self) -> None:
+        """A shorter supplied zone cannot rescue a rejected native item."""
+        zone = """\
+BEGIN:VTIMEZONE
+TZID:Example/Fixed
+BEGIN:STANDARD
+DTSTART:19700101T000000
+TZOFFSETFROM:+0230
+TZOFFSETTO:+0230
+END:STANDARD
+END:VTIMEZONE
+"""
+        event = ("BEGIN:VEVENT\nUID:a\nDTSTAMP:20250101T000000Z\n"
+                 "DTSTART;TZID=Example/Fixed:19980701T120000\n"
+                 "SUMMARY:" + "x" * 20 + "\nEND:VEVENT\n")
+        calendar = ("BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Example//Test//EN\n"
+                    + zone + event + "END:VCALENDAR\n")
+        self.configure({"server": {"max_resource_size": "400"}})
+        self.put("/calendar.ics/", calendar, check=412)
+        self.get("/calendar.ics/", check=404)
+
+    @pytest.mark.skipif(not hasattr(vobject.icalendar.VCalendar2_0, "transformContext"),
+                        reason="vobject lacks scoped timezone handling")
+    def test_put_whole_calendar_single_supplied_timezone(self) -> None:
+        """A single UID retains its referenced supplied definition."""
+        calendar = ("BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Example//Test//EN\n"
+                    + _PARIS_ZONE + "BEGIN:VEVENT\nUID:one\n"
+                    "DTSTAMP:20250101T000000Z\n"
+                    "DTSTART;TZID=Europe/Paris:19980701T120000\n"
+                    "END:VEVENT\nEND:VCALENDAR\n")
+        self.put("/calendar.ics/", calendar)
+        _, member = self.get("/calendar.ics/one.ics")
+        assert "DTSTART:19701025T030000" in member
+        assert "X-LIC-LOCATION:Europe/Paris" in member
+
+    @pytest.mark.skipif(not hasattr(vobject.icalendar.VCalendar2_0, "transformContext"),
+                        reason="vobject lacks scoped timezone handling")
+    def test_put_whole_calendar_timezone_retention_failure(
+            self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """An optional retention failure cannot reject a native import."""
+        from radicale.app import put as put_module
+
+        calls = []
+
+        def fail(*args: object) -> None:
+            calls.append(True)
+            raise ValueError("synthetic retention failure")
+
+        monkeypatch.setattr(put_module, "_retain_collection_timezones", fail)
+        calendar = ("BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Example//Test//EN\n"
+                    + _PARIS_ZONE + "BEGIN:VEVENT\nUID:one\n"
+                    "DTSTAMP:20250101T000000Z\n"
+                    "DTSTART;TZID=Europe/Paris:19980701T120000\n"
+                    "END:VEVENT\nEND:VCALENDAR\n")
+        self.put("/calendar.ics/", calendar)
+        assert calls == [True]
+        _, member = self.get("/calendar.ics/one.ics")
+        assert "X-LIC-LOCATION:Europe/Paris" not in member
+        assert "DTSTART;TZID=Europe/Paris:19980701T120000" in member
+
+    @pytest.mark.skipif(not hasattr(vobject.icalendar.VCalendar2_0, "transformContext"),
+                        reason="vobject lacks scoped timezone handling")
+    def test_put_whole_calendar_timezone_size_is_per_definition(self) -> None:
+        """One oversized definition does not discard an unrelated one."""
+        import io
+
+        from dateutil.tz import tzical
+
+        fixed = """\
+BEGIN:VTIMEZONE
+TZID:Example/Fixed
+X-LIC-LOCATION:Example/Fixed
+BEGIN:STANDARD
+DTSTART:19700101T000000
+TZOFFSETFROM:+0230
+TZOFFSETTO:+0230
+END:STANDARD
+END:VTIMEZONE
+"""
+        event = ("BEGIN:VEVENT\nUID:{uid}\nDTSTAMP:20250101T000000Z\n"
+                 "DTSTART;TZID={tz}:19980701T120000\n"
+                 "DTEND;TZID={tz}:19980701T130000\nSUMMARY:{summary}\nEND:VEVENT\n")
+        calendar = ("BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Example//Test//EN\n"
+                    + _PARIS_ZONE + fixed
+                    + event.format(uid="one", tz="Europe/Paris", summary="x" * 500)
+                    + event.format(uid="two", tz="Europe/Paris", summary="short")
+                    + event.format(uid="three", tz="Example/Fixed", summary="short")
+                    + "END:VCALENDAR\n")
+        self.configure({"server": {"max_resource_size": "1125"}})
+        self.put("/calendar.ics/", calendar)
+        for name in ("one", "two"):
+            _, member = self.get("/calendar.ics/%s.ics" % name)
+            assert "X-LIC-LOCATION:Europe/Paris" not in member
+        _, third = self.get("/calendar.ics/three.ics")
+        assert "X-LIC-LOCATION:Example/Fixed" in third
+        tz = tzical(io.StringIO(third.replace(
+            "X-LIC-LOCATION:Example/Fixed\r\n", ""))).get("Example/Fixed")
+        assert datetime.datetime(1998, 7, 1, 12, tzinfo=tz).astimezone(
+            datetime.timezone.utc) == datetime.datetime(
+                1998, 7, 1, 9, 30, tzinfo=datetime.timezone.utc)
+
+    @pytest.mark.parametrize("conflict", [False, True])
+    def test_put_whole_calendar_duplicate_timezone(self, conflict: bool) -> None:
+        """Do not choose among duplicate definitions of a TZID."""
+        other = _PARIS_ZONE
+        if conflict:
+            other = other.replace("+0200", "+0300").replace("+0100", "+0200")
+        event = ("BEGIN:VEVENT\nUID:one\nDTSTAMP:20250101T000000Z\n"
+                 "DTSTART;TZID=Europe/Paris:19980701T120000\nEND:VEVENT\n")
+        calendar = ("BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Example//Test//EN\n"
+                    + _PARIS_ZONE + other + event + "END:VCALENDAR\n")
+        self.put("/calendar.ics/", calendar)
+        _, member = self.get("/calendar.ics/one.ics")
+        assert member.count("BEGIN:VTIMEZONE") == 1
+        assert "X-LIC-LOCATION:Europe/Paris" not in member
+        assert "DTSTART;TZID=Europe/Paris:19980701T120000" in member
+
+    def test_put_whole_calendar_placeholder_timezone(self) -> None:
+        """Leave a timezone without observances to the native behavior."""
+        calendar = ("BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Example//Test//EN\n"
+                    "BEGIN:VTIMEZONE\nTZID:Europe/Paris\n"
+                    "X-LIC-LOCATION:Europe/Paris\nEND:VTIMEZONE\n"
+                    "BEGIN:VEVENT\nUID:one\nDTSTAMP:20250101T000000Z\n"
+                    "DTSTART;TZID=Europe/Paris:19980701T120000\nEND:VEVENT\n"
+                    "END:VCALENDAR\n")
+        # vobject 0.9.8 and 0.9.9 reject this placeholder during parsing.
+        if utils.package_version("vobject") in ("0.9.8", "0.9.9"):
+            self.put("/calendar.ics/", calendar, check=400)
+            return
+        self.put("/calendar.ics/", calendar)
+        _, member = self.get("/calendar.ics/one.ics")
+        assert "X-LIC-LOCATION:Europe/Paris" not in member
+        assert "DTSTART;TZID=Europe/Paris:19980701T120000" in member
 
     def test_put_whole_calendar_without_uids(self) -> None:
         """Create a whole calendar without UID."""

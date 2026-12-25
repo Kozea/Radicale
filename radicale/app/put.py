@@ -26,6 +26,7 @@ import posixpath
 import re
 import socket
 import sys
+from collections import Counter
 from http import client
 from types import TracebackType
 from typing import (Dict, Iterator, List, Mapping, MutableMapping, Optional,
@@ -49,6 +50,110 @@ for _tag, _mimetype in xmlutils.MIMETYPES.items():
 MIMETYPE_TAGS: Mapping[str, str] = _mimetype_tags
 
 PRODID = u"-//Radicale//NONSGML Version " + utils.package_version("radicale") + "//EN"
+_VTIMEZONE_BLOCK = re.compile(r"^BEGIN:VTIMEZONE\r\n.*?^END:VTIMEZONE\r\n",
+                              re.MULTILINE | re.DOTALL)
+
+
+def _retain_collection_timezones(
+        calendar: vobject.base.Component, items: Tuple[radicale_item.Item, ...],
+        collection_path: str, max_resource_size: int
+        ) -> Tuple[radicale_item.Item, ...]:
+    """Retain supplied definitions after the native split has been accepted.
+
+    The native serialized items remain the fallback, including their size
+    checks. Never change event lines or use a shorter zone to admit an item
+    that failed preparation.
+    """
+    # Older vobject versions use a process-wide TZID registry. Retaining
+    # different definitions for the same TZID across collections is unsafe
+    # there. Leave the native prepared items untouched without scoped parsing.
+    if not hasattr(vobject.icalendar.VCalendar2_0, "transformContext"):
+        return items
+
+    zones: Dict[str, List[vobject.base.Component]] = {}
+    for zone in getattr(calendar, "vtimezone_list", []):
+        tzid = getattr(zone, "tzid", None)
+        if tzid is not None:
+            zones.setdefault(tzid.value, []).append(zone)
+    if not zones:
+        return items
+
+    definitions: Dict[str, Optional[str]] = {}
+    candidates: Dict[str, List[Tuple[int, str]]] = {}
+    unusable = set()
+    for index, item in enumerate(items):
+        text = item.serialize()
+        blocks = Counter(_VTIMEZONE_BLOCK.findall(text))
+        for generated in getattr(item.vobject_item, "vtimezone_list", []):
+            tzid = getattr(generated, "tzid", None)
+            if tzid is None or len(zones.get(tzid.value, [])) != 1:
+                continue
+            key = tzid.value
+            if key not in definitions:
+                zone = zones[key][0]
+                try:
+                    definitions[key] = (zone.serialize()
+                                        if zone.validate(raiseException=True)
+                                        else None)
+                except (ValueError, TypeError, AttributeError, OverflowError,
+                        vobject.base.VObjectError):
+                    definitions[key] = None
+            original = definitions[key]
+            if original is None:
+                continue
+            try:
+                generated_text = generated.serialize()
+            except (ValueError, TypeError, AttributeError, OverflowError,
+                    vobject.base.VObjectError):
+                unusable.add(key)
+                continue
+            if blocks[generated_text] != 1:
+                unusable.add(key)
+                continue
+            candidates.setdefault(key, []).append((index, generated_text))
+
+    # Select each definition for all its resources or none. Bound the total
+    # copied timezone data by the already prepared native output.
+    plans: List[List[Tuple[str, str]]] = [[] for _ in items]
+    sizes = [len(item.serialize()) for item in items]
+    copy_budget = sum(sizes)
+    copied_size = 0
+    for key in sorted(candidates):
+        original = definitions[key]
+        assert original is not None
+        entries = candidates[key]
+        if key in unusable or len({index for index, _ in entries}) != len(entries):
+            continue
+        added = len(original) * len(entries)
+        if copied_size + added > copy_budget or any(
+                sizes[index] + len(original) - len(generated) > max_resource_size
+                for index, generated in entries):
+            continue
+        copied_size += added
+        for index, generated in entries:
+            sizes[index] += len(original) - len(generated)
+            plans[index].append((generated, original))
+
+    result: List[radicale_item.Item] = []
+    try:
+        for item, replacements in zip(items, plans):
+            if not replacements:
+                result.append(item)
+                continue
+            text = item.serialize()
+            replacement_map = dict(replacements)
+            text = _VTIMEZONE_BLOCK.sub(
+                lambda match: replacement_map.get(match.group(), match.group()), text)
+            retained = radicale_item.Item(
+                collection_path=collection_path, text=text)
+            retained.prepare()
+            if retained.uid != item.uid:
+                return items
+            result.append(retained)
+    except (RuntimeError, ValueError, TypeError, AttributeError, OverflowError,
+            vobject.base.VObjectError):
+        return items
+    return tuple(result)
 
 
 def prepare(vobject_items: List[vobject.base.Component], path: str,
@@ -325,6 +430,15 @@ class ApplicationPartPut(ApplicationBase):
                     # create_collection consumes its items iterator. Keep the
                     # prepared items so the hook can still report each one.
                     stored_items = tuple(prepared_items)
+                    if prepared_tag == "VCALENDAR":
+                        try:
+                            stored_items = _retain_collection_timezones(
+                                vobject_items[0], stored_items,
+                                pathutils.strip_path(path), self._max_resource_size)
+                        except Exception:
+                            # The native items have already been accepted.
+                            logger.warning("Could not retain supplied timezones for %r", path,
+                                           exc_info=True)
                     col, replaced_items, new_item_hrefs = self._storage.create_collection(
                         href=path,
                         items=stored_items,
