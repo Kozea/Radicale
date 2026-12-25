@@ -82,7 +82,8 @@ class TestCovAppRest(BaseTest):
         text = report_module.render_freebusy(
             [(start, end, "BUSY")],
             datetime.date(2013, 1, 1),
-            datetime.date(2013, 1, 4))
+            datetime.date(2013, 1, 4),
+            0)
         flat = text.replace("\r\n", "").replace("\n", "")
         assert "20130102T000000Z/20130103T000000Z" in flat
         aware = datetime.datetime(2013, 1, 2, 15, tzinfo=datetime.timezone.utc)
@@ -90,7 +91,8 @@ class TestCovAppRest(BaseTest):
         text = report_module.render_freebusy(
             [(aware, later, "BUSY")],
             datetime.datetime(2013, 1, 2, tzinfo=datetime.timezone.utc),
-            datetime.datetime(2013, 1, 3, tzinfo=datetime.timezone.utc))
+            datetime.datetime(2013, 1, 3, tzinfo=datetime.timezone.utc),
+            0)
         flat = text.replace("\r\n", "").replace("\n", "")
         assert "20130102T150000Z/20130102T160000Z" in flat
         converted = report_module._to_utc(datetime.date(2013, 1, 2))
@@ -226,7 +228,7 @@ class TestCovAppRest(BaseTest):
         assert "Kept" not in kept[2]
         collection = self._collection("/calendar.ics/")
         code, answer = report_module.free_busy_report(
-            "", "/calendar.ics/", None, collection, "utf-8", lambda: None, 0)
+            "", "/calendar.ics/", None, collection, "utf-8", lambda: None, 0, 0)
         assert code == 207
         assert answer.tag == xmlutils.make_clark("D:multistatus")
         assert len(list(answer)) == 0
@@ -235,7 +237,7 @@ class TestCovAppRest(BaseTest):
                 collection,
                 datetime.datetime(2013, 6, 1, tzinfo=datetime.timezone.utc),
                 datetime.datetime(2013, 6, 2, tzinfo=datetime.timezone.utc),
-                0, lambda: None, output="")
+                0, 0, lambda: None, output="")
 
     def test_expand_skips_bad_starts_and_manual_exdates(self, monkeypatch, caplog):
         self.mkcalendar("/calendar.ics/")

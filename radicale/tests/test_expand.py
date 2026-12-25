@@ -344,6 +344,21 @@ permissions: RrWw""")
             1
         )
 
+    def test_report_with_expand_property_all_day_count_500_event_size_limited(self) -> None:
+        """Test report with expand property for all day count 500 events"""
+        self.configure({"reporting": {"max_expand_occurrence": 501, "max_expand_occurrence_size": 5000}})
+        self._test_expand(
+            "event_full_day_rrule_count_500",
+            "20060103T000000Z",
+            "20080105T000000Z",
+            [],
+            [],
+            [],
+            ONLY_DATES,
+            1,
+            400
+        )
+
     def test_report_with_expand_property_all_day_count_500_event_reject(self) -> None:
         """Test report with expand property for all day count 500 events"""
         self.configure({"reporting": {"max_expand_occurrence": 10}})
