@@ -189,9 +189,12 @@ class ApplicationPartGet(ApplicationBase):
             content_disposition = self._content_disposition_attachment(filename)
             max_occurrence = self.configuration.get(
                 "reporting", "max_freebusy_occurrence")
+            max_occurrence_size = self.configuration.get(
+                "reporting", "max_freebusy_occurrence_size")
             try:
                 answer = freebusy_collection_text(
                     item, range_start, range_end, max_occurrence,
+                    max_occurrence_size,
                     lock_stack.close, output=output)
             except ValueError as e:
                 logger.warning("Bad free-busy view on %r: %s", path, e,

@@ -1017,6 +1017,14 @@ This is an automated message. Please do not reply.""",
             "value": "10000",
             "help": "number of free-busy occurrences per event when reporting",
             "type": positive_int}),
+        ("max_expand_occurrence_size", {
+            "value": "10000000",
+            "help": "size in bytes of expand occurrences per event when reporting",
+            "type": positive_int}),
+        ("max_freebusy_occurrence_size", {
+            "value": "10000000",
+            "help": "size in bytes of free-busy occurrences per event when reporting",
+            "type": positive_int}),
         ("freebusy_view_past_days", {
             "value": "365",
             "help": "days before today in the default free-busy view",
