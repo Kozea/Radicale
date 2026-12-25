@@ -2916,7 +2916,7 @@ setting limits the lookup to prevent potential denial of service
 attacks on large time frames. If the limit is reached, an HTTP error
 is thrown instead of returning the results.
 
-Default: 10000
+Default: `10000`
 
 ##### max_freebusy_occurrence
 
@@ -2929,7 +2929,33 @@ setting limits the lookup to prevent potential denial of service
 attacks on large time frames. If the limit is reached, an HTTP error
 is thrown instead of returning the results.
 
-Default: 10000
+Default: `10000`
+
+##### max_expand_occurrence_size
+
+_(>= 3.9.5)_
+
+When returning an expanded report, a list of occurrences are
+generated based on a given time frame. Large time frames could
+generate a lot of occurrences based on the time frame supplied. This
+setting limits the size to prevent potential denial of service
+attacks on large time frames. If the size limit is reached, an HTTP error
+is thrown instead of returning the results.
+
+Default: `10000000` (10 Mbyte)
+
+##### max_freebusy_occurrence_size
+
+_(>= 3.9.5)_
+
+When returning a free-busy report, a list of busy time occurrences are
+generated based on a given time frame. Large time frames could
+generate a lot of occurrences based on the time frame supplied. This
+setting limits the size to prevent potential denial of service
+attacks on large time frames. If the size limit is reached, an HTTP error
+is thrown instead of returning the results.
+
+Default: `10000000` (10 Mbyte)
 
 ##### freebusy_view_past_days
 
@@ -2942,7 +2968,7 @@ today. A request that provides both `start` and `end`
 (`YYYYMMDDTHHMMSSZ`) overrides this default and
 `freebusy_view_future_days`.
 
-Default: 365
+Default: `365`
 
 ##### freebusy_view_future_days
 
@@ -2952,7 +2978,7 @@ Number of days after today included in the default window of the
 read-only free/busy view. The window ends at midnight UTC that many
 days ahead. `0` ends the window at midnight UTC today.
 
-Default: 365
+Default: `365`
 
 A share-by-token can omit `?view=freebusy`. Set that token's Actions
 config `view` to `freebusy`. Plain `GET` and `HEAD` of the token then

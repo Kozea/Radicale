@@ -17,6 +17,7 @@
 * Fix: a `REPORT` with a time-range filter (without `expand`) or a free-busy query finds a recurring all-day event without `DTEND` or a recurring all-day journal during the whole day of an occurrence, not only at its start. For the last occurrence of an item that is already in the storage, this takes effect once its item cache is deleted or the item is uploaded again
 * Fix: a `REPORT` with a time-range filter on `VALARM` applies the offset of a trigger with `RELATED=END` to the end of the event or todo instead of the start
 * Improve: shift content-length check to earlier stage and apply to all (not only internal server)
+* Improve: add options `max_expand_occurrence_size` and `max_freebusy_occurrence_size` with default 10 Mbyte to limit generated responses by size (and not only by number of entries)
 
 ## 3.9.4
 * Add: GitHub Actions dependency audit on pushes to master and a daily schedule
