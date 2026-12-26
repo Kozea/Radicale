@@ -677,6 +677,10 @@ def _expand(
         except (AttributeError, TypeError) as e:
             logger.warning("Failed to parse DURATION: %s", e)
             duration = None
+    if duration is None:
+        # Without an end, an all-day event lasts a day. Any other is found at
+        # its start, like in the time-range filter (rfc4791-9.9)
+        duration = radicale_filter.DAY if all_day_event else radicale_filter.SECOND
 
     # Generate EXDATE to remove from expansion range
     exdates_set: set[datetime.datetime] = set()
@@ -714,8 +718,12 @@ def _expand(
         # To accomodate this, reduce the start time by the duration of
         # the event. If this introduces an extra reccurence point then
         # that event should be included as it is still ongoing. If no
-        # extra point is generated then it was a no-op.
-        rstart = start - duration if duration and duration.total_seconds() > 0 else start
+        # extra point is generated then it was a no-op. An occurrence
+        # exactly at the reduced start time ends when the range starts.
+        try:
+            rstart = start - duration if duration.total_seconds() > 0 else start
+        except OverflowError:
+            rstart = radicale_filter.DATETIME_MIN.replace(tzinfo=start.tzinfo)
         # rruleset.between() ignores its count argument and builds the
         # whole list first, so stop the iteration at the limit instead
         recurrences: list = []
@@ -728,7 +736,8 @@ def _expand(
         try:
             # one by one, to keep those found before the work budget runs out
             for recurrence in itertools.islice(
-                    (recurrence for recurrence in occurrences if recurrence >= rstart),
+                    (recurrence for recurrence in occurrences
+                     if recurrence > rstart or recurrence >= start),
                     max_occurrence or None):
                 recurrences.append(recurrence)
         except radicale_filter.RruleScanLimitError:
@@ -752,7 +761,8 @@ def _expand(
             # Apply time-range filter
             if time_range_start is not None and time_range_end is not None:
                 dtstart = recurrence_utc
-                dtend = dtstart + duration if duration else dtstart
+                # keep dtstart's timezone, or the lack of it, if the end is capped
+                dtend = radicale_filter.add_capped(dtstart, duration).replace(tzinfo=dtstart.tzinfo)
                 # Start includes the time, end does not
                 if not (dtstart <= time_range_end and dtend > time_range_start):
                     logger.debug("Recurrence %s filtered out by time-range", recurrence_utc)
@@ -819,7 +829,10 @@ def _expand(
                     logger.warning("Invalid DTSTART format: %s, error: %s", dtstart, e)
                     continue
 
-            dtend = dtstart + duration if duration else dtstart
+            dtend = dtstart
+            if isinstance(dtstart, datetime.date):
+                dtend = radicale_filter.add_capped(
+                    radicale_filter.date_to_datetime(dtstart), duration)
 
             logger.debug(
                 "Filtering VEVENT with DTSTART: %s (type: %s), DTEND: %s (type: %s)",
