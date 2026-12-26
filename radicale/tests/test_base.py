@@ -1229,6 +1229,69 @@ END:VTIMEZONE
         self.put("/calendar.ics/", calendar, check=412)
         self.get("/calendar.ics/", check=404)
 
+    @pytest.mark.parametrize("modified_source", ["supplied", "generated"])
+    @pytest.mark.skipif(not hasattr(vobject.icalendar.VCalendar2_0, "transformContext"),
+                        reason="vobject lacks scoped timezone handling")
+    def test_timezone_retention_preserves_timezone_state(
+            self, modified_source: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Serializing either zone must leave the caller's timezone registry alone."""
+        from contextlib import contextmanager
+
+        from radicale.app.put import _retain_collection_timezones
+        from radicale.item import Item
+
+        def calendar_text(modified: bool) -> str:
+            return ("BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Example//Test//EN\n"
+                    "BEGIN:VTIMEZONE\nTZID:Example/Retention\n"
+                    "X-LIC-LOCATION:Example/Retention\n"
+                    + ("LAST-MODIFIED;TZID=Example/Retention:20250101T120000\n"
+                       if modified else "")
+                    + "BEGIN:STANDARD\nDTSTART:19700101T000000\n"
+                    "TZOFFSETFROM:+0100\nTZOFFSETTO:+0100\n"
+                    "END:STANDARD\nEND:VTIMEZONE\n"
+                    "BEGIN:VEVENT\nUID:one\nDTSTAMP:20250101T000000Z\n"
+                    "DTSTART;TZID=Example/Retention:20250115T120000\n"
+                    "END:VEVENT\nEND:VCALENDAR\n")
+
+        supplied = vobject.readOne(calendar_text(modified_source == "supplied"))
+        generated = vobject.readOne(calendar_text(modified_source == "generated"))
+        item = Item(collection_path="calendar", vobject_item=generated)
+        item.prepare()
+        registry = vobject.icalendar.__dict__["__tzidMap"].copy()
+        monkeypatch.setattr(vobject.icalendar, "__tzidMap", registry)
+        before = registry.copy()
+        supplied_zone = supplied.vtimezone
+        generated_zone = item.vobject_item.vtimezone
+        serialize = vobject.base.Component.serialize
+        context = vobject.icalendar.VCalendar2_0.transformContext
+        active: List[vobject.base.Component] = []
+        scopes: Dict[str, bool] = {}
+
+        @contextmanager
+        def track_context(calendar: vobject.base.Component) -> Any:
+            with context(calendar):
+                active.append(calendar)
+                try:
+                    yield
+                finally:
+                    active.pop()
+
+        def check_scope(component: vobject.base.Component,
+                        *args: Any, **kwargs: Any) -> Any:
+            if component is supplied_zone:
+                scopes["supplied"] = bool(active) and active[-1] is supplied
+            if component is generated_zone:
+                scopes["generated"] = bool(active) and active[-1] is item.vobject_item
+            return serialize(component, *args, **kwargs)
+
+        monkeypatch.setattr(vobject.icalendar.VCalendar2_0, "transformContext",
+                            staticmethod(track_context))
+        monkeypatch.setattr(vobject.base.Component, "serialize", check_scope)
+        retained, = _retain_collection_timezones(supplied, (item,), "calendar", 10000)
+        assert scopes == {"supplied": True, "generated": True}
+        assert registry == before
+        assert "X-LIC-LOCATION:Example/Retention" in retained.serialize()
+
     @pytest.mark.skipif(not hasattr(vobject.icalendar.VCalendar2_0, "transformContext"),
                         reason="vobject lacks scoped timezone handling")
     def test_put_whole_calendar_single_supplied_timezone(self) -> None:

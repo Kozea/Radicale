@@ -92,9 +92,10 @@ def _retain_collection_timezones(
             if key not in definitions:
                 zone = zones[key][0]
                 try:
-                    definitions[key] = (zone.serialize()
-                                        if zone.validate(raiseException=True)
-                                        else None)
+                    with vobject.icalendar.VCalendar2_0.transformContext(calendar):
+                        definitions[key] = (zone.serialize()
+                                            if zone.validate(raiseException=True)
+                                            else None)
                 except (ValueError, TypeError, AttributeError, OverflowError,
                         vobject.base.VObjectError):
                     definitions[key] = None
@@ -102,7 +103,8 @@ def _retain_collection_timezones(
             if original is None:
                 continue
             try:
-                generated_text = generated.serialize()
+                with vobject.icalendar.VCalendar2_0.transformContext(item.vobject_item):
+                    generated_text = generated.serialize()
             except (ValueError, TypeError, AttributeError, OverflowError,
                     vobject.base.VObjectError):
                 unusable.add(key)
