@@ -951,7 +951,7 @@ class BaseSharing:
                 logger.trace("%s (form): %r", api_info, str(request_data))
         else:
             if logger.isEnabledFor(logging.DEBUG):
-                logger.trace("%s: no supported content data", api_info)
+                logger.trace("%s: no supported content-type: %r", api_info, content_type)
             return httputils.bad_request("Content-type not supported")
 
         # check for requested output type
