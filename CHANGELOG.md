@@ -1,6 +1,7 @@
 # Changelog
 
 ## 3.9.5.dev
+* Add: `[sharing]` `api_input_support` option with default `json-only` to prevent CSRF in default configuration
 * Add: `[hook]` `new_or_added_to_event_subject`, `deleted_or_removed_from_event_subject` and `updated_event_subject` make the subject of the event notification emails configurable with the same `$placeholders` as the body templates. The defaults are the previous fixed subject lines
 * Add: `[hook] itip_outbox` (default `False`): a pragmatic subset of the RFC 6638 schedule outbox. With it on, a user's own principal reports `schedule-outbox-URL`, and a `POST` of an iTIP `METHOD:REPLY` to `/.outbox/<user>/`, authenticated as that user, applies the reply's `PARTSTAT` to the poster's own attendee lines in the organizer's local event (a user denied by the `[rights]` file gets nothing, and an organizer address mapped to several users refuses the reply rather than guessing). No off-server relay, no schedule inbox, no `calendar-auto-schedule` DAV advertisement; DOCUMENTATION.md lists the deviations from the RFC
 * Fix: the end of an occurrence is capped at the year 9999. It failed a `REPORT` with "date value out of range", e.g. with a time-range filter on the `VALARM` of a yearly all-day event on December 31, and a `PUT` of a finite recurrence or a single event that ends after that year
