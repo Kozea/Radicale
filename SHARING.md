@@ -13,6 +13,8 @@ With _3.8.0_ sharing-by-* membership was implemented
  * sharing-by-realm
  * precedence: native user collection over (resolved) shared collection in case of same URI
 
+With _3.9.5_ sharing API input content-type is restricted by default to accept only JSON
+
 ## Sharing Implementation
 
 Implementation of sharing collections is done by using a database to lookup the URI and in case entry exists by mapping to target URI and replacing provided data on request and adjust if required data in response.
@@ -280,7 +282,7 @@ See also test cases in `radicale/tests/test_sharing.py`
 
 Parsing be controlled by `CONTENT_TYPE`
 
- * application/x-www-form-urlencoded
+ * application/x-www-form-urlencoded (since _3.9.5_ only accepted if `api_input_support=json+form`)
  * application/json
  
 #### Output Data Format

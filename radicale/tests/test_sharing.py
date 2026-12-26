@@ -241,6 +241,7 @@ class TestSharingApiSanity(BaseTest):
                                  "htpasswd_filename": self.htpasswd_file_path,
                                  "htpasswd_encryption": "plain"},
                         "sharing": {
+                                    "api_input_support": "json+form",
                                     "collection_by_map": "True",
                                     "collection_by_token": "True"},
                         "rights": {"type": "owner_only"}})
@@ -372,6 +373,7 @@ class TestSharingApiSanity(BaseTest):
                                  "htpasswd_filename": self.htpasswd_file_path,
                                  "htpasswd_encryption": "plain"},
                         "sharing": {
+                                    "api_input_support": "json+form",
                                     "type": "csv",
                                     "permit_create_map": True,
                                     "permit_create_token": True,
@@ -474,6 +476,7 @@ class TestSharingApiSanity(BaseTest):
                                  "htpasswd_filename": self.htpasswd_file_path,
                                  "htpasswd_encryption": "plain"},
                         "sharing": {
+                                    "api_input_support": "json+form",
                                     "type": "csv",
                                     "permit_create_map": True,
                                     "permit_create_token": True,
@@ -756,6 +759,7 @@ class TestSharingApiSanity(BaseTest):
                                  "htpasswd_filename": self.htpasswd_file_path,
                                  "htpasswd_encryption": "plain"},
                         "sharing": {
+                                    "api_input_support": "json+form",
                                     "type": "csv",
                                     "permit_create_map": True,
                                     "permit_create_token": True,
@@ -924,6 +928,7 @@ class TestSharingApiSanity(BaseTest):
                                  "htpasswd_filename": self.htpasswd_file_path,
                                  "htpasswd_encryption": "plain"},
                         "sharing": {
+                                    "api_input_support": "json+form",
                                     "type": "csv",
                                     "permit_create_map": True,
                                     "permit_create_token": True,
@@ -3358,6 +3363,7 @@ END:VCARD
                                  "htpasswd_filename": self.htpasswd_file_path,
                                  "htpasswd_encryption": "plain"},
                         "sharing": {
+                                    "api_input_support": "json+form",
                                     "type": "csv",
                                     "permit_create_map": True,
                                     "permit_create_token": True,
@@ -4805,6 +4811,7 @@ permissions: RrWw""")
                                  "htpasswd_filename": self.htpasswd_file_path,
                                  "htpasswd_encryption": "plain"},
                         "sharing": {
+                                    "api_input_support": "json+form",
                                     "type": "csv",
                                     "permit_create_map": True,
                                     "permit_create_token": True,
@@ -5223,6 +5230,7 @@ permissions: RrWw""")
                                  "htpasswd_filename": self.htpasswd_file_path,
                                  "htpasswd_encryption": "plain"},
                         "sharing": {
+                                    "api_input_support": "json+form",
                                     "type": "csv",
                                     "permit_create_map": True,
                                     "permit_create_token": True,
@@ -5785,6 +5793,7 @@ permissions: RrWw""")
                                  "htpasswd_filename": self.htpasswd_file_path,
                                  "htpasswd_encryption": "plain"},
                         "sharing": {
+                                    "api_input_support": "json+form",
                                     "type": "csv",
                                     "permit_create_map": True,
                                     "permit_create_token": True,

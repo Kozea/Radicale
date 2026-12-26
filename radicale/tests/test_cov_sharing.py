@@ -920,6 +920,12 @@ class TestSharingCoverage(BaseTest):
             "map", "list", "", content_type="text/plain", check=400)
         assert "Content-type not supported" in answer
         _, _, answer = self._api(
+            "map", "list", "", content_type="application/x-www-form-urlencoded", check=400)
+        assert "Content-type not supported" in answer
+        self.configure({"sharing": {"api_input_support": "json+form"}})
+        _, _, answer = self._api(
+            "map", "list", "", content_type="application/x-www-form-urlencoded", check=200)
+        _, _, answer = self._api(
             "map", "create",
             "Properties=nocolon&PathMapped=%s" % collection,
             content_type="application/x-www-form-urlencoded",
@@ -982,6 +988,7 @@ class TestSharingCoverage(BaseTest):
 
     def test_api_create_boundaries(self, caplog):
         self._enable("csv")
+        self.configure({"sharing": {"api_input_support": "json+form"}})
         collection = "/owner/covcal.ics/"
         plain = "/owner/plain.ics/"
         self.mkcalendar(collection, login="owner:ownerpw")
@@ -1483,6 +1490,7 @@ class TestSharingCoverage(BaseTest):
 
     def test_quiet_arcs_null_user_and_files_fallback(self, caplog):
         self._enable("csv", group=True)
+        self.configure({"sharing": {"api_input_support": "json+form"}})
         collection = "/owner/covcal.ics/"
         plain = "/owner/plain.ics/"
         self.mkcalendar(collection, login="owner:ownerpw")
