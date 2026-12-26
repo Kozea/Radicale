@@ -3031,6 +3031,18 @@ One of:
 
 Default: `none` (implicit disabling the feature)
 
+##### api_input_support
+
+_(>= 3.9.5)_
+
+Sharing API input support
+
+One of:
+ * `json`
+ * `json+form` (may be subject for CSRF)
+
+Default: `json`
+
 ##### database_path
 
 _(>= 3.7.0)_
