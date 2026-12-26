@@ -82,16 +82,30 @@ def _merge_freebusy_periods(periods: List[FreeBusyPeriod]) -> List[FreeBusyPerio
 
 def render_freebusy(periods: List[FreeBusyPeriod],
                     range_start: datetime.datetime,
-                    range_end: datetime.datetime) -> str:
+                    range_end: datetime.datetime,
+                    max_occurrence_size: int,
+                    ) -> str:
     cal = vobject.iCalendar()
     vfb = cal.add('vfreebusy')
     vfb.add('dtstamp').value = _to_utc(datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0))
     vfb.add('dtstart').value = _to_utc(range_start)
     vfb.add('dtend').value = _to_utc(range_end)
+    n_fb = 0
+    n_fb_size = 0
+    fb_size = 0
     for start, end, fbtype in _merge_freebusy_periods(periods):
         fb = vfb.add('freebusy')
         fb.value = [(_to_utc(start), _to_utc(end))]
         fb.params['FBTYPE'] = [fbtype]
+        n_fb += 1
+        if fb_size == 0:
+            fb_size = len(fb.serialize())
+        n_fb_size += fb_size
+        if logger.isEnabledFor(logging.DEBUG):
+            logger.trace("fb_size=%d n_fb=%d n_fb_size=%d", fb_size, n_fb, n_fb_size)
+        if max_occurrence_size and n_fb_size > max_occurrence_size:
+            raise ValueError("REPORT occurrences size {} reached limit of {} bytes after {} occurrencies"
+                             .format(n_fb_size, max_occurrence_size, n_fb))
     return cal.serialize()
 
 
@@ -112,7 +126,9 @@ def _busy_event_uid(collection_path: str, start: datetime.datetime,
 
 
 def render_busy_events(periods: List[FreeBusyPeriod],
-                       collection_path: str) -> str:
+                       collection_path: str,
+                       max_occurrence_size: int,
+                       ) -> str:
     """VCALENDAR with one VEVENT per merged busy period.
 
     ``FREE`` periods are omitted. Transparent events never reach
@@ -122,6 +138,10 @@ def render_busy_events(periods: List[FreeBusyPeriod],
     DTSTAMP with the current time.
 
     """
+    n_vevents = 0
+    n_vevents_size = 0
+    vevent_size_busy = 0
+    vevent_size_tentative = 0
     cal = vobject.iCalendar()
     for start, end, fbtype in _merge_freebusy_periods(periods):
         if fbtype == "FREE":
@@ -141,6 +161,20 @@ def render_busy_events(periods: List[FreeBusyPeriod],
         vevent.add('summary').value = summary
         vevent.add('transp').value = "OPAQUE"
         vevent.add('class').value = "PUBLIC"
+        n_vevents += 1
+        if fbtype == "BUSY-TENTATIVE":
+            if (vevent_size_tentative == 0):
+                vevent_size_tentative = len(vevent.serialize())  # cached, assume equal all the time
+            n_vevents_size += vevent_size_tentative
+        else:
+            if (vevent_size_busy == 0):
+                vevent_size_busy = len(vevent.serialize())  # cached, assume equal all the time
+            n_vevents_size += vevent_size_busy
+        if logger.isEnabledFor(logging.DEBUG):
+            logger.trace("vevent_size_tentative=%d vevent_size_busy=%d n_vevents=%d n_vevents_size=%d", vevent_size_tentative, vevent_size_busy, n_vevents, n_vevents_size)
+        if max_occurrence_size and n_vevents_size > max_occurrence_size:
+            raise ValueError("REPORT occurrences size {} reached limit of {} bytes after {} occurrencies"
+                             .format(n_vevents_size, max_occurrence_size, n_vevents))
     return cal.serialize()
 
 
@@ -230,6 +264,7 @@ def freebusy_collection_text(collection: storage.BaseCollection,
                              range_start: datetime.datetime,
                              range_end: datetime.datetime,
                              max_occurrence: int,
+                             max_occurrence_size: int,
                              unlock_storage_fn: Callable[[], None],
                              time_range_element: Optional[ET.Element] = None,
                              output: str = "vfreebusy"
@@ -282,16 +317,17 @@ def freebusy_collection_text(collection: storage.BaseCollection,
         periods.extend(freebusy_periods(
             item, range_start, range_end, max_occurrence))
     if output == "vevent":
-        return render_busy_events(periods, collection.path)
+        return render_busy_events(periods, collection.path, max_occurrence_size)
     if output == "vfreebusy":
-        return render_freebusy(periods, range_start, range_end)
+        return render_freebusy(periods, range_start, range_end, max_occurrence_size)
     raise ValueError("unsupported free-busy format: %r" % output)
 
 
 def free_busy_report(base_prefix: str, path: str, xml_request: Optional[ET.Element],
                      collection: storage.BaseCollection, encoding: str,
                      unlock_storage_fn: Callable[[], None],
-                     max_occurrence: int
+                     max_occurrence: int,
+                     max_occurrence_size: int,
                      ) -> Tuple[int, Union[ET.Element, str]]:
     # NOTE: this function returns both an Element and a string because
     # free-busy reports are an edge-case on the return type according
@@ -312,13 +348,16 @@ def free_busy_report(base_prefix: str, path: str, xml_request: Optional[ET.Eleme
     range_start, range_end = radicale_filter.parse_time_range(time_range_element)
     return (client.OK, freebusy_collection_text(
         collection, range_start, range_end, max_occurrence,
+        max_occurrence_size,
         unlock_storage_fn, time_range_element))
 
 
 def xml_report(base_prefix: str, path: str, xml_request: Optional[ET.Element],
                collection: storage.BaseCollection, encoding: str,
                unlock_storage_fn: Callable[[], None],
-               max_occurrence: int = 0, user: str = "", request_info: dict = {},
+               max_occurrence: int = 0,
+               max_occurrence_size: int = 0,
+               user: str = "", request_info: dict = {},
                share: Union[dict, None] = None) -> Tuple[int, ET.Element]:
     """Read and answer REPORT requests that return XML.
 
@@ -326,7 +365,7 @@ def xml_report(base_prefix: str, path: str, xml_request: Optional[ET.Element],
 
     """
     if logger.isEnabledFor(logging.DEBUG):
-        logger.trace("REPORT/xml_report: base_prefix=%r path=%r", base_prefix, path)
+        logger.trace("REPORT/xml_report: base_prefix=%r path=%r max_occurrence=%d max_occurrence_size=%d", base_prefix, path, max_occurrence, max_occurrence_size)
 
     share_bday_automap = False
     if share and share['Conversion'] == "bday":
@@ -454,6 +493,7 @@ def xml_report(base_prefix: str, path: str, xml_request: Optional[ET.Element],
         logger.trace("REPORT/xml_report(2): share=%r", share)
 
     n_vevents = 0
+    n_vevents_size = 0
     while retrieved_items:
         # ``item.vobject_item`` might be accessed during filtering.
         # Don't keep reference to ``item``, because VObject requires a lot of
@@ -492,6 +532,7 @@ def xml_report(base_prefix: str, path: str, xml_request: Optional[ET.Element],
                     xmlutils.make_clark("CR:address-data")):
                 element.text = item.serialize()
 
+                vevent_size: int = 0
                 if (expand is not None) and item.component_name == 'VEVENT':
                     starts = expand.get('start')
                     ends = expand.get('end')
@@ -531,14 +572,23 @@ def xml_report(base_prefix: str, path: str, xml_request: Optional[ET.Element],
                             logger.trace("REPORT/xml_report: getetag/expanded element")
                         element.text = item.etag
                         found_props.append(element)
+                        if element.text is not None:
+                            vevent_size = len(element.text)
+                            n_vevents_size += vevent_size
                     else:
                         if logger.isEnabledFor(logging.DEBUG):
                             logger.trace("REPORT/xml_report: default")
                         found_props.append(expanded_element)
+                        if expanded_element.text is not None:
+                            vevent_size = len(expanded_element.text)
+                            n_vevents_size += vevent_size
                 else:
                     if prop.tag == xmlutils.make_clark("D:getetag"):
                         element.text = item.etag
                         found_props.append(element)
+                        if element.text is not None:
+                            vevent_size = len(element.text)
+                            n_vevents_size += vevent_size
                     else:
                         found_props.append(element)
                         # Count the VEVENTs in the text already served (the
@@ -546,10 +596,18 @@ def xml_report(base_prefix: str, path: str, xml_request: Optional[ET.Element],
                         n_vevents += sum(
                             1 for line in (element.text or "").splitlines()
                             if line.upper() == "BEGIN:VEVENT")
+                        vevent_size = len(element.text)
+                        n_vevents_size += vevent_size
                 # Avoid DoS with too many events
                 if max_occurrence and n_vevents > max_occurrence:
                     raise ValueError("REPORT occurrences limit of {} hit"
                                      .format(max_occurrence))
+                # Avoid DoS with too large response
+                if logger.isEnabledFor(logging.DEBUG):
+                    logger.trace("vevent_size=%d n_vevents=%d n_vevents_size=%d", vevent_size, n_vevents, n_vevents_size)
+                if max_occurrence_size and n_vevents_size > max_occurrence_size:
+                    raise ValueError("REPORT occurrences size {} reached limit of {} bytes after {} occurrencies"
+                                     .format(n_vevents_size, max_occurrence_size, n_vevents))
             else:
                 not_found_props.append(element)
 
@@ -574,6 +632,7 @@ def _expand(
         time_range_start: Optional[datetime.datetime] = None,
         time_range_end: Optional[datetime.datetime] = None,
         max_occurrence: int = 0,
+        max_occurrence_size: int = 0,
 ) -> Tuple[ET.Element, int]:
     vevent_component: vobject.base.Component = copy.copy(item.vobject_item)
     logger.debug("Expanding event %s", item.href)
@@ -618,6 +677,10 @@ def _expand(
         except (AttributeError, TypeError) as e:
             logger.warning("Failed to parse DURATION: %s", e)
             duration = None
+    if duration is None:
+        # Without an end, an all-day event lasts a day. Any other is found at
+        # its start, like in the time-range filter (rfc4791-9.9)
+        duration = radicale_filter.DAY if all_day_event else radicale_filter.SECOND
 
     # Generate EXDATE to remove from expansion range
     exdates_set: set[datetime.datetime] = set()
@@ -655,8 +718,12 @@ def _expand(
         # To accomodate this, reduce the start time by the duration of
         # the event. If this introduces an extra reccurence point then
         # that event should be included as it is still ongoing. If no
-        # extra point is generated then it was a no-op.
-        rstart = start - duration if duration and duration.total_seconds() > 0 else start
+        # extra point is generated then it was a no-op. An occurrence
+        # exactly at the reduced start time ends when the range starts.
+        try:
+            rstart = start - duration if duration.total_seconds() > 0 else start
+        except OverflowError:
+            rstart = radicale_filter.DATETIME_MIN.replace(tzinfo=start.tzinfo)
         # rruleset.between() ignores its count argument and builds the
         # whole list first, so stop the iteration at the limit instead
         recurrences: list = []
@@ -669,7 +736,8 @@ def _expand(
         try:
             # one by one, to keep those found before the work budget runs out
             for recurrence in itertools.islice(
-                    (recurrence for recurrence in occurrences if recurrence >= rstart),
+                    (recurrence for recurrence in occurrences
+                     if recurrence > rstart or recurrence >= start),
                     max_occurrence or None):
                 recurrences.append(recurrence)
         except radicale_filter.RruleScanLimitError:
@@ -693,7 +761,8 @@ def _expand(
             # Apply time-range filter
             if time_range_start is not None and time_range_end is not None:
                 dtstart = recurrence_utc
-                dtend = dtstart + duration if duration else dtstart
+                # keep dtstart's timezone, or the lack of it, if the end is capped
+                dtend = radicale_filter.add_capped(dtstart, duration).replace(tzinfo=dtstart.tzinfo)
                 # Start includes the time, end does not
                 if not (dtstart <= time_range_end and dtend > time_range_start):
                     logger.debug("Recurrence %s filtered out by time-range", recurrence_utc)
@@ -760,7 +829,10 @@ def _expand(
                     logger.warning("Invalid DTSTART format: %s, error: %s", dtstart, e)
                     continue
 
-            dtend = dtstart + duration if duration else dtstart
+            dtend = dtstart
+            if isinstance(dtstart, datetime.date):
+                dtend = radicale_filter.add_capped(
+                    radicale_filter.date_to_datetime(dtstart), duration)
 
             logger.debug(
                 "Filtering VEVENT with DTSTART: %s (type: %s), DTEND: %s (type: %s)",
@@ -1126,10 +1198,11 @@ class ApplicationPartReport(ApplicationBase):
                     return (status, headers, self._xml_response(xml_answer, request_info),
                             xmlutils.pretty_xml(xml_content))
                 max_occurrence = self.configuration.get("reporting", "max_freebusy_occurrence")
+                max_occurrence_size = self.configuration.get("reporting", "max_freebusy_occurrence_size")
                 try:
                     status, body = free_busy_report(
                         base_prefix, path, xml_content, collection, self._encoding,
-                        lock_stack.close, max_occurrence)
+                        lock_stack.close, max_occurrence, max_occurrence_size)
                 except ValueError as e:
                     logger.warning(
                         "Bad REPORT request on %r: %s", path, e, exc_info=True)
@@ -1145,10 +1218,11 @@ class ApplicationPartReport(ApplicationBase):
                 if not read_allowed or not access.check("r", item):
                     return httputils.NOT_ALLOWED
                 max_occurrence = self.configuration.get("reporting", "max_expand_occurrence")
+                max_occurrence_size = self.configuration.get("reporting", "max_expand_occurrence_size")
                 try:
                     status, xml_answer = xml_report(
                         base_prefix, path, xml_content, collection, self._encoding,
-                        lock_stack.close, max_occurrence, user, request_info, share=share)
+                        lock_stack.close, max_occurrence, max_occurrence_size, user, request_info, share=share)
                 except ValueError as e:
                     logger.warning(
                         "Bad REPORT request on %r: %s", path, e, exc_info=True)

@@ -3869,8 +3869,12 @@ END:VCALENDAR
         self.configure({"reporting": {"max_freebusy_occurrence": 1}})
         code, responses = self.report(calendar_path, freebusy_query, 400, is_xml=False)
 
+        # Test max_freebusy_occurrence_size limit
+        self.configure({"reporting": {"max_freebusy_occurrence": 500, "max_freebusy_occurrence_size": 200}})
+        code, responses = self.report(calendar_path, freebusy_query, 400, is_xml=False)
+
         # Test max_freebusy_occurrence set to 0 (limit disabled)
-        self.configure({"reporting": {"max_freebusy_occurrence": 0}})
+        self.configure({"reporting": {"max_freebusy_occurrence": 0, "max_freebusy_occurrence_size": 0}})
         code, responses = self.report(calendar_path, freebusy_query, 200, is_xml=False)
         assert len(responses) == 1
         vcalendar = list(responses.values())[0]
@@ -4374,6 +4378,12 @@ END:VCALENDAR
         assert "vevent" not in vcalendar.contents
 
         self.configure({"reporting": {"max_freebusy_occurrence": 1}})
+        _, _, answer = self.request(
+            "GET", calendar_path, check=400, QUERY_STRING=query)
+        for secret in secrets:
+            assert secret not in answer
+
+        self.configure({"reporting": {"max_freebusy_occurrence": 10, "max_freebusy_occurrence_size": 200}})
         _, _, answer = self.request(
             "GET", calendar_path, check=400, QUERY_STRING=query)
         for secret in secrets:

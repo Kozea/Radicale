@@ -344,6 +344,21 @@ permissions: RrWw""")
             1
         )
 
+    def test_report_with_expand_property_all_day_count_500_event_size_limited(self) -> None:
+        """Test report with expand property for all day count 500 events"""
+        self.configure({"reporting": {"max_expand_occurrence": 501, "max_expand_occurrence_size": 5000}})
+        self._test_expand(
+            "event_full_day_rrule_count_500",
+            "20060103T000000Z",
+            "20080105T000000Z",
+            [],
+            [],
+            [],
+            ONLY_DATES,
+            1,
+            400
+        )
+
     def test_report_with_expand_property_all_day_count_500_event_reject(self) -> None:
         """Test report with expand property for all day count 500 events"""
         self.configure({"reporting": {"max_expand_occurrence": 10}})
@@ -1164,6 +1179,105 @@ permissions: RrWw""")
             ONLY_DATES,
             2
         )
+
+    def _expand_dtstarts(self, dates: str, start: str, end: str,
+                         time_range: bool = True, extra: str = "") -> List[str]:
+        """Return the DTSTART values of an expanded event with ``dates``."""
+        self.mkcalendar("/test/")
+        self.put("/test/event.ics", f"""\
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Radicale//Test//EN
+BEGIN:VEVENT
+UID:event
+DTSTAMP:20200101T000000Z
+{dates}
+SUMMARY:Event
+END:VEVENT
+{extra}END:VCALENDAR
+""")
+        time_range_filter = f'<C:time-range start="{start}" end="{end}"/>' if time_range else ""
+        _, responses = self.report("/test/", f"""\
+<C:calendar-query xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">
+    <D:prop>
+        <C:calendar-data>
+            <C:expand start="{start}" end="{end}"/>
+        </C:calendar-data>
+    </D:prop>
+    <C:filter>
+        <C:comp-filter name="VCALENDAR">
+            <C:comp-filter name="VEVENT">{time_range_filter}</C:comp-filter>
+        </C:comp-filter>
+    </C:filter>
+</C:calendar-query>""")
+        self.delete("/test/")
+        dtstarts: List[str] = []
+        for response in responses.values():
+            assert isinstance(response, dict)
+            status, element = response["C:calendar-data"]
+            assert status == 200 and element.text
+            assert "DTEND" not in element.text
+            dtstarts.extend(line.split(":")[1] for line in element.text.splitlines()
+                            if line.startswith("DTSTART"))
+        return dtstarts
+
+    @pytest.mark.parametrize("dates", [
+        "DTSTART;VALUE=DATE:20200105\nRRULE:FREQ=YEARLY",
+        "DTSTART;VALUE=DATE:20260105"])
+    def test_expand_all_day_event_without_dtend(self, dates: str) -> None:
+        """An all-day event without DTEND lasts the whole day."""
+        for start, end in (("20260105T000000Z", "20260105T230000Z"),
+                           ("20260105T040000Z", "20260106T040000Z"),
+                           ("20260105T235959Z", "20260106T010000Z")):
+            assert self._expand_dtstarts(dates, start, end) == ["20260105"]
+        for start, end in (("20260104T000000Z", "20260104T230000Z"),
+                           ("20260106T000000Z", "20260106T230000Z")):
+            assert self._expand_dtstarts(dates, start, end) == []
+
+    def test_expand_all_day_event_without_dtend_overridden(self) -> None:
+        """A moved occurrence without DTEND lasts the whole day as well."""
+        dates = "DTSTART;VALUE=DATE:20200105\nRRULE:FREQ=YEARLY"
+        override = """\
+BEGIN:VEVENT
+UID:event
+DTSTAMP:20200101T000000Z
+RECURRENCE-ID;VALUE=DATE:20260105
+DTSTART;VALUE=DATE:20260110
+SUMMARY:Moved
+END:VEVENT
+"""
+        assert self._expand_dtstarts(
+            dates, "20260110T120000Z", "20260110T130000Z", extra=override) == ["20260110"]
+
+    def test_expand_all_day_event_without_dtend_no_time_range(self) -> None:
+        """The occurrence of the day before the range is not in it."""
+        dates = "DTSTART;VALUE=DATE:20260101\nRRULE:FREQ=DAILY;COUNT=10"
+        assert self._expand_dtstarts(
+            dates, "20260105T000000Z", "20260105T230000Z", time_range=False) == ["20260105"]
+        assert self._expand_dtstarts(
+            dates, "20260105T120000Z", "20260105T130000Z", time_range=False) == ["20260105"]
+
+    @pytest.mark.parametrize("dates,start,end,expected", [
+        ("DTSTART;VALUE=DATE:20201231\nRRULE:FREQ=YEARLY",
+         "99991231T120000Z", "99991231T130000Z", ["99991231"]),
+        ("DTSTART;VALUE=DATE:99991231",
+         "99991230T120000Z", "99991231T130000Z", ["99991231"]),
+        ("DTSTART;VALUE=DATE:20200105\nRRULE:FREQ=YEARLY",
+         "00010101T000000Z", "20210101T000000Z", ["20200105"])])
+    def test_expand_all_day_event_without_dtend_limits(
+            self, dates: str, start: str, end: str, expected: List[str]) -> None:
+        """The added day does not exceed the first and last supported year."""
+        assert self._expand_dtstarts(dates, start, end) == expected
+
+    @pytest.mark.parametrize("dates", [
+        "DTSTART:20200105T120000Z\nRRULE:FREQ=YEARLY",
+        "DTSTART:20260105T120000Z"])
+    def test_expand_event_without_dtend_at_start_of_range(self, dates: str) -> None:
+        """An event without DTEND is found by a range that starts with it."""
+        assert self._expand_dtstarts(
+            dates, "20260105T120000Z", "20260105T130000Z") == ["20260105T120000Z"]
+        assert self._expand_dtstarts(
+            dates, "20260105T120001Z", "20260105T130000Z") == []
 
     def test_report_with_expand_property_strips_recurrence_properties(self) -> None:
         """Expanded instances must not retain recurrence properties.

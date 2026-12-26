@@ -568,6 +568,23 @@ class Application(ApplicationPartDelete, ApplicationPartHead,
         if path.endswith("/.well-known") or "/.well-known/" in path:
             return response(*httputils.NOT_FOUND)
 
+        # Verify content length
+        try:
+            content_length = int(environ.get("CONTENT_LENGTH") or 0)
+            if logger.isEnabledFor(logging.DEBUG):
+                logger.trace("CONTENT_LENGTH found in header: %d for %r", content_length, path)
+        except ValueError:
+            content_length = -1
+        if content_length < 0:
+            logger.notice("Invalid request body length: %r for %r",
+                          environ.get("CONTENT_LENGTH"), path)
+            return response(*httputils.BAD_REQUEST)
+        if content_length:
+            if (self._max_content_length > 0 and
+                    content_length > self._max_content_length):
+                logger.notice("Request body too large: %d for %r", content_length, path)
+                return response(*httputils.REQUEST_ENTITY_TOO_LARGE)
+
         # Ask authentication backend to check rights
         login = password = ""
         external_login = self._auth.get_external_login(environ)
@@ -678,22 +695,6 @@ class Application(ApplicationPartDelete, ApplicationPartHead,
                 else:
                     logger.warning("Access to principal path %r denied by "
                                    "rights backend", principal_path)
-
-        if self._internal_server:
-            # Verify content length
-            try:
-                content_length = int(environ.get("CONTENT_LENGTH") or 0)
-            except ValueError:
-                content_length = -1
-            if content_length < 0:
-                logger.info("Invalid request body length: %r",
-                            environ.get("CONTENT_LENGTH"))
-                return response(*httputils.BAD_REQUEST)
-            if content_length:
-                if (self._max_content_length > 0 and
-                        content_length > self._max_content_length):
-                    logger.info("Request body too large: %d", content_length)
-                    return response(*httputils.REQUEST_ENTITY_TOO_LARGE)
 
         if not login or user:
             # Profiling

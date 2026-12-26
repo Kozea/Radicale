@@ -1,6 +1,7 @@
 # Changelog
 
 ## 3.9.5.dev
+* Add: `[sharing]` `api_input_support` option with default `json-only` to prevent CSRF in default configuration
 * Fix: keep timezone serialization scoped to its calendar during whole-calendar PUTs
 * Fix: preserve supplied, unambiguous `VTIMEZONE` definitions when splitting a whole-calendar `PUT` into resources, where the native resources and size limits allow it
 * Add: `[hook]` `new_or_added_to_event_subject`, `deleted_or_removed_from_event_subject` and `updated_event_subject` make the subject of the event notification emails configurable with the same `$placeholders` as the body templates. The defaults are the previous fixed subject lines
@@ -18,6 +19,9 @@
 * Fix: a `REPORT` with a time-range filter or a free-busy query no longer finds an overwritten recurrence of an all-day event, todo or journal on its original day. For the first and last occurrence of an item that is already in the storage, this takes effect once its item cache is deleted or the item is uploaded again
 * Fix: a `REPORT` with a time-range filter (without `expand`) or a free-busy query finds a recurring all-day event without `DTEND` or a recurring all-day journal during the whole day of an occurrence, not only at its start. For the last occurrence of an item that is already in the storage, this takes effect once its item cache is deleted or the item is uploaded again
 * Fix: a `REPORT` with a time-range filter on `VALARM` applies the offset of a trigger with `RELATED=END` to the end of the event or todo instead of the start
+* Improve: shift content-length check to earlier stage and apply to all (not only internal server)
+* Improve: add options `max_expand_occurrence_size` and `max_freebusy_occurrence_size` with default 10 Mbyte to limit generated responses by size (and not only by number of entries)
+* Fix: a `REPORT` with `expand` and a time-range filter returns an all-day event without `DTEND` or `DURATION` during the whole day, not only if the time range starts before that day, and any other event without them if the time range starts exactly with it
 
 ## 3.9.4
 * Add: GitHub Actions dependency audit on pushes to master and a daily schedule

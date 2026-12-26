@@ -394,6 +394,10 @@ type = none
 # Value: none | csv | files
 #type = none
 
+# Sharing API input support
+# Value: json-only | json+form
+#api_input_support = json-only
+
 # Sharing database path for type 'csv'
 #database_path = (filesystem_folder)/collection-db/sharing.csv
 
@@ -609,6 +613,14 @@ Content-Security-Policy = default-src 'self'; object-src 'none'
 # When returning a free-busy report, limit the number of returned
 # occurences per event to prevent DoS attacks.
 #max_freebusy_occurrence = 10000
+
+# When returning an expanded report, limit the size of returned
+# occurences per event to prevent DoS attacks, default: 10 Mbyte.
+#max_expand_occurrence_size = 10000000
+
+# When returning a free-busy report, limit the size of returned
+# occurences per event to prevent DoS attacks, default: 10 Mbyte.
+#max_freebusy_occurrence_size = 10000000
 
 # Days before and after today in the default free-busy view
 # (?view=freebusy). The window is aligned to midnight UTC.

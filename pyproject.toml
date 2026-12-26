@@ -305,7 +305,7 @@ deps = ["pytest", "pytest-playwright", "requests"]
 # Store Playwright browsers inside .tox for better caching
 setenv = { PLAYWRIGHT_BROWSERS_PATH = "{toxworkdir}/.playwright" }
 commands_pre = [["playwright", "install", "chromium"]]
-commands = [["pytest", "integ_tests"]]
+commands = [["pytest", { replace = "posargs", default = ["integ_tests"], extend = true }]]
 
 [tool.tox.env.caldav_compat_test]
 description = "Server: run caldav compatibility tests"
