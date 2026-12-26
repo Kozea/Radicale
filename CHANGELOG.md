@@ -20,6 +20,7 @@
 * Improve: shift content-length check to earlier stage and apply to all (not only internal server)
 * Improve: add options `max_expand_occurrence_size` and `max_freebusy_occurrence_size` with default 10 Mbyte to limit generated responses by size (and not only by number of entries)
 * Fix: a `REPORT` with `expand` and a time-range filter returns an all-day event without `DTEND` or `DURATION` during the whole day, not only if the time range starts before that day, and any other event without them if the time range starts exactly with it
+* Fix: a `REPORT` with `expand` no longer fails with "can't compare offset-naive and offset-aware datetimes" if the calendar has a recurring event without timezone (floating time). Its times count as UTC to find the occurrences, as for the time-range filter, and are returned without timezone. This also applies to an overwritten recurrence without timezone, whose times were taken as local time of the server and returned in UTC
 
 ## 3.9.4
 * Add: GitHub Actions dependency audit on pushes to master and a daily schedule
