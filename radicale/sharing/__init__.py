@@ -34,6 +34,8 @@ from radicale.log import logger
 
 INTERNAL_TYPES: Sequence[str] = ("csv", "files", "none")
 
+API_INPUT_SUPPORT: Sequence[str] = ("json-only", "json+form")
+
 DB_FIELDS_V1: Sequence[str] = ('ShareType', 'PathOrToken', 'PathMapped', 'Conversion', 'Owner', 'User', 'Permissions', 'EnabledByOwner', 'EnabledByUser', 'HiddenByOwner', 'HiddenByUser', 'TimestampCreated', 'TimestampUpdated', 'Properties', 'Actions')
 # ShareType:        <token|map>
 # PathOrToken:      <path|token> [PrimaryKey]
@@ -288,7 +290,9 @@ class BaseSharing:
         self.conversion_bday_alarm_trigger_template = configuration.get("sharing", "conversion_bday_alarm_trigger_template")
         self.conversion_bday_categories = configuration.get("sharing", "conversion_bday_categories")
         self.conversion_bday_age_max = configuration.get("sharing", "conversion_bday_age_max")
+        self.api_input_support = configuration.get("sharing", "api_input_support")
 
+        logger.info("sharing.api_input_support: %s", self.api_input_support)
         logger.info("sharing.collection_by_map  : %s", self.sharing_collection_by_map)
         logger.info("sharing.collection_by_token: %s", self.sharing_collection_by_token)
         logger.info("sharing.permit_create_token: %s", self.permit_create_token)
@@ -905,6 +909,10 @@ class BaseSharing:
             if logger.isEnabledFor(logging.DEBUG):
                 logger.trace("%s (json): %r", api_info, str(request_data))
         elif 'application/x-www-form-urlencoded' in content_type:
+            if self.api_input_support != "json+form":
+                logger.warning("Content-type %r not permitted by option 'api_input_support=%s'", content_type, self.api_input_support)
+                return httputils.bad_request("Content-type not supported")
+
             input_format = "form"
             output_format = "plain"  # default
             request_parsed = parse_qs(request_body, keep_blank_values=True)

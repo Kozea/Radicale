@@ -394,6 +394,10 @@ type = none
 # Value: none | csv | files
 #type = none
 
+# Sharing API input support
+# Value: json-only | json+form
+#api_input_support = json-only
+
 # Sharing database path for type 'csv'
 #database_path = (filesystem_folder)/collection-db/sharing.csv
 
