@@ -77,7 +77,7 @@ def test_edit_button_hidden_when_no_proppatch_permission(
     resp = req.post(
         f"{radicale_server_no_overlay}/.sharing/v1/map/create",
         auth=(config.admin_username, "admi$pass#word"),
-        data={
+        json={
             "PathMapped": path_mapped,
             "PathOrToken": f"/{config.admin_username}/bday/",
             "User": config.admin_username,
@@ -89,12 +89,12 @@ def test_edit_button_hidden_when_no_proppatch_permission(
     req.post(
         f"{radicale_server_no_overlay}/.sharing/v1/map/enable",
         auth=(config.admin_username, "admi$pass#word"),
-        data={"PathOrToken": f"/{config.admin_username}/bday/"},
+        json={"PathOrToken": f"/{config.admin_username}/bday/"},
     )
     req.post(
         f"{radicale_server_no_overlay}/.sharing/v1/map/unhide",
         auth=(config.admin_username, "admi$pass#word"),
-        data={"PathOrToken": f"/{config.admin_username}/bday/"},
+        json={"PathOrToken": f"/{config.admin_username}/bday/"},
     )
 
     # Refresh collection list
