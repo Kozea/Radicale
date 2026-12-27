@@ -732,6 +732,80 @@ Reason for problems can be
  - problematic file/directory permissions
  - command is not fond or cannot be executed or argument problem
 
+### Backup, Restore, and Migration
+
+Calendars, address books, and their configuration can be copied to another
+directory or host. The steps below describe what to save and how to bring it
+back safely.
+
+#### What to back up
+
+Back up the storage folder (`[storage] filesystem_folder`, default
+`/var/lib/radicale/collections`) as a whole, including the
+`.Radicale.props` files in each collection folder and, when collection
+sharing is enabled, the sharing database (`[sharing] database_path`, default
+`(filesystem_folder)/collection-db/sharing.csv` or
+`(filesystem_folder)/collection-db/files`).
+
+Also back up the configuration (`/etc/radicale/config`, or `./config` for the
+Docker image), the htpasswd file (or the `.env` file holding `RADICALE_USERS`
+for Docker Compose), and any dedicated cache folder configured with
+`filesystem_cache_folder`.
+
+The following transient or regenerable paths do not need to be archived:
+
+* `.Radicale.lock`
+* `.Radicale.cache` inside collections and a separate `filesystem_cache_folder`
+* `.Radicale.tmp-*`
+
+#### Taking a consistent snapshot
+
+Either stop Radicale (or the container) before copying the files, or hold a
+shared lock on the storage while archiving. The storage is always locked with
+exclusive access while the `hook` runs.
+
+```bash
+su -l -s /bin/bash radicale
+flock --shared /var/lib/radicale/collections/.Radicale.lock \
+  tar -czf /tmp/radicale-backup.tar.gz -C /var/lib/radicale collections
+```
+
+#### Restoring and migrating to a new host
+
+1. Stop Radicale on the old host and perform a final backup as described
+   above.
+2. Install Radicale and restore the configuration, users file, and storage
+   folder on the new host.
+3. Make sure ownership and permissions match the user Radicale runs as. For
+   native installs this is usually `radicale:radicale` with
+   `chmod -R o=` on the storage folder.
+
+   ```bash
+   chown -R radicale:radicale /var/lib/radicale/collections
+   chmod -R o= /var/lib/radicale/collections
+   ```
+
+   The official container image runs as user `radicale` (UID 1000, GID 1000).
+   When restoring an archive as `root`, extract it with `tar -p` or fix
+   ownership afterwards, including `./data` and any cache folder:
+
+   ```bash
+   chown -R 1000:1000 ./data
+   ```
+
+4. Verify the restored data before clients sync again:
+
+   ```bash
+   radicale --verify-storage
+   radicale --verify-sharing
+   ```
+
+   `--verify-sharing` is only needed when collection sharing is enabled
+   (`>= 3.7.0`).
+5. Start Radicale on the new host and update DNS or client URLs. Clients
+   should keep using the same user names and collection paths so their
+   existing synchronization state stays valid.
+
 ## Documentation
 
 ### Options
