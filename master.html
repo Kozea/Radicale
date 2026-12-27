@@ -183,6 +183,15 @@ with the WSGI server</a></li>
 </ul></li>
 <li class="level3"><a href="#versioning-collections-with-git" id="toc-versioning-collections-with-git">Versioning collections with
 Git</a></li>
+<li class="level3"><a href="#backup-restore-and-migration" id="toc-backup-restore-and-migration">Backup, Restore, and Migration</a>
+<ul>
+<li class="level4"><a href="#what-to-back-up" id="toc-what-to-back-up">What to back
+up</a></li>
+<li class="level4"><a href="#taking-a-consistent-snapshot" id="toc-taking-a-consistent-snapshot">Taking a consistent
+snapshot</a></li>
+<li class="level4"><a href="#restoring-and-migrating-to-a-new-host" id="toc-restoring-and-migrating-to-a-new-host">Restoring and migrating
+to a new host</a></li>
+</ul></li>
 </ul></li>
 <li class="level2"><a href="#documentation-1" id="toc-documentation-1">Documentation</a>
 <ul>
@@ -909,6 +918,71 @@ logging</a>.</p>
 <li>command is not fond or cannot be executed or argument problem</li>
 </ul>
 </section>
+<section class="level3" id="backup-restore-and-migration">
+<h3>Backup, Restore, and Migration <a class="headerlink" href="#backup-restore-and-migration">&para;</a></h3>
+<p>Calendars, address books, and their configuration can be copied to
+another directory or host. The steps below describe what to save and how
+to bring it back safely.</p>
+<section class="level4" id="what-to-back-up">
+<h4>What to back up <a class="headerlink" href="#what-to-back-up">&para;</a></h4>
+<p>Back up the storage folder (<code>[storage] filesystem_folder</code>,
+default <code>/var/lib/radicale/collections</code>) as a whole,
+including the <code>.Radicale.props</code> files in each collection
+folder and, when collection sharing is enabled, the sharing database
+(<code>[sharing] database_path</code>, default
+<code>(filesystem_folder)/collection-db/sharing.csv</code> or
+<code>(filesystem_folder)/collection-db/files</code>).</p>
+<p>Also back up the configuration (<code>/etc/radicale/config</code>, or
+<code>./config</code> for the Docker image), the htpasswd file (or the
+<code>.env</code> file holding <code>RADICALE_USERS</code> for Docker
+Compose), and any dedicated cache folder configured with
+<code>filesystem_cache_folder</code>.</p>
+<p>The following transient or regenerable paths do not need to be
+archived:</p>
+<ul>
+<li><code>.Radicale.lock</code></li>
+<li><code>.Radicale.cache</code> inside collections and a separate
+<code>filesystem_cache_folder</code></li>
+<li><code>.Radicale.tmp-*</code></li>
+</ul>
+</section>
+<section class="level4" id="taking-a-consistent-snapshot">
+<h4>Taking a consistent snapshot <a class="headerlink" href="#taking-a-consistent-snapshot">&para;</a></h4>
+<p>Either stop Radicale (or the container) before copying the files, or
+hold a shared lock on the storage while archiving. The storage is always
+locked with exclusive access while the <code>hook</code> runs.</p>
+<div class="sourceCode" id="cb40"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb40-1"><a aria-hidden="true" href="#cb40-1" tabindex="-1"></a><span class="fu">su</span> <span class="at">-l</span> <span class="at">-s</span> /bin/bash radicale</span>
+<span id="cb40-2"><a aria-hidden="true" href="#cb40-2" tabindex="-1"></a><span class="ex">flock</span> <span class="at">--shared</span> /var/lib/radicale/collections/.Radicale.lock <span class="dt">\</span></span>
+<span id="cb40-3"><a aria-hidden="true" href="#cb40-3" tabindex="-1"></a>  tar <span class="at">-czf</span> /tmp/radicale-backup.tar.gz <span class="at">-C</span> /var/lib/radicale collections</span></code></pre></div>
+</section>
+<section class="level4" id="restoring-and-migrating-to-a-new-host">
+<h4>Restoring and migrating to a new host <a class="headerlink" href="#restoring-and-migrating-to-a-new-host">&para;</a></h4>
+<ol type="1">
+<li><p>Stop Radicale on the old host and perform a final backup as
+described above.</p></li>
+<li><p>Install Radicale and restore the configuration, users file, and
+storage folder on the new host.</p></li>
+<li><p>Make sure ownership and permissions match the user Radicale runs
+as. For native installs this is usually <code>radicale:radicale</code>
+with <code>chmod -R o=</code> on the storage folder.</p>
+<div class="sourceCode" id="cb41"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb41-1"><a aria-hidden="true" href="#cb41-1" tabindex="-1"></a><span class="fu">chown</span> <span class="at">-R</span> radicale:radicale /var/lib/radicale/collections</span>
+<span id="cb41-2"><a aria-hidden="true" href="#cb41-2" tabindex="-1"></a><span class="fu">chmod</span> <span class="at">-R</span> o= /var/lib/radicale/collections</span></code></pre></div>
+<p>The official container image runs as user <code>radicale</code> (UID
+1000, GID 1000). When restoring an archive as <code>root</code>, extract
+it with <code>tar -p</code> or fix ownership afterwards, including
+<code>./data</code> and any cache folder:</p>
+<div class="sourceCode" id="cb42"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb42-1"><a aria-hidden="true" href="#cb42-1" tabindex="-1"></a><span class="fu">chown</span> <span class="at">-R</span> 1000:1000 ./data</span></code></pre></div></li>
+<li><p>Verify the restored data before clients sync again:</p>
+<div class="sourceCode" id="cb43"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb43-1"><a aria-hidden="true" href="#cb43-1" tabindex="-1"></a><span class="ex">radicale</span> <span class="at">--verify-storage</span></span>
+<span id="cb43-2"><a aria-hidden="true" href="#cb43-2" tabindex="-1"></a><span class="ex">radicale</span> <span class="at">--verify-sharing</span></span></code></pre></div>
+<p><code>--verify-sharing</code> is only needed when collection sharing
+is enabled (<code>&gt;= 3.7.0</code>).</p></li>
+<li><p>Start Radicale on the new host and update DNS or client URLs.
+Clients should keep using the same user names and collection paths so
+their existing synchronization state stays valid.</p></li>
+</ol>
+</section>
+</section>
 </section>
 <section class="level2" id="documentation-1">
 <h2>Documentation <a class="headerlink" href="#documentation-1">&para;</a></h2>
@@ -962,17 +1036,17 @@ line arguments.</p>
 grouped into sections with section headers enclosed in brackets. They
 are read as UTF-8 (a leading BOM is ignored).</p>
 <p>An example configuration file looks like:</p>
-<div class="sourceCode" id="cb41"><pre class="sourceCode ini"><code class="sourceCode ini"><span id="cb41-1"><a aria-hidden="true" href="#cb41-1" tabindex="-1"></a><span class="kw">[server]</span></span>
-<span id="cb41-2"><a aria-hidden="true" href="#cb41-2" tabindex="-1"></a><span class="co"># Bind all addresses</span></span>
-<span id="cb41-3"><a aria-hidden="true" href="#cb41-3" tabindex="-1"></a><span class="dt">hosts </span><span class="ot">=</span><span class="st"> 0.0.0.0:5232, [::]:5232</span></span>
-<span id="cb41-4"><a aria-hidden="true" href="#cb41-4" tabindex="-1"></a></span>
-<span id="cb41-5"><a aria-hidden="true" href="#cb41-5" tabindex="-1"></a><span class="kw">[auth]</span></span>
-<span id="cb41-6"><a aria-hidden="true" href="#cb41-6" tabindex="-1"></a><span class="dt">type </span><span class="ot">=</span><span class="st"> htpasswd</span></span>
-<span id="cb41-7"><a aria-hidden="true" href="#cb41-7" tabindex="-1"></a><span class="dt">htpasswd_filename </span><span class="ot">=</span><span class="st"> ~/.config/radicale/users</span></span>
-<span id="cb41-8"><a aria-hidden="true" href="#cb41-8" tabindex="-1"></a><span class="dt">htpasswd_encryption </span><span class="ot">=</span><span class="st"> autodetect</span></span>
-<span id="cb41-9"><a aria-hidden="true" href="#cb41-9" tabindex="-1"></a></span>
-<span id="cb41-10"><a aria-hidden="true" href="#cb41-10" tabindex="-1"></a><span class="kw">[storage]</span></span>
-<span id="cb41-11"><a aria-hidden="true" href="#cb41-11" tabindex="-1"></a><span class="dt">filesystem_folder </span><span class="ot">=</span><span class="st"> ~/.var/lib/radicale/collections</span></span></code></pre></div>
+<div class="sourceCode" id="cb45"><pre class="sourceCode ini"><code class="sourceCode ini"><span id="cb45-1"><a aria-hidden="true" href="#cb45-1" tabindex="-1"></a><span class="kw">[server]</span></span>
+<span id="cb45-2"><a aria-hidden="true" href="#cb45-2" tabindex="-1"></a><span class="co"># Bind all addresses</span></span>
+<span id="cb45-3"><a aria-hidden="true" href="#cb45-3" tabindex="-1"></a><span class="dt">hosts </span><span class="ot">=</span><span class="st"> 0.0.0.0:5232, [::]:5232</span></span>
+<span id="cb45-4"><a aria-hidden="true" href="#cb45-4" tabindex="-1"></a></span>
+<span id="cb45-5"><a aria-hidden="true" href="#cb45-5" tabindex="-1"></a><span class="kw">[auth]</span></span>
+<span id="cb45-6"><a aria-hidden="true" href="#cb45-6" tabindex="-1"></a><span class="dt">type </span><span class="ot">=</span><span class="st"> htpasswd</span></span>
+<span id="cb45-7"><a aria-hidden="true" href="#cb45-7" tabindex="-1"></a><span class="dt">htpasswd_filename </span><span class="ot">=</span><span class="st"> ~/.config/radicale/users</span></span>
+<span id="cb45-8"><a aria-hidden="true" href="#cb45-8" tabindex="-1"></a><span class="dt">htpasswd_encryption </span><span class="ot">=</span><span class="st"> autodetect</span></span>
+<span id="cb45-9"><a aria-hidden="true" href="#cb45-9" tabindex="-1"></a></span>
+<span id="cb45-10"><a aria-hidden="true" href="#cb45-10" tabindex="-1"></a><span class="kw">[storage]</span></span>
+<span id="cb45-11"><a aria-hidden="true" href="#cb45-11" tabindex="-1"></a><span class="dt">filesystem_folder </span><span class="ot">=</span><span class="st"> ~/.var/lib/radicale/collections</span></span></code></pre></div>
 <p>Radicale tries to load configuration files from
 <code>/etc/radicale/config</code> and
 <code>~/.config/radicale/config</code>. Custom paths can be specified
@@ -983,27 +1057,27 @@ configuration files can be separated by <code>:</code> (resp.
 optional.</p>
 <p>The same example configuration via command line arguments looks
 like:</p>
-<div class="sourceCode" id="cb42"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb42-1"><a aria-hidden="true" href="#cb42-1" tabindex="-1"></a><span class="ex">python3</span> <span class="at">-m</span> radicale <span class="at">--server-hosts</span> 0.0.0.0:5232,<span class="pp">[</span><span class="ss">::</span><span class="pp">]</span>:5232 <span class="dt">\</span></span>
-<span id="cb42-2"><a aria-hidden="true" href="#cb42-2" tabindex="-1"></a>        <span class="at">--auth-type</span> htpasswd <span class="at">--auth-htpasswd-filename</span> ~/.config/radicale/users <span class="dt">\</span></span>
-<span id="cb42-3"><a aria-hidden="true" href="#cb42-3" tabindex="-1"></a>        <span class="at">--auth-htpasswd-encryption</span> autodetect</span></code></pre></div>
+<div class="sourceCode" id="cb46"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb46-1"><a aria-hidden="true" href="#cb46-1" tabindex="-1"></a><span class="ex">python3</span> <span class="at">-m</span> radicale <span class="at">--server-hosts</span> 0.0.0.0:5232,<span class="pp">[</span><span class="ss">::</span><span class="pp">]</span>:5232 <span class="dt">\</span></span>
+<span id="cb46-2"><a aria-hidden="true" href="#cb46-2" tabindex="-1"></a>        <span class="at">--auth-type</span> htpasswd <span class="at">--auth-htpasswd-filename</span> ~/.config/radicale/users <span class="dt">\</span></span>
+<span id="cb46-3"><a aria-hidden="true" href="#cb46-3" tabindex="-1"></a>        <span class="at">--auth-htpasswd-encryption</span> autodetect</span></code></pre></div>
 <p>Add the argument <code>--config ""</code> to stop Radicale from
 loading the default configuration files. Run
 <code>python3 -m radicale --help</code> for more information.</p>
 <p>You can also use command-line options in startup scripts as shown in
 the following examples:</p>
-<div class="sourceCode" id="cb43"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb43-1"><a aria-hidden="true" href="#cb43-1" tabindex="-1"></a><span class="co">## simple variable containing multiple options</span></span>
-<span id="cb43-2"><a aria-hidden="true" href="#cb43-2" tabindex="-1"></a><span class="va">RADICALE_OPTIONS</span><span class="op">=</span><span class="st">"--logging-level=debug --config=/etc/radicale/config --logging-request-header-on-debug --logging-rights-rule-doesnt-match-on-debug"</span></span>
-<span id="cb43-3"><a aria-hidden="true" href="#cb43-3" tabindex="-1"></a><span class="ex">/usr/bin/radicale</span> <span class="va">$RADICALE_OPTIONS</span></span>
-<span id="cb43-4"><a aria-hidden="true" href="#cb43-4" tabindex="-1"></a></span>
-<span id="cb43-5"><a aria-hidden="true" href="#cb43-5" tabindex="-1"></a><span class="co">## variable as array method #1</span></span>
-<span id="cb43-6"><a aria-hidden="true" href="#cb43-6" tabindex="-1"></a><span class="va">RADICALE_OPTIONS</span><span class="op">=</span><span class="va">(</span><span class="st">"--logging-level=debug"</span> <span class="st">"--config=/etc/radicale/config"</span> <span class="st">"--logging-request-header-on-debug"</span> <span class="st">"--logging-rights-rule-doesnt-match-on-debug"</span><span class="va">)</span></span>
-<span id="cb43-7"><a aria-hidden="true" href="#cb43-7" tabindex="-1"></a><span class="ex">/usr/bin/radicale</span> <span class="va">${RADICALE_OPTIONS</span><span class="op">[@]</span><span class="va">}</span></span>
-<span id="cb43-8"><a aria-hidden="true" href="#cb43-8" tabindex="-1"></a></span>
-<span id="cb43-9"><a aria-hidden="true" href="#cb43-9" tabindex="-1"></a><span class="co">## variable as array method #2</span></span>
-<span id="cb43-10"><a aria-hidden="true" href="#cb43-10" tabindex="-1"></a><span class="va">RADICALE_OPTIONS</span><span class="op">=</span><span class="va">()</span></span>
-<span id="cb43-11"><a aria-hidden="true" href="#cb43-11" tabindex="-1"></a><span class="va">RADICALE_OPTIONS</span><span class="op">+=</span><span class="va">(</span><span class="st">"--logging-level=debug"</span><span class="va">)</span></span>
-<span id="cb43-12"><a aria-hidden="true" href="#cb43-12" tabindex="-1"></a><span class="va">RADICALE_OPTIONS</span><span class="op">+=</span><span class="va">(</span><span class="st">"--config=/etc/radicale/config"</span><span class="va">)</span></span>
-<span id="cb43-13"><a aria-hidden="true" href="#cb43-13" tabindex="-1"></a><span class="ex">/usr/bin/radicale</span> <span class="va">${RADICALE_OPTIONS</span><span class="op">[@]</span><span class="va">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb47"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb47-1"><a aria-hidden="true" href="#cb47-1" tabindex="-1"></a><span class="co">## simple variable containing multiple options</span></span>
+<span id="cb47-2"><a aria-hidden="true" href="#cb47-2" tabindex="-1"></a><span class="va">RADICALE_OPTIONS</span><span class="op">=</span><span class="st">"--logging-level=debug --config=/etc/radicale/config --logging-request-header-on-debug --logging-rights-rule-doesnt-match-on-debug"</span></span>
+<span id="cb47-3"><a aria-hidden="true" href="#cb47-3" tabindex="-1"></a><span class="ex">/usr/bin/radicale</span> <span class="va">$RADICALE_OPTIONS</span></span>
+<span id="cb47-4"><a aria-hidden="true" href="#cb47-4" tabindex="-1"></a></span>
+<span id="cb47-5"><a aria-hidden="true" href="#cb47-5" tabindex="-1"></a><span class="co">## variable as array method #1</span></span>
+<span id="cb47-6"><a aria-hidden="true" href="#cb47-6" tabindex="-1"></a><span class="va">RADICALE_OPTIONS</span><span class="op">=</span><span class="va">(</span><span class="st">"--logging-level=debug"</span> <span class="st">"--config=/etc/radicale/config"</span> <span class="st">"--logging-request-header-on-debug"</span> <span class="st">"--logging-rights-rule-doesnt-match-on-debug"</span><span class="va">)</span></span>
+<span id="cb47-7"><a aria-hidden="true" href="#cb47-7" tabindex="-1"></a><span class="ex">/usr/bin/radicale</span> <span class="va">${RADICALE_OPTIONS</span><span class="op">[@]</span><span class="va">}</span></span>
+<span id="cb47-8"><a aria-hidden="true" href="#cb47-8" tabindex="-1"></a></span>
+<span id="cb47-9"><a aria-hidden="true" href="#cb47-9" tabindex="-1"></a><span class="co">## variable as array method #2</span></span>
+<span id="cb47-10"><a aria-hidden="true" href="#cb47-10" tabindex="-1"></a><span class="va">RADICALE_OPTIONS</span><span class="op">=</span><span class="va">()</span></span>
+<span id="cb47-11"><a aria-hidden="true" href="#cb47-11" tabindex="-1"></a><span class="va">RADICALE_OPTIONS</span><span class="op">+=</span><span class="va">(</span><span class="st">"--logging-level=debug"</span><span class="va">)</span></span>
+<span id="cb47-12"><a aria-hidden="true" href="#cb47-12" tabindex="-1"></a><span class="va">RADICALE_OPTIONS</span><span class="op">+=</span><span class="va">(</span><span class="st">"--config=/etc/radicale/config"</span><span class="va">)</span></span>
+<span id="cb47-13"><a aria-hidden="true" href="#cb47-13" tabindex="-1"></a><span class="ex">/usr/bin/radicale</span> <span class="va">${RADICALE_OPTIONS</span><span class="op">[@]</span><span class="va">}</span></span></code></pre></div>
 <p>The following describes all configuration sections and options.</p>
 <section class="level4" id="server">
 <h4>[server] <a class="headerlink" href="#server">&para;</a></h4>
@@ -1066,13 +1140,13 @@ the server, while the built-in one logs it and serves the others.</p>
 <p>Note: while server type <code>builtin</code> has internal support for
 handling IPv4 and IPv6 binding separate, <code>hypercorn</code> hasn't
 as of now. Following config runs into error message</p>
-<div class="sourceCode" id="cb44"><pre class="sourceCode ini"><code class="sourceCode ini"><span id="cb44-1"><a aria-hidden="true" href="#cb44-1" tabindex="-1"></a><span class="kw">[server]</span></span>
-<span id="cb44-2"><a aria-hidden="true" href="#cb44-2" tabindex="-1"></a><span class="dt">type </span><span class="ot">=</span><span class="st"> hypercorn</span></span>
-<span id="cb44-3"><a aria-hidden="true" href="#cb44-3" tabindex="-1"></a><span class="dt">hosts </span><span class="ot">=</span><span class="st"> [::]:5232,0.0.0.0:5232</span></span></code></pre></div>
+<div class="sourceCode" id="cb48"><pre class="sourceCode ini"><code class="sourceCode ini"><span id="cb48-1"><a aria-hidden="true" href="#cb48-1" tabindex="-1"></a><span class="kw">[server]</span></span>
+<span id="cb48-2"><a aria-hidden="true" href="#cb48-2" tabindex="-1"></a><span class="dt">type </span><span class="ot">=</span><span class="st"> hypercorn</span></span>
+<span id="cb48-3"><a aria-hidden="true" href="#cb48-3" tabindex="-1"></a><span class="dt">hosts </span><span class="ot">=</span><span class="st"> [::]:5232,0.0.0.0:5232</span></span></code></pre></div>
 <p>while having (here OS Linux):</p>
-<div class="sourceCode" id="cb45"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb45-1"><a aria-hidden="true" href="#cb45-1" tabindex="-1"></a><span class="co"># Sysctl status:</span></span>
-<span id="cb45-2"><a aria-hidden="true" href="#cb45-2" tabindex="-1"></a><span class="ex">sysctl</span> net.ipv6.bindv6only</span>
-<span id="cb45-3"><a aria-hidden="true" href="#cb45-3" tabindex="-1"></a><span class="ex">net.ipv6.bindv6only</span> = 0</span></code></pre></div>
+<div class="sourceCode" id="cb49"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb49-1"><a aria-hidden="true" href="#cb49-1" tabindex="-1"></a><span class="co"># Sysctl status:</span></span>
+<span id="cb49-2"><a aria-hidden="true" href="#cb49-2" tabindex="-1"></a><span class="ex">sysctl</span> net.ipv6.bindv6only</span>
+<span id="cb49-3"><a aria-hidden="true" href="#cb49-3" tabindex="-1"></a><span class="ex">net.ipv6.bindv6only</span> = 0</span></code></pre></div>
 <p>Solutions:</p>
 <ul>
 <li>reduce <code>hosts</code> config to IPv4 or IPv6 only</li>
@@ -1659,8 +1733,8 @@ successful authentication.</p>
 still have consolidated usernames, e.g. to allow users to login using
 mail addresses as an alternative to <em>cn</em> and finally map to
 <em>uid</em>, simply set (example):</p>
-<div class="sourceCode" id="cb47"><pre class="sourceCode ini"><code class="sourceCode ini"><span id="cb47-1"><a aria-hidden="true" href="#cb47-1" tabindex="-1"></a><span class="dt">ldap_filter </span><span class="ot">=</span><span class="st"> (&(objectClass=inetOrgPerson)(uidNumber&gt;=1000)(|(cn={0})(*mail*={0})))</span></span>
-<span id="cb47-2"><a aria-hidden="true" href="#cb47-2" tabindex="-1"></a><span class="dt">ldap_user_attribute </span><span class="ot">=</span><span class="st"> uid</span></span></code></pre></div>
+<div class="sourceCode" id="cb51"><pre class="sourceCode ini"><code class="sourceCode ini"><span id="cb51-1"><a aria-hidden="true" href="#cb51-1" tabindex="-1"></a><span class="dt">ldap_filter </span><span class="ot">=</span><span class="st"> (&(objectClass=inetOrgPerson)(uidNumber&gt;=1000)(|(cn={0})(*mail*={0})))</span></span>
+<span id="cb51-2"><a aria-hidden="true" href="#cb51-2" tabindex="-1"></a><span class="dt">ldap_user_attribute </span><span class="ot">=</span><span class="st"> uid</span></span></code></pre></div>
 <p>Even for simple filter setups, it is recommended to set it in order
 to get usernames exactly as they are stored in LDAP and to avoid
 inconsistencies in the upper-/lower-case spelling of the login
@@ -2182,17 +2256,17 @@ MOVE request) <em>(&gt;= 3.5.5)</em></li>
 <h5>predefined_collections <a class="headerlink" href="#predefined_collections">&para;</a></h5>
 <p>Create predefined user collections.</p>
 <p>Example:</p>
-<div class="sourceCode" id="cb49"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb49-1"><a aria-hidden="true" href="#cb49-1" tabindex="-1"></a><span class="fu">{</span></span>
-<span id="cb49-2"><a aria-hidden="true" href="#cb49-2" tabindex="-1"></a>  <span class="dt">"def-addressbook"</span><span class="fu">:</span> <span class="fu">{</span></span>
-<span id="cb49-3"><a aria-hidden="true" href="#cb49-3" tabindex="-1"></a>     <span class="dt">"D:displayname"</span><span class="fu">:</span> <span class="st">"Personal Address Book"</span><span class="fu">,</span></span>
-<span id="cb49-4"><a aria-hidden="true" href="#cb49-4" tabindex="-1"></a>     <span class="dt">"tag"</span><span class="fu">:</span> <span class="st">"VADDRESSBOOK"</span></span>
-<span id="cb49-5"><a aria-hidden="true" href="#cb49-5" tabindex="-1"></a>  <span class="fu">},</span></span>
-<span id="cb49-6"><a aria-hidden="true" href="#cb49-6" tabindex="-1"></a>  <span class="dt">"def-calendar"</span><span class="fu">:</span> <span class="fu">{</span></span>
-<span id="cb49-7"><a aria-hidden="true" href="#cb49-7" tabindex="-1"></a>     <span class="dt">"C:supported-calendar-component-set"</span><span class="fu">:</span> <span class="st">"VEVENT,VJOURNAL,VTODO"</span><span class="fu">,</span></span>
-<span id="cb49-8"><a aria-hidden="true" href="#cb49-8" tabindex="-1"></a>     <span class="dt">"D:displayname"</span><span class="fu">:</span> <span class="st">"Personal Calendar"</span><span class="fu">,</span></span>
-<span id="cb49-9"><a aria-hidden="true" href="#cb49-9" tabindex="-1"></a>     <span class="dt">"tag"</span><span class="fu">:</span> <span class="st">"VCALENDAR"</span></span>
-<span id="cb49-10"><a aria-hidden="true" href="#cb49-10" tabindex="-1"></a>  <span class="fu">}</span></span>
-<span id="cb49-11"><a aria-hidden="true" href="#cb49-11" tabindex="-1"></a><span class="fu">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb53"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb53-1"><a aria-hidden="true" href="#cb53-1" tabindex="-1"></a><span class="fu">{</span></span>
+<span id="cb53-2"><a aria-hidden="true" href="#cb53-2" tabindex="-1"></a>  <span class="dt">"def-addressbook"</span><span class="fu">:</span> <span class="fu">{</span></span>
+<span id="cb53-3"><a aria-hidden="true" href="#cb53-3" tabindex="-1"></a>     <span class="dt">"D:displayname"</span><span class="fu">:</span> <span class="st">"Personal Address Book"</span><span class="fu">,</span></span>
+<span id="cb53-4"><a aria-hidden="true" href="#cb53-4" tabindex="-1"></a>     <span class="dt">"tag"</span><span class="fu">:</span> <span class="st">"VADDRESSBOOK"</span></span>
+<span id="cb53-5"><a aria-hidden="true" href="#cb53-5" tabindex="-1"></a>  <span class="fu">},</span></span>
+<span id="cb53-6"><a aria-hidden="true" href="#cb53-6" tabindex="-1"></a>  <span class="dt">"def-calendar"</span><span class="fu">:</span> <span class="fu">{</span></span>
+<span id="cb53-7"><a aria-hidden="true" href="#cb53-7" tabindex="-1"></a>     <span class="dt">"C:supported-calendar-component-set"</span><span class="fu">:</span> <span class="st">"VEVENT,VJOURNAL,VTODO"</span><span class="fu">,</span></span>
+<span id="cb53-8"><a aria-hidden="true" href="#cb53-8" tabindex="-1"></a>     <span class="dt">"D:displayname"</span><span class="fu">:</span> <span class="st">"Personal Calendar"</span><span class="fu">,</span></span>
+<span id="cb53-9"><a aria-hidden="true" href="#cb53-9" tabindex="-1"></a>     <span class="dt">"tag"</span><span class="fu">:</span> <span class="st">"VCALENDAR"</span></span>
+<span id="cb53-10"><a aria-hidden="true" href="#cb53-10" tabindex="-1"></a>  <span class="fu">}</span></span>
+<span id="cb53-11"><a aria-hidden="true" href="#cb53-11" tabindex="-1"></a><span class="fu">}</span></span></code></pre></div>
 <p>Default: (unset)</p>
 </section>
 </section>
@@ -2421,10 +2495,10 @@ request, not active on idle systems</p>
 <p>This section can be used to specify additional HTTP headers that will
 be sent to clients.</p>
 <p>An example to relax the same-origin policy:</p>
-<div class="sourceCode" id="cb50"><pre class="sourceCode ini"><code class="sourceCode ini"><span id="cb50-1"><a aria-hidden="true" href="#cb50-1" tabindex="-1"></a><span class="dt">Access-Control-Allow-Origin </span><span class="ot">=</span><span class="st"> *</span></span></code></pre></div>
+<div class="sourceCode" id="cb54"><pre class="sourceCode ini"><code class="sourceCode ini"><span id="cb54-1"><a aria-hidden="true" href="#cb54-1" tabindex="-1"></a><span class="dt">Access-Control-Allow-Origin </span><span class="ot">=</span><span class="st"> *</span></span></code></pre></div>
 <p>An example to set CSP to disallow execution of unknown
 javascript:</p>
-<div class="sourceCode" id="cb51"><pre class="sourceCode ini"><code class="sourceCode ini"><span id="cb51-1"><a aria-hidden="true" href="#cb51-1" tabindex="-1"></a><span class="dt">Content-Security-Policy </span><span class="ot">=</span><span class="st"> default-src 'self'; object-src 'none'</span></span></code></pre></div>
+<div class="sourceCode" id="cb55"><pre class="sourceCode ini"><code class="sourceCode ini"><span id="cb55-1"><a aria-hidden="true" href="#cb55-1" tabindex="-1"></a><span class="dt">Content-Security-Policy </span><span class="ot">=</span><span class="st"> default-src 'self'; object-src 'none'</span></span></code></pre></div>
 </section>
 <section class="level4" id="hook-1">
 <h4>[hook] <a class="headerlink" href="#hook-1">&para;</a></h4>
@@ -2579,7 +2653,7 @@ failure.</p>
 <p>Ordered mapping from authenticated Radicale username regular
 expressions to organizer email address templates, used to authorize
 outgoing iTIP messages. Supply a valid JSON object, for example:</p>
-<div class="sourceCode" id="cb52"><pre class="sourceCode ini"><code class="sourceCode ini"><span id="cb52-1"><a aria-hidden="true" href="#cb52-1" tabindex="-1"></a><span class="dt">itip_owner_map </span><span class="ot">=</span><span class="st"> {"alice": "alice@example.com", "bob": "bob@example.com"}</span></span></code></pre></div>
+<div class="sourceCode" id="cb56"><pre class="sourceCode ini"><code class="sourceCode ini"><span id="cb56-1"><a aria-hidden="true" href="#cb56-1" tabindex="-1"></a><span class="dt">itip_owner_map </span><span class="ot">=</span><span class="st"> {"alice": "alice@example.com", "bob": "bob@example.com"}</span></span></code></pre></div>
 <p>Patterns are matched case-insensitively against the
 <strong>whole</strong> username (implicit <code>^</code> and
 <code>$</code>, including for alternatives). The first matching rule
@@ -2594,18 +2668,18 @@ rules supply ownership, principal addresses, and, when enabled,
 <code>itip_owner_reply_to</code>.</p>
 <p>Examples when the authenticated username still contains its
 domain:</p>
-<div class="sourceCode" id="cb53"><pre class="sourceCode ini"><code class="sourceCode ini"><span id="cb53-1"><a aria-hidden="true" href="#cb53-1" tabindex="-1"></a><span class="co"># Pass all email usernames through</span></span>
-<span id="cb53-2"><a aria-hidden="true" href="#cb53-2" tabindex="-1"></a><span class="dt">itip_owner_map </span><span class="ot">=</span><span class="st"> {"(.+)@(.+)": "{1}@{2}"}</span></span>
-<span id="cb53-3"><a aria-hidden="true" href="#cb53-3" tabindex="-1"></a><span class="co"># Or allow only selected users</span></span>
-<span id="cb53-4"><a aria-hidden="true" href="#cb53-4" tabindex="-1"></a><span class="dt">itip_owner_map </span><span class="ot">=</span><span class="st"> {"(user1|user2|user3)@(.+)": "{1}@{2}"}</span></span>
-<span id="cb53-5"><a aria-hidden="true" href="#cb53-5" tabindex="-1"></a><span class="co"># Or restrict selected users to one domain (JSON requires doubled backslashes)</span></span>
-<span id="cb53-6"><a aria-hidden="true" href="#cb53-6" tabindex="-1"></a><span class="dt">itip_owner_map </span><span class="ot">=</span><span class="st"> {"(user3|user4)@(otherdomain\\.example)": "{1}@{2}"}</span></span></code></pre></div>
+<div class="sourceCode" id="cb57"><pre class="sourceCode ini"><code class="sourceCode ini"><span id="cb57-1"><a aria-hidden="true" href="#cb57-1" tabindex="-1"></a><span class="co"># Pass all email usernames through</span></span>
+<span id="cb57-2"><a aria-hidden="true" href="#cb57-2" tabindex="-1"></a><span class="dt">itip_owner_map </span><span class="ot">=</span><span class="st"> {"(.+)@(.+)": "{1}@{2}"}</span></span>
+<span id="cb57-3"><a aria-hidden="true" href="#cb57-3" tabindex="-1"></a><span class="co"># Or allow only selected users</span></span>
+<span id="cb57-4"><a aria-hidden="true" href="#cb57-4" tabindex="-1"></a><span class="dt">itip_owner_map </span><span class="ot">=</span><span class="st"> {"(user1|user2|user3)@(.+)": "{1}@{2}"}</span></span>
+<span id="cb57-5"><a aria-hidden="true" href="#cb57-5" tabindex="-1"></a><span class="co"># Or restrict selected users to one domain (JSON requires doubled backslashes)</span></span>
+<span id="cb57-6"><a aria-hidden="true" href="#cb57-6" tabindex="-1"></a><span class="dt">itip_owner_map </span><span class="ot">=</span><span class="st"> {"(user3|user4)@(otherdomain\\.example)": "{1}@{2}"}</span></span></code></pre></div>
 <p>When <code>auth.strip_domain = True</code>, or usernames have no
 domain, append one:</p>
-<div class="sourceCode" id="cb54"><pre class="sourceCode ini"><code class="sourceCode ini"><span id="cb54-1"><a aria-hidden="true" href="#cb54-1" tabindex="-1"></a><span class="co"># All users in one domain</span></span>
-<span id="cb54-2"><a aria-hidden="true" href="#cb54-2" tabindex="-1"></a><span class="dt">itip_owner_map </span><span class="ot">=</span><span class="st"> {"(.+)": "{1}@domain.example"}</span></span>
-<span id="cb54-3"><a aria-hidden="true" href="#cb54-3" tabindex="-1"></a><span class="co"># Or selected users in different domains</span></span>
-<span id="cb54-4"><a aria-hidden="true" href="#cb54-4" tabindex="-1"></a><span class="dt">itip_owner_map </span><span class="ot">=</span><span class="st"> {"(user1|user2)": "{1}@domain.example", "(user3|user4)": "{1}@otherdomain.example"}</span></span></code></pre></div>
+<div class="sourceCode" id="cb58"><pre class="sourceCode ini"><code class="sourceCode ini"><span id="cb58-1"><a aria-hidden="true" href="#cb58-1" tabindex="-1"></a><span class="co"># All users in one domain</span></span>
+<span id="cb58-2"><a aria-hidden="true" href="#cb58-2" tabindex="-1"></a><span class="dt">itip_owner_map </span><span class="ot">=</span><span class="st"> {"(.+)": "{1}@domain.example"}</span></span>
+<span id="cb58-3"><a aria-hidden="true" href="#cb58-3" tabindex="-1"></a><span class="co"># Or selected users in different domains</span></span>
+<span id="cb58-4"><a aria-hidden="true" href="#cb58-4" tabindex="-1"></a><span class="dt">itip_owner_map </span><span class="ot">=</span><span class="st"> {"(user1|user2)": "{1}@domain.example", "(user3|user4)": "{1}@otherdomain.example"}</span></span></code></pre></div>
 <p>Mapping runs after authentication's username normalization; it cannot
 recover a stripped domain. Broad rules authorize every matching
 authenticated user, so use an allowlist if only selected users should
@@ -2635,12 +2709,12 @@ invitations, updates, and cancellations using the authenticated actor's
 explicit entry in <code>itip_owner_map</code>. This option is relevant
 when <code>type = email</code> and <code>itip_enabled = True</code>.</p>
 <p>For example, with the following configuration:</p>
-<div class="sourceCode" id="cb55"><pre class="sourceCode ini"><code class="sourceCode ini"><span id="cb55-1"><a aria-hidden="true" href="#cb55-1" tabindex="-1"></a><span class="kw">[hook]</span></span>
-<span id="cb55-2"><a aria-hidden="true" href="#cb55-2" tabindex="-1"></a><span class="dt">type </span><span class="ot">=</span><span class="st"> email</span></span>
-<span id="cb55-3"><a aria-hidden="true" href="#cb55-3" tabindex="-1"></a><span class="dt">from_email </span><span class="ot">=</span><span class="st"> calendar@example.com</span></span>
-<span id="cb55-4"><a aria-hidden="true" href="#cb55-4" tabindex="-1"></a><span class="dt">itip_enabled </span><span class="ot">=</span><span class="st"> </span><span class="kw">True</span></span>
-<span id="cb55-5"><a aria-hidden="true" href="#cb55-5" tabindex="-1"></a><span class="dt">itip_owner_map </span><span class="ot">=</span><span class="st"> {"alice": "alice@example.com", "bob": "bob@example.com"}</span></span>
-<span id="cb55-6"><a aria-hidden="true" href="#cb55-6" tabindex="-1"></a><span class="dt">itip_owner_reply_to </span><span class="ot">=</span><span class="st"> </span><span class="kw">True</span></span></code></pre></div>
+<div class="sourceCode" id="cb59"><pre class="sourceCode ini"><code class="sourceCode ini"><span id="cb59-1"><a aria-hidden="true" href="#cb59-1" tabindex="-1"></a><span class="kw">[hook]</span></span>
+<span id="cb59-2"><a aria-hidden="true" href="#cb59-2" tabindex="-1"></a><span class="dt">type </span><span class="ot">=</span><span class="st"> email</span></span>
+<span id="cb59-3"><a aria-hidden="true" href="#cb59-3" tabindex="-1"></a><span class="dt">from_email </span><span class="ot">=</span><span class="st"> calendar@example.com</span></span>
+<span id="cb59-4"><a aria-hidden="true" href="#cb59-4" tabindex="-1"></a><span class="dt">itip_enabled </span><span class="ot">=</span><span class="st"> </span><span class="kw">True</span></span>
+<span id="cb59-5"><a aria-hidden="true" href="#cb59-5" tabindex="-1"></a><span class="dt">itip_owner_map </span><span class="ot">=</span><span class="st"> {"alice": "alice@example.com", "bob": "bob@example.com"}</span></span>
+<span id="cb59-6"><a aria-hidden="true" href="#cb59-6" tabindex="-1"></a><span class="dt">itip_owner_reply_to </span><span class="ot">=</span><span class="st"> </span><span class="kw">True</span></span></code></pre></div>
 <p>Alice's authorized scheduling notifications use
 <code>calendar@example.com</code> as the MIME <code>From</code> and SMTP
 envelope sender, and <code>alice@example.com</code> as
@@ -2783,11 +2857,11 @@ usernames may not line up; the outbox then finds no organizer and
 refuses the reply (it fails closed, never writes to the wrong
 calendar).</p>
 <p>For example, with two users of the same server:</p>
-<div class="sourceCode" id="cb56"><pre class="sourceCode ini"><code class="sourceCode ini"><span id="cb56-1"><a aria-hidden="true" href="#cb56-1" tabindex="-1"></a><span class="kw">[hook]</span></span>
-<span id="cb56-2"><a aria-hidden="true" href="#cb56-2" tabindex="-1"></a><span class="dt">type </span><span class="ot">=</span><span class="st"> email</span></span>
-<span id="cb56-3"><a aria-hidden="true" href="#cb56-3" tabindex="-1"></a><span class="dt">itip_enabled </span><span class="ot">=</span><span class="st"> </span><span class="kw">True</span></span>
-<span id="cb56-4"><a aria-hidden="true" href="#cb56-4" tabindex="-1"></a><span class="dt">itip_owner_map </span><span class="ot">=</span><span class="st"> {"alice": "alice@example.com", "bob": "bob@example.com"}</span></span>
-<span id="cb56-5"><a aria-hidden="true" href="#cb56-5" tabindex="-1"></a><span class="dt">itip_outbox </span><span class="ot">=</span><span class="st"> </span><span class="kw">True</span></span></code></pre></div>
+<div class="sourceCode" id="cb60"><pre class="sourceCode ini"><code class="sourceCode ini"><span id="cb60-1"><a aria-hidden="true" href="#cb60-1" tabindex="-1"></a><span class="kw">[hook]</span></span>
+<span id="cb60-2"><a aria-hidden="true" href="#cb60-2" tabindex="-1"></a><span class="dt">type </span><span class="ot">=</span><span class="st"> email</span></span>
+<span id="cb60-3"><a aria-hidden="true" href="#cb60-3" tabindex="-1"></a><span class="dt">itip_enabled </span><span class="ot">=</span><span class="st"> </span><span class="kw">True</span></span>
+<span id="cb60-4"><a aria-hidden="true" href="#cb60-4" tabindex="-1"></a><span class="dt">itip_owner_map </span><span class="ot">=</span><span class="st"> {"alice": "alice@example.com", "bob": "bob@example.com"}</span></span>
+<span id="cb60-5"><a aria-hidden="true" href="#cb60-5" tabindex="-1"></a><span class="dt">itip_outbox </span><span class="ot">=</span><span class="st"> </span><span class="kw">True</span></span></code></pre></div>
 <p>When Alice invites Bob (whose <code>mailto</code> is
 <code>bob@example.com</code>) and Bob's client posts the resulting reply
 to <code>/.outbox/bob/</code>, Alice's copy of the event shows Bob as
@@ -3350,47 +3424,47 @@ InfCloud</a>.</p>
 calendars and address books. Use Radicale's web interface or a client
 with support for it (e.g. <strong>DAVx⁵</strong>).</p>
 <p>To create a new calendar run something like:</p>
-<div class="sourceCode" id="cb60"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb60-1"><a aria-hidden="true" href="#cb60-1" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-u</span> user <span class="at">-X</span> MKCOL <span class="st">'http://localhost:5232/user/calendar'</span> <span class="at">--data</span> <span class="dt">\</span></span>
-<span id="cb60-2"><a aria-hidden="true" href="#cb60-2" tabindex="-1"></a><span class="st">'&lt;?xml version="1.0" encoding="UTF-8" ?&gt;</span></span>
-<span id="cb60-3"><a aria-hidden="true" href="#cb60-3" tabindex="-1"></a><span class="st">&lt;create xmlns="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav" xmlns:I="http://apple.com/ns/ical/"&gt;</span></span>
-<span id="cb60-4"><a aria-hidden="true" href="#cb60-4" tabindex="-1"></a><span class="st">  &lt;set&gt;</span></span>
-<span id="cb60-5"><a aria-hidden="true" href="#cb60-5" tabindex="-1"></a><span class="st">    &lt;prop&gt;</span></span>
-<span id="cb60-6"><a aria-hidden="true" href="#cb60-6" tabindex="-1"></a><span class="st">      &lt;resourcetype&gt;</span></span>
-<span id="cb60-7"><a aria-hidden="true" href="#cb60-7" tabindex="-1"></a><span class="st">        &lt;collection /&gt;</span></span>
-<span id="cb60-8"><a aria-hidden="true" href="#cb60-8" tabindex="-1"></a><span class="st">        &lt;C:calendar /&gt;</span></span>
-<span id="cb60-9"><a aria-hidden="true" href="#cb60-9" tabindex="-1"></a><span class="st">      &lt;/resourcetype&gt;</span></span>
-<span id="cb60-10"><a aria-hidden="true" href="#cb60-10" tabindex="-1"></a><span class="st">      &lt;C:supported-calendar-component-set&gt;</span></span>
-<span id="cb60-11"><a aria-hidden="true" href="#cb60-11" tabindex="-1"></a><span class="st">        &lt;C:comp name="VEVENT" /&gt;</span></span>
-<span id="cb60-12"><a aria-hidden="true" href="#cb60-12" tabindex="-1"></a><span class="st">        &lt;C:comp name="VJOURNAL" /&gt;</span></span>
-<span id="cb60-13"><a aria-hidden="true" href="#cb60-13" tabindex="-1"></a><span class="st">        &lt;C:comp name="VTODO" /&gt;</span></span>
-<span id="cb60-14"><a aria-hidden="true" href="#cb60-14" tabindex="-1"></a><span class="st">      &lt;/C:supported-calendar-component-set&gt;</span></span>
-<span id="cb60-15"><a aria-hidden="true" href="#cb60-15" tabindex="-1"></a><span class="st">      &lt;displayname&gt;Calendar&lt;/displayname&gt;</span></span>
-<span id="cb60-16"><a aria-hidden="true" href="#cb60-16" tabindex="-1"></a><span class="st">      &lt;C:calendar-description&gt;Example calendar&lt;/C:calendar-description&gt;</span></span>
-<span id="cb60-17"><a aria-hidden="true" href="#cb60-17" tabindex="-1"></a><span class="st">      &lt;I:calendar-color&gt;#ff0000ff&lt;/I:calendar-color&gt;</span></span>
-<span id="cb60-18"><a aria-hidden="true" href="#cb60-18" tabindex="-1"></a><span class="st">    &lt;/prop&gt;</span></span>
-<span id="cb60-19"><a aria-hidden="true" href="#cb60-19" tabindex="-1"></a><span class="st">  &lt;/set&gt;</span></span>
-<span id="cb60-20"><a aria-hidden="true" href="#cb60-20" tabindex="-1"></a><span class="st">&lt;/create&gt;'</span></span></code></pre></div>
+<div class="sourceCode" id="cb64"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb64-1"><a aria-hidden="true" href="#cb64-1" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-u</span> user <span class="at">-X</span> MKCOL <span class="st">'http://localhost:5232/user/calendar'</span> <span class="at">--data</span> <span class="dt">\</span></span>
+<span id="cb64-2"><a aria-hidden="true" href="#cb64-2" tabindex="-1"></a><span class="st">'&lt;?xml version="1.0" encoding="UTF-8" ?&gt;</span></span>
+<span id="cb64-3"><a aria-hidden="true" href="#cb64-3" tabindex="-1"></a><span class="st">&lt;create xmlns="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav" xmlns:I="http://apple.com/ns/ical/"&gt;</span></span>
+<span id="cb64-4"><a aria-hidden="true" href="#cb64-4" tabindex="-1"></a><span class="st">  &lt;set&gt;</span></span>
+<span id="cb64-5"><a aria-hidden="true" href="#cb64-5" tabindex="-1"></a><span class="st">    &lt;prop&gt;</span></span>
+<span id="cb64-6"><a aria-hidden="true" href="#cb64-6" tabindex="-1"></a><span class="st">      &lt;resourcetype&gt;</span></span>
+<span id="cb64-7"><a aria-hidden="true" href="#cb64-7" tabindex="-1"></a><span class="st">        &lt;collection /&gt;</span></span>
+<span id="cb64-8"><a aria-hidden="true" href="#cb64-8" tabindex="-1"></a><span class="st">        &lt;C:calendar /&gt;</span></span>
+<span id="cb64-9"><a aria-hidden="true" href="#cb64-9" tabindex="-1"></a><span class="st">      &lt;/resourcetype&gt;</span></span>
+<span id="cb64-10"><a aria-hidden="true" href="#cb64-10" tabindex="-1"></a><span class="st">      &lt;C:supported-calendar-component-set&gt;</span></span>
+<span id="cb64-11"><a aria-hidden="true" href="#cb64-11" tabindex="-1"></a><span class="st">        &lt;C:comp name="VEVENT" /&gt;</span></span>
+<span id="cb64-12"><a aria-hidden="true" href="#cb64-12" tabindex="-1"></a><span class="st">        &lt;C:comp name="VJOURNAL" /&gt;</span></span>
+<span id="cb64-13"><a aria-hidden="true" href="#cb64-13" tabindex="-1"></a><span class="st">        &lt;C:comp name="VTODO" /&gt;</span></span>
+<span id="cb64-14"><a aria-hidden="true" href="#cb64-14" tabindex="-1"></a><span class="st">      &lt;/C:supported-calendar-component-set&gt;</span></span>
+<span id="cb64-15"><a aria-hidden="true" href="#cb64-15" tabindex="-1"></a><span class="st">      &lt;displayname&gt;Calendar&lt;/displayname&gt;</span></span>
+<span id="cb64-16"><a aria-hidden="true" href="#cb64-16" tabindex="-1"></a><span class="st">      &lt;C:calendar-description&gt;Example calendar&lt;/C:calendar-description&gt;</span></span>
+<span id="cb64-17"><a aria-hidden="true" href="#cb64-17" tabindex="-1"></a><span class="st">      &lt;I:calendar-color&gt;#ff0000ff&lt;/I:calendar-color&gt;</span></span>
+<span id="cb64-18"><a aria-hidden="true" href="#cb64-18" tabindex="-1"></a><span class="st">    &lt;/prop&gt;</span></span>
+<span id="cb64-19"><a aria-hidden="true" href="#cb64-19" tabindex="-1"></a><span class="st">  &lt;/set&gt;</span></span>
+<span id="cb64-20"><a aria-hidden="true" href="#cb64-20" tabindex="-1"></a><span class="st">&lt;/create&gt;'</span></span></code></pre></div>
 <p>To create a new address book run something like:</p>
-<div class="sourceCode" id="cb61"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb61-1"><a aria-hidden="true" href="#cb61-1" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-u</span> user <span class="at">-X</span> MKCOL <span class="st">'http://localhost:5232/user/addressbook'</span> <span class="at">--data</span> <span class="dt">\</span></span>
-<span id="cb61-2"><a aria-hidden="true" href="#cb61-2" tabindex="-1"></a><span class="st">'&lt;?xml version="1.0" encoding="UTF-8" ?&gt;</span></span>
-<span id="cb61-3"><a aria-hidden="true" href="#cb61-3" tabindex="-1"></a><span class="st">&lt;create xmlns="DAV:" xmlns:CR="urn:ietf:params:xml:ns:carddav"&gt;</span></span>
-<span id="cb61-4"><a aria-hidden="true" href="#cb61-4" tabindex="-1"></a><span class="st">  &lt;set&gt;</span></span>
-<span id="cb61-5"><a aria-hidden="true" href="#cb61-5" tabindex="-1"></a><span class="st">    &lt;prop&gt;</span></span>
-<span id="cb61-6"><a aria-hidden="true" href="#cb61-6" tabindex="-1"></a><span class="st">      &lt;resourcetype&gt;</span></span>
-<span id="cb61-7"><a aria-hidden="true" href="#cb61-7" tabindex="-1"></a><span class="st">        &lt;collection /&gt;</span></span>
-<span id="cb61-8"><a aria-hidden="true" href="#cb61-8" tabindex="-1"></a><span class="st">        &lt;CR:addressbook /&gt;</span></span>
-<span id="cb61-9"><a aria-hidden="true" href="#cb61-9" tabindex="-1"></a><span class="st">      &lt;/resourcetype&gt;</span></span>
-<span id="cb61-10"><a aria-hidden="true" href="#cb61-10" tabindex="-1"></a><span class="st">      &lt;displayname&gt;Address book&lt;/displayname&gt;</span></span>
-<span id="cb61-11"><a aria-hidden="true" href="#cb61-11" tabindex="-1"></a><span class="st">      &lt;CR:addressbook-description&gt;Example address book&lt;/CR:addressbook-description&gt;</span></span>
-<span id="cb61-12"><a aria-hidden="true" href="#cb61-12" tabindex="-1"></a><span class="st">    &lt;/prop&gt;</span></span>
-<span id="cb61-13"><a aria-hidden="true" href="#cb61-13" tabindex="-1"></a><span class="st">  &lt;/set&gt;</span></span>
-<span id="cb61-14"><a aria-hidden="true" href="#cb61-14" tabindex="-1"></a><span class="st">&lt;/create&gt;'</span></span></code></pre></div>
+<div class="sourceCode" id="cb65"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb65-1"><a aria-hidden="true" href="#cb65-1" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-u</span> user <span class="at">-X</span> MKCOL <span class="st">'http://localhost:5232/user/addressbook'</span> <span class="at">--data</span> <span class="dt">\</span></span>
+<span id="cb65-2"><a aria-hidden="true" href="#cb65-2" tabindex="-1"></a><span class="st">'&lt;?xml version="1.0" encoding="UTF-8" ?&gt;</span></span>
+<span id="cb65-3"><a aria-hidden="true" href="#cb65-3" tabindex="-1"></a><span class="st">&lt;create xmlns="DAV:" xmlns:CR="urn:ietf:params:xml:ns:carddav"&gt;</span></span>
+<span id="cb65-4"><a aria-hidden="true" href="#cb65-4" tabindex="-1"></a><span class="st">  &lt;set&gt;</span></span>
+<span id="cb65-5"><a aria-hidden="true" href="#cb65-5" tabindex="-1"></a><span class="st">    &lt;prop&gt;</span></span>
+<span id="cb65-6"><a aria-hidden="true" href="#cb65-6" tabindex="-1"></a><span class="st">      &lt;resourcetype&gt;</span></span>
+<span id="cb65-7"><a aria-hidden="true" href="#cb65-7" tabindex="-1"></a><span class="st">        &lt;collection /&gt;</span></span>
+<span id="cb65-8"><a aria-hidden="true" href="#cb65-8" tabindex="-1"></a><span class="st">        &lt;CR:addressbook /&gt;</span></span>
+<span id="cb65-9"><a aria-hidden="true" href="#cb65-9" tabindex="-1"></a><span class="st">      &lt;/resourcetype&gt;</span></span>
+<span id="cb65-10"><a aria-hidden="true" href="#cb65-10" tabindex="-1"></a><span class="st">      &lt;displayname&gt;Address book&lt;/displayname&gt;</span></span>
+<span id="cb65-11"><a aria-hidden="true" href="#cb65-11" tabindex="-1"></a><span class="st">      &lt;CR:addressbook-description&gt;Example address book&lt;/CR:addressbook-description&gt;</span></span>
+<span id="cb65-12"><a aria-hidden="true" href="#cb65-12" tabindex="-1"></a><span class="st">    &lt;/prop&gt;</span></span>
+<span id="cb65-13"><a aria-hidden="true" href="#cb65-13" tabindex="-1"></a><span class="st">  &lt;/set&gt;</span></span>
+<span id="cb65-14"><a aria-hidden="true" href="#cb65-14" tabindex="-1"></a><span class="st">&lt;/create&gt;'</span></span></code></pre></div>
 <p>The collection <code>/USERNAME</code> will be created automatically,
 when the user authenticates to Radicale for the first time. Clients with
 automatic discovery of collections will only show calendars and address
 books that are direct children of the path <code>/USERNAME/</code>.</p>
 <p>Delete the collections by running something like:</p>
-<div class="sourceCode" id="cb62"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb62-1"><a aria-hidden="true" href="#cb62-1" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-u</span> user <span class="at">-X</span> DELETE <span class="st">'http://localhost:5232/user/calendar'</span></span></code></pre></div>
+<div class="sourceCode" id="cb66"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb66-1"><a aria-hidden="true" href="#cb66-1" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-u</span> user <span class="at">-X</span> DELETE <span class="st">'http://localhost:5232/user/calendar'</span></span></code></pre></div>
 <p>Note: requires config/option
 <code>permit_delete_collection = True</code></p>
 </section>
@@ -3410,31 +3484,31 @@ collections automatically, and will not show them to the users. This is
 only useful if you access calendars and address books directly via
 URL.</p>
 <p>An example rights file:</p>
-<div class="sourceCode" id="cb63"><pre class="sourceCode ini"><code class="sourceCode ini"><span id="cb63-1"><a aria-hidden="true" href="#cb63-1" tabindex="-1"></a><span class="co"># Allow reading root collection for authenticated users</span></span>
-<span id="cb63-2"><a aria-hidden="true" href="#cb63-2" tabindex="-1"></a><span class="kw">[root]</span></span>
-<span id="cb63-3"><a aria-hidden="true" href="#cb63-3" tabindex="-1"></a><span class="dt">user: .+</span></span>
-<span id="cb63-4"><a aria-hidden="true" href="#cb63-4" tabindex="-1"></a><span class="dt">collection:</span></span>
-<span id="cb63-5"><a aria-hidden="true" href="#cb63-5" tabindex="-1"></a><span class="dt">permissions: R</span></span>
-<span id="cb63-6"><a aria-hidden="true" href="#cb63-6" tabindex="-1"></a></span>
-<span id="cb63-7"><a aria-hidden="true" href="#cb63-7" tabindex="-1"></a><span class="co"># Allow reading and writing principal collection (same as username)</span></span>
-<span id="cb63-8"><a aria-hidden="true" href="#cb63-8" tabindex="-1"></a><span class="kw">[principal]</span></span>
-<span id="cb63-9"><a aria-hidden="true" href="#cb63-9" tabindex="-1"></a><span class="dt">user: .+</span></span>
-<span id="cb63-10"><a aria-hidden="true" href="#cb63-10" tabindex="-1"></a><span class="dt">collection: {user}</span></span>
-<span id="cb63-11"><a aria-hidden="true" href="#cb63-11" tabindex="-1"></a><span class="dt">permissions: RW</span></span>
-<span id="cb63-12"><a aria-hidden="true" href="#cb63-12" tabindex="-1"></a></span>
-<span id="cb63-13"><a aria-hidden="true" href="#cb63-13" tabindex="-1"></a><span class="co"># Allow reading and writing calendars and address books that are direct</span></span>
-<span id="cb63-14"><a aria-hidden="true" href="#cb63-14" tabindex="-1"></a><span class="co"># children of the principal collection</span></span>
-<span id="cb63-15"><a aria-hidden="true" href="#cb63-15" tabindex="-1"></a><span class="kw">[calendars]</span></span>
-<span id="cb63-16"><a aria-hidden="true" href="#cb63-16" tabindex="-1"></a><span class="dt">user: .+</span></span>
-<span id="cb63-17"><a aria-hidden="true" href="#cb63-17" tabindex="-1"></a><span class="dt">collection: {user}/</span><span class="kw">[^/]</span><span class="dt">+</span></span>
-<span id="cb63-18"><a aria-hidden="true" href="#cb63-18" tabindex="-1"></a><span class="dt">permissions: rw</span></span>
-<span id="cb63-19"><a aria-hidden="true" href="#cb63-19" tabindex="-1"></a></span>
-<span id="cb63-20"><a aria-hidden="true" href="#cb63-20" tabindex="-1"></a><span class="co"># Allow reading and writing the collection named "common" for people in</span></span>
-<span id="cb63-21"><a aria-hidden="true" href="#cb63-21" tabindex="-1"></a><span class="co"># certain LDAP groups</span></span>
-<span id="cb63-22"><a aria-hidden="true" href="#cb63-22" tabindex="-1"></a><span class="kw">[groupcal]</span></span>
-<span id="cb63-23"><a aria-hidden="true" href="#cb63-23" tabindex="-1"></a><span class="dt">groups: members,directors</span></span>
-<span id="cb63-24"><a aria-hidden="true" href="#cb63-24" tabindex="-1"></a><span class="dt">collection: common</span></span>
-<span id="cb63-25"><a aria-hidden="true" href="#cb63-25" tabindex="-1"></a><span class="dt">permission: rw</span></span></code></pre></div>
+<div class="sourceCode" id="cb67"><pre class="sourceCode ini"><code class="sourceCode ini"><span id="cb67-1"><a aria-hidden="true" href="#cb67-1" tabindex="-1"></a><span class="co"># Allow reading root collection for authenticated users</span></span>
+<span id="cb67-2"><a aria-hidden="true" href="#cb67-2" tabindex="-1"></a><span class="kw">[root]</span></span>
+<span id="cb67-3"><a aria-hidden="true" href="#cb67-3" tabindex="-1"></a><span class="dt">user: .+</span></span>
+<span id="cb67-4"><a aria-hidden="true" href="#cb67-4" tabindex="-1"></a><span class="dt">collection:</span></span>
+<span id="cb67-5"><a aria-hidden="true" href="#cb67-5" tabindex="-1"></a><span class="dt">permissions: R</span></span>
+<span id="cb67-6"><a aria-hidden="true" href="#cb67-6" tabindex="-1"></a></span>
+<span id="cb67-7"><a aria-hidden="true" href="#cb67-7" tabindex="-1"></a><span class="co"># Allow reading and writing principal collection (same as username)</span></span>
+<span id="cb67-8"><a aria-hidden="true" href="#cb67-8" tabindex="-1"></a><span class="kw">[principal]</span></span>
+<span id="cb67-9"><a aria-hidden="true" href="#cb67-9" tabindex="-1"></a><span class="dt">user: .+</span></span>
+<span id="cb67-10"><a aria-hidden="true" href="#cb67-10" tabindex="-1"></a><span class="dt">collection: {user}</span></span>
+<span id="cb67-11"><a aria-hidden="true" href="#cb67-11" tabindex="-1"></a><span class="dt">permissions: RW</span></span>
+<span id="cb67-12"><a aria-hidden="true" href="#cb67-12" tabindex="-1"></a></span>
+<span id="cb67-13"><a aria-hidden="true" href="#cb67-13" tabindex="-1"></a><span class="co"># Allow reading and writing calendars and address books that are direct</span></span>
+<span id="cb67-14"><a aria-hidden="true" href="#cb67-14" tabindex="-1"></a><span class="co"># children of the principal collection</span></span>
+<span id="cb67-15"><a aria-hidden="true" href="#cb67-15" tabindex="-1"></a><span class="kw">[calendars]</span></span>
+<span id="cb67-16"><a aria-hidden="true" href="#cb67-16" tabindex="-1"></a><span class="dt">user: .+</span></span>
+<span id="cb67-17"><a aria-hidden="true" href="#cb67-17" tabindex="-1"></a><span class="dt">collection: {user}/</span><span class="kw">[^/]</span><span class="dt">+</span></span>
+<span id="cb67-18"><a aria-hidden="true" href="#cb67-18" tabindex="-1"></a><span class="dt">permissions: rw</span></span>
+<span id="cb67-19"><a aria-hidden="true" href="#cb67-19" tabindex="-1"></a></span>
+<span id="cb67-20"><a aria-hidden="true" href="#cb67-20" tabindex="-1"></a><span class="co"># Allow reading and writing the collection named "common" for people in</span></span>
+<span id="cb67-21"><a aria-hidden="true" href="#cb67-21" tabindex="-1"></a><span class="co"># certain LDAP groups</span></span>
+<span id="cb67-22"><a aria-hidden="true" href="#cb67-22" tabindex="-1"></a><span class="kw">[groupcal]</span></span>
+<span id="cb67-23"><a aria-hidden="true" href="#cb67-23" tabindex="-1"></a><span class="dt">groups: members,directors</span></span>
+<span id="cb67-24"><a aria-hidden="true" href="#cb67-24" tabindex="-1"></a><span class="dt">collection: common</span></span>
+<span id="cb67-25"><a aria-hidden="true" href="#cb67-25" tabindex="-1"></a><span class="dt">permission: rw</span></span></code></pre></div>
 <p>The titles of the sections are ignored (but must be unique). The keys
 <code>user</code> and <code>collection</code> contain regular
 expressions, that are matched against the username and the path of the
@@ -3560,10 +3634,10 @@ system. The storage is locked with exclusive access while the
 <p>Use the <a href="https://manpages.debian.org/unstable/util-linux/flock.1.en.html">flock</a>
 utility to acquire exclusive or shared locks for the commands you want
 to run on Radicale's data.</p>
-<div class="sourceCode" id="cb64"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb64-1"><a aria-hidden="true" href="#cb64-1" tabindex="-1"></a><span class="co"># Exclusive lock for COMMAND</span></span>
-<span id="cb64-2"><a aria-hidden="true" href="#cb64-2" tabindex="-1"></a><span class="ex">$</span> flock <span class="at">--exclusive</span> /path/to/storage/.Radicale.lock COMMAND</span>
-<span id="cb64-3"><a aria-hidden="true" href="#cb64-3" tabindex="-1"></a><span class="co"># Shared lock for COMMAND</span></span>
-<span id="cb64-4"><a aria-hidden="true" href="#cb64-4" tabindex="-1"></a><span class="ex">$</span> flock <span class="at">--shared</span> /path/to/storage/.Radicale.lock COMMAND</span></code></pre></div>
+<div class="sourceCode" id="cb68"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb68-1"><a aria-hidden="true" href="#cb68-1" tabindex="-1"></a><span class="co"># Exclusive lock for COMMAND</span></span>
+<span id="cb68-2"><a aria-hidden="true" href="#cb68-2" tabindex="-1"></a><span class="ex">$</span> flock <span class="at">--exclusive</span> /path/to/storage/.Radicale.lock COMMAND</span>
+<span id="cb68-3"><a aria-hidden="true" href="#cb68-3" tabindex="-1"></a><span class="co"># Shared lock for COMMAND</span></span>
+<span id="cb68-4"><a aria-hidden="true" href="#cb68-4" tabindex="-1"></a><span class="ex">$</span> flock <span class="at">--shared</span> /path/to/storage/.Radicale.lock COMMAND</span></code></pre></div>
 </section>
 <section class="level5" id="linux-and-macos">
 <h5>Linux and MacOS <a class="headerlink" href="#linux-and-macos">&para;</a></h5>
@@ -3588,11 +3662,11 @@ folder in the file system storage (e.g.
 clients that the collection is a calendar, you have to create the file
 <code>.Radicale.props</code> with the following content in the
 folder:</p>
-<div class="sourceCode" id="cb65"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb65-1"><a aria-hidden="true" href="#cb65-1" tabindex="-1"></a><span class="fu">{</span><span class="dt">"tag"</span><span class="fu">:</span> <span class="st">"VCALENDAR"</span><span class="fu">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb69"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb69-1"><a aria-hidden="true" href="#cb69-1" tabindex="-1"></a><span class="fu">{</span><span class="dt">"tag"</span><span class="fu">:</span> <span class="st">"VCALENDAR"</span><span class="fu">}</span></span></code></pre></div>
 <p>The calendar is now available at the URL path (e.g.
 <code>/user/calendar</code>). For address books
 <code>.Radicale.props</code> must contain:</p>
-<div class="sourceCode" id="cb66"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb66-1"><a aria-hidden="true" href="#cb66-1" tabindex="-1"></a><span class="fu">{</span><span class="dt">"tag"</span><span class="fu">:</span> <span class="st">"VADDRESSBOOK"</span><span class="fu">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb70"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb70-1"><a aria-hidden="true" href="#cb70-1" tabindex="-1"></a><span class="fu">{</span><span class="dt">"tag"</span><span class="fu">:</span> <span class="st">"VADDRESSBOOK"</span><span class="fu">}</span></span></code></pre></div>
 <p>Calendar and address book collections must not have any child
 collections. Clients with automatic discovery of collections will only
 show calendars and address books that are direct children of the path
@@ -3728,49 +3802,49 @@ password.</p>
 modules is <a href="https://docs.python.org/3/distutils/setupscript.html">Distutils</a>.
 For a minimal setup create the file <code>setup.py</code> with the
 following content in an empty folder:</p>
-<div class="sourceCode" id="cb67"><pre class="sourceCode python"><code class="sourceCode python"><span id="cb67-1"><a aria-hidden="true" href="#cb67-1" tabindex="-1"></a><span class="co">#!/usr/bin/env python3</span></span>
-<span id="cb67-2"><a aria-hidden="true" href="#cb67-2" tabindex="-1"></a></span>
-<span id="cb67-3"><a aria-hidden="true" href="#cb67-3" tabindex="-1"></a><span class="im">from</span> distutils.core <span class="im">import</span> setup</span>
-<span id="cb67-4"><a aria-hidden="true" href="#cb67-4" tabindex="-1"></a></span>
-<span id="cb67-5"><a aria-hidden="true" href="#cb67-5" tabindex="-1"></a>setup(name<span class="op">=</span><span class="st">"radicale_static_password_auth"</span>,</span>
-<span id="cb67-6"><a aria-hidden="true" href="#cb67-6" tabindex="-1"></a>      packages<span class="op">=</span>[<span class="st">"radicale_static_password_auth"</span>])</span></code></pre></div>
+<div class="sourceCode" id="cb71"><pre class="sourceCode python"><code class="sourceCode python"><span id="cb71-1"><a aria-hidden="true" href="#cb71-1" tabindex="-1"></a><span class="co">#!/usr/bin/env python3</span></span>
+<span id="cb71-2"><a aria-hidden="true" href="#cb71-2" tabindex="-1"></a></span>
+<span id="cb71-3"><a aria-hidden="true" href="#cb71-3" tabindex="-1"></a><span class="im">from</span> distutils.core <span class="im">import</span> setup</span>
+<span id="cb71-4"><a aria-hidden="true" href="#cb71-4" tabindex="-1"></a></span>
+<span id="cb71-5"><a aria-hidden="true" href="#cb71-5" tabindex="-1"></a>setup(name<span class="op">=</span><span class="st">"radicale_static_password_auth"</span>,</span>
+<span id="cb71-6"><a aria-hidden="true" href="#cb71-6" tabindex="-1"></a>      packages<span class="op">=</span>[<span class="st">"radicale_static_password_auth"</span>])</span></code></pre></div>
 <p>In the same folder create the sub-folder
 <code>radicale_static_password_auth</code>. The folder must have the
 same name as specified in <code>packages</code> above.</p>
 <p>Create the file <code>__init__.py</code> in the
 <code>radicale_static_password_auth</code> folder with the following
 content:</p>
-<div class="sourceCode" id="cb68"><pre class="sourceCode python"><code class="sourceCode python"><span id="cb68-1"><a aria-hidden="true" href="#cb68-1" tabindex="-1"></a><span class="im">from</span> radicale.auth <span class="im">import</span> BaseAuth</span>
-<span id="cb68-2"><a aria-hidden="true" href="#cb68-2" tabindex="-1"></a><span class="im">from</span> radicale.log <span class="im">import</span> logger</span>
-<span id="cb68-3"><a aria-hidden="true" href="#cb68-3" tabindex="-1"></a></span>
-<span id="cb68-4"><a aria-hidden="true" href="#cb68-4" tabindex="-1"></a>PLUGIN_CONFIG_SCHEMA <span class="op">=</span> {<span class="st">"auth"</span>: {</span>
-<span id="cb68-5"><a aria-hidden="true" href="#cb68-5" tabindex="-1"></a>    <span class="st">"password"</span>: {<span class="st">"value"</span>: <span class="st">""</span>, <span class="st">"type"</span>: <span class="bu">str</span>}}}</span>
-<span id="cb68-6"><a aria-hidden="true" href="#cb68-6" tabindex="-1"></a></span>
-<span id="cb68-7"><a aria-hidden="true" href="#cb68-7" tabindex="-1"></a></span>
-<span id="cb68-8"><a aria-hidden="true" href="#cb68-8" tabindex="-1"></a><span class="kw">class</span> Auth(BaseAuth):</span>
-<span id="cb68-9"><a aria-hidden="true" href="#cb68-9" tabindex="-1"></a>    <span class="kw">def</span> <span class="fu">__init__</span>(<span class="va">self</span>, configuration):</span>
-<span id="cb68-10"><a aria-hidden="true" href="#cb68-10" tabindex="-1"></a>        <span class="bu">super</span>().<span class="fu">__init__</span>(configuration.copy(PLUGIN_CONFIG_SCHEMA))</span>
-<span id="cb68-11"><a aria-hidden="true" href="#cb68-11" tabindex="-1"></a></span>
-<span id="cb68-12"><a aria-hidden="true" href="#cb68-12" tabindex="-1"></a>    <span class="kw">def</span> _login(<span class="va">self</span>, login, password):</span>
-<span id="cb68-13"><a aria-hidden="true" href="#cb68-13" tabindex="-1"></a>        <span class="co"># Get password from configuration option</span></span>
-<span id="cb68-14"><a aria-hidden="true" href="#cb68-14" tabindex="-1"></a>        static_password <span class="op">=</span> <span class="va">self</span>.configuration.get(<span class="st">"auth"</span>, <span class="st">"password"</span>)</span>
-<span id="cb68-15"><a aria-hidden="true" href="#cb68-15" tabindex="-1"></a>        <span class="co"># Check authentication</span></span>
-<span id="cb68-16"><a aria-hidden="true" href="#cb68-16" tabindex="-1"></a>        logger.info(<span class="st">"Login attempt by </span><span class="sc">%r</span><span class="st"> with password </span><span class="sc">%r</span><span class="st">"</span>,</span>
-<span id="cb68-17"><a aria-hidden="true" href="#cb68-17" tabindex="-1"></a>                    login, password)</span>
-<span id="cb68-18"><a aria-hidden="true" href="#cb68-18" tabindex="-1"></a>        <span class="cf">if</span> password <span class="op">==</span> static_password:</span>
-<span id="cb68-19"><a aria-hidden="true" href="#cb68-19" tabindex="-1"></a>            <span class="cf">return</span> login</span>
-<span id="cb68-20"><a aria-hidden="true" href="#cb68-20" tabindex="-1"></a>        <span class="cf">return</span> <span class="st">""</span></span></code></pre></div>
+<div class="sourceCode" id="cb72"><pre class="sourceCode python"><code class="sourceCode python"><span id="cb72-1"><a aria-hidden="true" href="#cb72-1" tabindex="-1"></a><span class="im">from</span> radicale.auth <span class="im">import</span> BaseAuth</span>
+<span id="cb72-2"><a aria-hidden="true" href="#cb72-2" tabindex="-1"></a><span class="im">from</span> radicale.log <span class="im">import</span> logger</span>
+<span id="cb72-3"><a aria-hidden="true" href="#cb72-3" tabindex="-1"></a></span>
+<span id="cb72-4"><a aria-hidden="true" href="#cb72-4" tabindex="-1"></a>PLUGIN_CONFIG_SCHEMA <span class="op">=</span> {<span class="st">"auth"</span>: {</span>
+<span id="cb72-5"><a aria-hidden="true" href="#cb72-5" tabindex="-1"></a>    <span class="st">"password"</span>: {<span class="st">"value"</span>: <span class="st">""</span>, <span class="st">"type"</span>: <span class="bu">str</span>}}}</span>
+<span id="cb72-6"><a aria-hidden="true" href="#cb72-6" tabindex="-1"></a></span>
+<span id="cb72-7"><a aria-hidden="true" href="#cb72-7" tabindex="-1"></a></span>
+<span id="cb72-8"><a aria-hidden="true" href="#cb72-8" tabindex="-1"></a><span class="kw">class</span> Auth(BaseAuth):</span>
+<span id="cb72-9"><a aria-hidden="true" href="#cb72-9" tabindex="-1"></a>    <span class="kw">def</span> <span class="fu">__init__</span>(<span class="va">self</span>, configuration):</span>
+<span id="cb72-10"><a aria-hidden="true" href="#cb72-10" tabindex="-1"></a>        <span class="bu">super</span>().<span class="fu">__init__</span>(configuration.copy(PLUGIN_CONFIG_SCHEMA))</span>
+<span id="cb72-11"><a aria-hidden="true" href="#cb72-11" tabindex="-1"></a></span>
+<span id="cb72-12"><a aria-hidden="true" href="#cb72-12" tabindex="-1"></a>    <span class="kw">def</span> _login(<span class="va">self</span>, login, password):</span>
+<span id="cb72-13"><a aria-hidden="true" href="#cb72-13" tabindex="-1"></a>        <span class="co"># Get password from configuration option</span></span>
+<span id="cb72-14"><a aria-hidden="true" href="#cb72-14" tabindex="-1"></a>        static_password <span class="op">=</span> <span class="va">self</span>.configuration.get(<span class="st">"auth"</span>, <span class="st">"password"</span>)</span>
+<span id="cb72-15"><a aria-hidden="true" href="#cb72-15" tabindex="-1"></a>        <span class="co"># Check authentication</span></span>
+<span id="cb72-16"><a aria-hidden="true" href="#cb72-16" tabindex="-1"></a>        logger.info(<span class="st">"Login attempt by </span><span class="sc">%r</span><span class="st"> with password </span><span class="sc">%r</span><span class="st">"</span>,</span>
+<span id="cb72-17"><a aria-hidden="true" href="#cb72-17" tabindex="-1"></a>                    login, password)</span>
+<span id="cb72-18"><a aria-hidden="true" href="#cb72-18" tabindex="-1"></a>        <span class="cf">if</span> password <span class="op">==</span> static_password:</span>
+<span id="cb72-19"><a aria-hidden="true" href="#cb72-19" tabindex="-1"></a>            <span class="cf">return</span> login</span>
+<span id="cb72-20"><a aria-hidden="true" href="#cb72-20" tabindex="-1"></a>        <span class="cf">return</span> <span class="st">""</span></span></code></pre></div>
 <p>Install the python module by running the following command in the
 same folder as <code>setup.py</code>:</p>
-<div class="sourceCode" id="cb69"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb69-1"><a aria-hidden="true" href="#cb69-1" tabindex="-1"></a><span class="ex">python3</span> <span class="at">-m</span> pip install .</span></code></pre></div>
+<div class="sourceCode" id="cb73"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb73-1"><a aria-hidden="true" href="#cb73-1" tabindex="-1"></a><span class="ex">python3</span> <span class="at">-m</span> pip install .</span></code></pre></div>
 <p>To make use this great creation in Radicale, set the configuration
 option <code>type</code> in the <code>auth</code> section to
 <code>radicale_static_password_auth</code>:</p>
-<div class="sourceCode" id="cb70"><pre class="sourceCode ini"><code class="sourceCode ini"><span id="cb70-1"><a aria-hidden="true" href="#cb70-1" tabindex="-1"></a><span class="kw">[auth]</span></span>
-<span id="cb70-2"><a aria-hidden="true" href="#cb70-2" tabindex="-1"></a><span class="dt">type </span><span class="ot">=</span><span class="st"> radicale_static_password_auth</span></span>
-<span id="cb70-3"><a aria-hidden="true" href="#cb70-3" tabindex="-1"></a><span class="dt">password </span><span class="ot">=</span><span class="st"> secret</span></span></code></pre></div>
+<div class="sourceCode" id="cb74"><pre class="sourceCode ini"><code class="sourceCode ini"><span id="cb74-1"><a aria-hidden="true" href="#cb74-1" tabindex="-1"></a><span class="kw">[auth]</span></span>
+<span id="cb74-2"><a aria-hidden="true" href="#cb74-2" tabindex="-1"></a><span class="dt">type </span><span class="ot">=</span><span class="st"> radicale_static_password_auth</span></span>
+<span id="cb74-3"><a aria-hidden="true" href="#cb74-3" tabindex="-1"></a><span class="dt">password </span><span class="ot">=</span><span class="st"> secret</span></span></code></pre></div>
 <p>You can uninstall the module with:</p>
-<div class="sourceCode" id="cb71"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb71-1"><a aria-hidden="true" href="#cb71-1" tabindex="-1"></a><span class="ex">python3</span> <span class="at">-m</span> pip uninstall radicale_static_password_auth</span></code></pre></div>
+<div class="sourceCode" id="cb75"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb75-1"><a aria-hidden="true" href="#cb75-1" tabindex="-1"></a><span class="ex">python3</span> <span class="at">-m</span> pip uninstall radicale_static_password_auth</span></code></pre></div>
 </section>
 <section class="level4" id="authentication-plugins">
 <h4>Authentication plugins <a class="headerlink" href="#authentication-plugins">&para;</a></h4>
@@ -3829,14 +3903,14 @@ you want to add new features, fix bugs or update the documentation.</p>
 <h4>PyPI <a class="headerlink" href="#pypi">&para;</a></h4>
 <p>Radicale is <a href="https://pypi.python.org/pypi/Radicale/">available on PyPI</a>. To
 install, just type as superuser:</p>
-<div class="sourceCode" id="cb72"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb72-1"><a aria-hidden="true" href="#cb72-1" tabindex="-1"></a><span class="ex">python3</span> <span class="at">-m</span> pip install <span class="at">--upgrade</span> radicale</span></code></pre></div>
+<div class="sourceCode" id="cb76"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb76-1"><a aria-hidden="true" href="#cb76-1" tabindex="-1"></a><span class="ex">python3</span> <span class="at">-m</span> pip install <span class="at">--upgrade</span> radicale</span></code></pre></div>
 </section>
 <section class="level4" id="git-repository">
 <h4>Git Repository <a class="headerlink" href="#git-repository">&para;</a></h4>
 <p>If you want the development version of Radicale, take a look at the
 <a href="https://github.com/Kozea/Radicale/">git repository on
 GitHub</a>, or install it directly with:</p>
-<div class="sourceCode" id="cb73"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb73-1"><a aria-hidden="true" href="#cb73-1" tabindex="-1"></a><span class="ex">python3</span> <span class="at">-m</span> pip install <span class="at">--upgrade</span> https://github.com/Kozea/Radicale/archive/master.tar.gz</span></code></pre></div>
+<div class="sourceCode" id="cb77"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb77-1"><a aria-hidden="true" href="#cb77-1" tabindex="-1"></a><span class="ex">python3</span> <span class="at">-m</span> pip install <span class="at">--upgrade</span> https://github.com/Kozea/Radicale/archive/master.tar.gz</span></code></pre></div>
 <p>You can also download the content of the repository as an <a href="https://github.com/Kozea/Radicale/tarball/master">archive</a>.</p>
 </section>
 <section class="level4" id="source-packages">
@@ -3859,14 +3933,14 @@ Container Registry</a></li>
 <p>Create a directory to store the data, configuration and compose
 file.</p>
 <p>For example, assuming <code>./radicale</code>:</p>
-<div class="sourceCode" id="cb74"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb74-1"><a aria-hidden="true" href="#cb74-1" tabindex="-1"></a><span class="ex">$</span> mkdir radicale</span>
-<span id="cb74-2"><a aria-hidden="true" href="#cb74-2" tabindex="-1"></a><span class="ex">$</span> cd radicale</span></code></pre></div>
+<div class="sourceCode" id="cb78"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb78-1"><a aria-hidden="true" href="#cb78-1" tabindex="-1"></a><span class="ex">$</span> mkdir radicale</span>
+<span id="cb78-2"><a aria-hidden="true" href="#cb78-2" tabindex="-1"></a><span class="ex">$</span> cd radicale</span></code></pre></div>
 <p>Create directories to store data and configuration.</p>
 <p>For example, assuming data directory as <code>./data</code> and
 configuration directory as <code>./config</code>:</p>
-<div class="sourceCode" id="cb75"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb75-1"><a aria-hidden="true" href="#cb75-1" tabindex="-1"></a><span class="ex">$</span> mkdir config data</span></code></pre></div></li>
+<div class="sourceCode" id="cb79"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb79-1"><a aria-hidden="true" href="#cb79-1" tabindex="-1"></a><span class="ex">$</span> mkdir config data</span></code></pre></div></li>
 <li><p>Download the compose file</p>
-<div class="sourceCode" id="cb76"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb76-1"><a aria-hidden="true" href="#cb76-1" tabindex="-1"></a><span class="ex">$</span> wget https://raw.githubusercontent.com/Kozea/Radicale/refs/heads/master/compose.yaml</span></code></pre></div>
+<div class="sourceCode" id="cb80"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb80-1"><a aria-hidden="true" href="#cb80-1" tabindex="-1"></a><span class="ex">$</span> wget https://raw.githubusercontent.com/Kozea/Radicale/refs/heads/master/compose.yaml</span></code></pre></div>
 <p>The compose file assumes <code>./config</code> and
 <code>./data</code> directories. Review the file and modify as
 needed.</p></li>
@@ -3879,12 +3953,12 @@ configuring Radicale, including authentication, please refer to the
 documentation for <a href="#basic-configuration">Basic Configuration</a>
 or detailed <a href="#configuration">Configuration</a></p></li>
 <li><p>Start Radicale</p>
-<div class="sourceCode" id="cb77"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb77-1"><a aria-hidden="true" href="#cb77-1" tabindex="-1"></a><span class="ex">$</span> docker compose up <span class="at">-d</span></span></code></pre></div>
+<div class="sourceCode" id="cb81"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb81-1"><a aria-hidden="true" href="#cb81-1" tabindex="-1"></a><span class="ex">$</span> docker compose up <span class="at">-d</span></span></code></pre></div>
 <p>This will start the Radicale container in detached mode.</p>
 <p>To view the logs of the running container, run:</p>
-<div class="sourceCode" id="cb78"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb78-1"><a aria-hidden="true" href="#cb78-1" tabindex="-1"></a><span class="ex">$</span> docker compose logs <span class="at">-f</span></span></code></pre></div>
+<div class="sourceCode" id="cb82"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb82-1"><a aria-hidden="true" href="#cb82-1" tabindex="-1"></a><span class="ex">$</span> docker compose logs <span class="at">-f</span></span></code></pre></div>
 <p>To stop the container, run this from the current directory:</p>
-<div class="sourceCode" id="cb79"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb79-1"><a aria-hidden="true" href="#cb79-1" tabindex="-1"></a><span class="ex">$</span> docker compose down</span></code></pre></div></li>
+<div class="sourceCode" id="cb83"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb83-1"><a aria-hidden="true" href="#cb83-1" tabindex="-1"></a><span class="ex">$</span> docker compose down</span></code></pre></div></li>
 </ol>
 <section class="level5" id="users-from-an-environment-variable">
 <h5>Users from an environment variable <a class="headerlink" href="#users-from-an-environment-variable">&para;</a></h5>
@@ -3892,23 +3966,23 @@ or detailed <a href="#configuration">Configuration</a></p></li>
 create it from an environment variable with a <a href="https://docs.docker.com/reference/compose-file/secrets/">secret</a>.
 The file is created again on each start, so the variable stays the only
 place to edit users. The image does not need any change:</p>
-<div class="sourceCode" id="cb80"><pre class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb80-1"><a aria-hidden="true" href="#cb80-1" tabindex="-1"></a><span class="fu">services</span><span class="kw">:</span></span>
-<span id="cb80-2"><a aria-hidden="true" href="#cb80-2" tabindex="-1"></a><span class="at">  </span><span class="fu">radicale</span><span class="kw">:</span></span>
-<span id="cb80-3"><a aria-hidden="true" href="#cb80-3" tabindex="-1"></a><span class="at">    </span><span class="fu">image</span><span class="kw">:</span><span class="at"> ghcr.io/kozea/radicale:stable</span></span>
-<span id="cb80-4"><a aria-hidden="true" href="#cb80-4" tabindex="-1"></a><span class="at">    </span><span class="fu">ports</span><span class="kw">:</span></span>
-<span id="cb80-5"><a aria-hidden="true" href="#cb80-5" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> 5232:5232</span></span>
-<span id="cb80-6"><a aria-hidden="true" href="#cb80-6" tabindex="-1"></a><span class="at">    </span><span class="fu">volumes</span><span class="kw">:</span></span>
-<span id="cb80-7"><a aria-hidden="true" href="#cb80-7" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> ./data:/var/lib/radicale</span></span>
-<span id="cb80-8"><a aria-hidden="true" href="#cb80-8" tabindex="-1"></a><span class="at">    </span><span class="fu">secrets</span><span class="kw">:</span></span>
-<span id="cb80-9"><a aria-hidden="true" href="#cb80-9" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> users</span></span>
-<span id="cb80-10"><a aria-hidden="true" href="#cb80-10" tabindex="-1"></a><span class="at">    </span><span class="fu">command</span><span class="kw">:</span></span>
-<span id="cb80-11"><a aria-hidden="true" href="#cb80-11" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> --hosts=0.0.0.0:5232,[::]:5232</span></span>
-<span id="cb80-12"><a aria-hidden="true" href="#cb80-12" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> --auth-type=htpasswd</span></span>
-<span id="cb80-13"><a aria-hidden="true" href="#cb80-13" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> --auth-htpasswd-filename=/run/secrets/users</span></span>
-<span id="cb80-14"><a aria-hidden="true" href="#cb80-14" tabindex="-1"></a></span>
-<span id="cb80-15"><a aria-hidden="true" href="#cb80-15" tabindex="-1"></a><span class="fu">secrets</span><span class="kw">:</span></span>
-<span id="cb80-16"><a aria-hidden="true" href="#cb80-16" tabindex="-1"></a><span class="at">  </span><span class="fu">users</span><span class="kw">:</span></span>
-<span id="cb80-17"><a aria-hidden="true" href="#cb80-17" tabindex="-1"></a><span class="at">    </span><span class="fu">environment</span><span class="kw">:</span><span class="at"> RADICALE_USERS</span></span></code></pre></div>
+<div class="sourceCode" id="cb84"><pre class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb84-1"><a aria-hidden="true" href="#cb84-1" tabindex="-1"></a><span class="fu">services</span><span class="kw">:</span></span>
+<span id="cb84-2"><a aria-hidden="true" href="#cb84-2" tabindex="-1"></a><span class="at">  </span><span class="fu">radicale</span><span class="kw">:</span></span>
+<span id="cb84-3"><a aria-hidden="true" href="#cb84-3" tabindex="-1"></a><span class="at">    </span><span class="fu">image</span><span class="kw">:</span><span class="at"> ghcr.io/kozea/radicale:stable</span></span>
+<span id="cb84-4"><a aria-hidden="true" href="#cb84-4" tabindex="-1"></a><span class="at">    </span><span class="fu">ports</span><span class="kw">:</span></span>
+<span id="cb84-5"><a aria-hidden="true" href="#cb84-5" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> 5232:5232</span></span>
+<span id="cb84-6"><a aria-hidden="true" href="#cb84-6" tabindex="-1"></a><span class="at">    </span><span class="fu">volumes</span><span class="kw">:</span></span>
+<span id="cb84-7"><a aria-hidden="true" href="#cb84-7" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> ./data:/var/lib/radicale</span></span>
+<span id="cb84-8"><a aria-hidden="true" href="#cb84-8" tabindex="-1"></a><span class="at">    </span><span class="fu">secrets</span><span class="kw">:</span></span>
+<span id="cb84-9"><a aria-hidden="true" href="#cb84-9" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> users</span></span>
+<span id="cb84-10"><a aria-hidden="true" href="#cb84-10" tabindex="-1"></a><span class="at">    </span><span class="fu">command</span><span class="kw">:</span></span>
+<span id="cb84-11"><a aria-hidden="true" href="#cb84-11" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> --hosts=0.0.0.0:5232,[::]:5232</span></span>
+<span id="cb84-12"><a aria-hidden="true" href="#cb84-12" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> --auth-type=htpasswd</span></span>
+<span id="cb84-13"><a aria-hidden="true" href="#cb84-13" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> --auth-htpasswd-filename=/run/secrets/users</span></span>
+<span id="cb84-14"><a aria-hidden="true" href="#cb84-14" tabindex="-1"></a></span>
+<span id="cb84-15"><a aria-hidden="true" href="#cb84-15" tabindex="-1"></a><span class="fu">secrets</span><span class="kw">:</span></span>
+<span id="cb84-16"><a aria-hidden="true" href="#cb84-16" tabindex="-1"></a><span class="at">  </span><span class="fu">users</span><span class="kw">:</span></span>
+<span id="cb84-17"><a aria-hidden="true" href="#cb84-17" tabindex="-1"></a><span class="at">    </span><span class="fu">environment</span><span class="kw">:</span><span class="at"> RADICALE_USERS</span></span></code></pre></div>
 <p><code>RADICALE_USERS</code> holds the content of an htpasswd file,
 one <code>user:password</code> line per user. Put it in a
 <code>.env</code> file next to <code>compose.yaml</code>, in single
@@ -3918,7 +3992,7 @@ alone:</p>
 bob:$2y$05$...'</code></pre>
 <p>Generate a line with the <code>htpasswd</code> tool shipped in the
 image:</p>
-<div class="sourceCode" id="cb82"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb82-1"><a aria-hidden="true" href="#cb82-1" tabindex="-1"></a><span class="ex">$</span> docker run <span class="at">--rm</span> <span class="at">--entrypoint</span> htpasswd ghcr.io/kozea/radicale:stable <span class="at">-nbB</span> alice <span class="st">'password'</span></span></code></pre></div>
+<div class="sourceCode" id="cb86"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb86-1"><a aria-hidden="true" href="#cb86-1" tabindex="-1"></a><span class="ex">$</span> docker run <span class="at">--rm</span> <span class="at">--entrypoint</span> htpasswd ghcr.io/kozea/radicale:stable <span class="at">-nbB</span> alice <span class="st">'password'</span></span></code></pre></div>
 <p>With the default <code>htpasswd_encryption = autodetect</code>, a
 line with a plain-text password works too, but it is not
 recommended.</p>
@@ -3929,8 +4003,8 @@ Kubernetes, a <code>Secret</code> mounted as a file and passed with
 <p>Without Compose, <code>docker run</code> cannot turn a variable into
 a file. Mount the users file instead, at the default
 <code>htpasswd_filename</code>:</p>
-<div class="sourceCode" id="cb83"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb83-1"><a aria-hidden="true" href="#cb83-1" tabindex="-1"></a><span class="ex">$</span> docker run <span class="at">-p</span> 5232:5232 <span class="at">-v</span> ./users:/etc/radicale/users:ro ghcr.io/kozea/radicale:stable <span class="dt">\</span></span>
-<span id="cb83-2"><a aria-hidden="true" href="#cb83-2" tabindex="-1"></a>    <span class="at">--hosts</span><span class="op">=</span>0.0.0.0:5232,<span class="pp">[</span><span class="ss">::</span><span class="pp">]</span>:5232 <span class="at">--auth-type</span><span class="op">=</span>htpasswd</span></code></pre></div>
+<div class="sourceCode" id="cb87"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb87-1"><a aria-hidden="true" href="#cb87-1" tabindex="-1"></a><span class="ex">$</span> docker run <span class="at">-p</span> 5232:5232 <span class="at">-v</span> ./users:/etc/radicale/users:ro ghcr.io/kozea/radicale:stable <span class="dt">\</span></span>
+<span id="cb87-2"><a aria-hidden="true" href="#cb87-2" tabindex="-1"></a>    <span class="at">--hosts</span><span class="op">=</span>0.0.0.0:5232,<span class="pp">[</span><span class="ss">::</span><span class="pp">]</span>:5232 <span class="at">--auth-type</span><span class="op">=</span>htpasswd</span></code></pre></div>
 </section>
 <section class="level5" id="available-tags">
 <h5>Available tags <a class="headerlink" href="#available-tags">&para;</a></h5>
