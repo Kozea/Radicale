@@ -47,6 +47,7 @@ from radicale.item import filter as radicale_filter
 from radicale.log import logger
 
 DT_FORMAT_TIMESTAMP: str = '%Y%m%dT%H%M%SZ'
+DT_FORMAT_FLOATING: str = '%Y%m%dT%H%M%S'
 DT_FORMAT_DATE: str = '%Y%m%d'
 
 FreeBusyPeriod = Tuple[datetime.datetime, datetime.datetime, str]
@@ -690,7 +691,7 @@ def _expand(
             exdates = [exdates]
 
         exdates_set = {
-            exdate.astimezone(datetime.timezone.utc) if isinstance(exdate, datetime.datetime)
+            _to_utc(exdate) if isinstance(exdate, datetime.datetime)
             else datetime.datetime.fromordinal(exdate.toordinal()).replace(tzinfo=None)
             for exdate in exdates
         }
@@ -709,6 +710,11 @@ def _expand(
     filtered_vevents = []
     if rruleset:
         # This function uses datetimes internally without timezone info for dates
+        # and floating events (without timezone). As for the filter, the times of
+        # the latter count as UTC
+        if not all_day_event and base_vevent.dtstart.value.tzinfo is None:
+            start = start.replace(tzinfo=None)
+            end = end.replace(tzinfo=None)
 
         # A vobject rruleset is for the event dtstart.
         # Expanded over a given time range this will not include
@@ -755,7 +761,7 @@ def _expand(
         i_overridden = 0
 
         for recurrence_dt in recurrences:
-            recurrence_utc = recurrence_dt if all_day_event else recurrence_dt.astimezone(datetime.timezone.utc)
+            recurrence_utc = recurrence_dt if all_day_event else _to_utc(recurrence_dt)
             logger.debug("Processing recurrence: %s (all_day_event: %s)", recurrence_utc, all_day_event)
 
             # Apply time-range filter
@@ -787,8 +793,8 @@ def _expand(
                 vevent = base_vevent.duplicate(base_vevent)
 
                 # For all day events, the system timezone may influence the
-                # results, so use recurrence_dt
-                recurrence_id = recurrence_dt if all_day_event else recurrence_utc
+                # results, so use recurrence_dt. A floating event stays floating
+                recurrence_id = recurrence_dt if recurrence_dt.tzinfo is None else recurrence_utc
                 logger.debug("Creating new VEVENT with RECURRENCE-ID: %s", recurrence_id)
 
                 vevent.recurrence_id = ContentLine(
@@ -803,13 +809,13 @@ def _expand(
                     suffix = ''
                 vevent.dtstart = ContentLine(
                     name='DTSTART' + suffix,
-                    value=recurrence_id.strftime(dt_format), params={}
+                    value=_format_datetime(recurrence_id, dt_format), params={}
                 )
                 # if there is a DTEND, override it. Duration does not need changing
                 if hasattr(vevent, "dtend"):
                     vevent.dtend = ContentLine(
                         name='DTEND' + suffix,
-                        value=(recurrence_id + duration).strftime(dt_format), params={}
+                        value=_format_datetime(recurrence_id + duration, dt_format), params={}
                     )
 
             filtered_vevents.append(vevent)
@@ -822,7 +828,7 @@ def _expand(
             # Handle string values for DTSTART/DTEND
             if isinstance(dtstart, str):
                 try:
-                    dtstart = datetime.datetime.strptime(dtstart, dt_format)
+                    dtstart = _parse_datetime(dtstart, dt_format)
                     if all_day_event:
                         dtstart = dtstart.date()
                 except ValueError as e:
@@ -871,6 +877,20 @@ def _expand(
     return element, len(filtered_vevents)
 
 
+def _format_datetime(value: datetime.datetime, dt_format: str) -> str:
+    """Format ``value``, without the UTC suffix if it is floating."""
+    if dt_format == DT_FORMAT_TIMESTAMP and value.tzinfo is None:
+        dt_format = DT_FORMAT_FLOATING
+    return value.strftime(dt_format)
+
+
+def _parse_datetime(value: str, dt_format: str) -> datetime.datetime:
+    """Parse the text returned by ``_format_datetime``."""
+    if dt_format == DT_FORMAT_TIMESTAMP and not value.endswith("Z"):
+        dt_format = DT_FORMAT_FLOATING
+    return datetime.datetime.strptime(value, dt_format)
+
+
 def _convert_timezone(
     vevent: vobject.icalendar.RecurringComponent,
     name_prop: str,
@@ -885,6 +905,8 @@ def _convert_timezone(
             )
             if not all_day_event:
                 date_time = date_time.replace(tzinfo=datetime.timezone.utc)
+        elif prop.value.tzinfo is None:
+            date_time = prop.value
         else:
             date_time = prop.value.astimezone(datetime.timezone.utc)
 
@@ -896,7 +918,7 @@ def _convert_to_utc(vevent: vobject.icalendar.RecurringComponent,
                     dt_format: str):
     prop = getattr(vevent, name_prop, None)
     if prop:
-        setattr(vevent, name_prop, ContentLine(name=prop.name, value=prop.value.strftime(dt_format), params=[]))
+        setattr(vevent, name_prop, ContentLine(name=prop.name, value=_format_datetime(prop.value, dt_format), params=[]))
 
 
 def _strip_single_event(
@@ -993,7 +1015,7 @@ def _find_overridden(
         all_day_event: bool,
 ) -> Tuple[int, Optional[vobject.icalendar.RecurringComponent]]:
     for i in range(start, len(vevents)):
-        dt_event = datetime.datetime.strptime(vevents[i].recurrence_id.value, dt_format)
+        dt_event = _parse_datetime(vevents[i].recurrence_id.value, dt_format)
         if not all_day_event:
             dt_event = dt_event.replace(tzinfo=datetime.timezone.utc)
         if dt_event == dt:

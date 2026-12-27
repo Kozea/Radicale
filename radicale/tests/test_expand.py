@@ -27,6 +27,7 @@ import contextlib
 import importlib.util
 import os
 import re
+import time
 from datetime import datetime
 from typing import ClassVar, Iterator, List, Optional
 from unittest import mock
@@ -1278,6 +1279,71 @@ END:VEVENT
             dates, "20260105T120000Z", "20260105T130000Z") == ["20260105T120000Z"]
         assert self._expand_dtstarts(
             dates, "20260105T120001Z", "20260105T130000Z") == []
+
+    @pytest.fixture(params=["UTC", "America/New_York"])
+    def server_timezone(self, request: pytest.FixtureRequest,
+                        monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+        """Run the test with this timezone as the local one of the server."""
+        if not hasattr(time, "tzset"):
+            pytest.skip("Not supported on Windows")
+        with monkeypatch.context() as context:
+            context.setenv("TZ", request.param)
+            time.tzset()
+            yield
+        time.tzset()
+
+    def _expanded_times(self, uid: str, start: str, end: str) -> List[List[str]]:
+        """Return the lines with a time of each expanded VEVENT."""
+        _, responses = self.report(
+            "/calendar.ics/", self._req_with_expand(uid, start, end))
+        response = responses[f"/calendar.ics/{uid}.ics"]
+        assert isinstance(response, dict)
+        status, element = response["C:calendar-data"]
+        assert status == 200 and element.text
+        return sorted(
+            sorted(line for line in vevent.splitlines()
+                   if line.startswith(("DTSTART", "DTEND", "RECURRENCE-ID")))
+            for vevent in element.text.split("BEGIN:VEVENT")[1:])
+
+    @pytest.mark.usefixtures("server_timezone")
+    def test_report_with_expand_property_floating(self) -> None:
+        """Expand a recurring event without timezone next to another event."""
+        uid = "event_floating_weekly_rrule"
+        # The times count as UTC to select the occurrences: the first one ends
+        # when the range starts, and the last one starts after the range
+        assert self._expanded_times(
+            uid, "20260105T110000Z", "20260202T095959Z") == [
+                [f"DTEND:{day}T110000", f"DTSTART:{day}T100000",
+                 f"RECURRENCE-ID:{day}T100000"]
+                for day in ("20260112", "20260119", "20260126")]
+        # It does not hide another event of the calendar, with a timezone
+        request = self._req_with_expand(
+            uid, "20060102T000000Z", "20260106T000000Z")
+        self.put("/calendar.ics/event_daily_rrule.ics",
+                 get_file_content("event_daily_rrule.ics"))
+        _, responses = self.report("/calendar.ics/", request)
+        assert set(responses) == {
+            f"/calendar.ics/{uid}.ics", "/calendar.ics/event_daily_rrule.ics"}
+
+    @pytest.mark.usefixtures("server_timezone")
+    def test_report_with_expand_property_floating_overridden(self) -> None:
+        """Expand a recurring event without timezone with EXDATE and overwritten
+        recurrences, one of them in UTC."""
+        # The EXDATE at 10:00 must not exclude the RDATE at 15:00 on the same
+        # day. It would, if it was converted from New York time to UTC
+        assert self._expanded_times(
+            "event_floating_weekly_rrule_overridden",
+            "20260101T000000Z", "20260301T000000Z") == [
+                ["DTEND:20260105T110000", "DTSTART:20260105T100000",
+                 "RECURRENCE-ID:20260105T100000"],
+                ["DTEND:20260112T160000", "DTSTART:20260112T150000",
+                 "RECURRENCE-ID:20260112T150000"],
+                ["DTEND:20260120T150000", "DTSTART:20260120T140000",
+                 "RECURRENCE-ID:20260119T100000"],
+                ["DTEND:20260127T150000Z", "DTSTART:20260127T140000Z",
+                 "RECURRENCE-ID:20260126T100000"],
+                ["DTEND:20260202T110000", "DTSTART:20260202T100000",
+                 "RECURRENCE-ID:20260202T100000"]]
 
     def test_report_with_expand_property_strips_recurrence_properties(self) -> None:
         """Expanded instances must not retain recurrence properties.
