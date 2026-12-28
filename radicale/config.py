@@ -148,6 +148,10 @@ def list_of_ip_address(value: Any) -> List[Tuple[str, int]]:
     return [ip_address(s) for s in value.split(",")]
 
 
+def list_of_names(value: Any) -> List[str]:
+    return [name.strip() for name in value.split(",") if name.strip()]
+
+
 def str_or_callable(value: Any) -> Union[str, Callable]:
     if callable(value):
         return value
@@ -865,9 +869,18 @@ DEFAULT_CONFIG_SCHEMA: types.CONFIG_SCHEMA = OrderedDict([
                     "event. Only local organizers receive replies "
                     "(no off-server relay); only the addresses the "
                     "posting user owns through itip_owner_map or "
-                    "itip_organizer_is_username can be updated. "
+                    "itip_organizer_is_username can be updated, "
+                    "except by itip_outbox_relay_users. "
                     "Defaults to False.",
             "type": bool}),
+        ("itip_outbox_relay_users", {
+            "value": "",
+            "help": "Comma-separated usernames that may post a reply to "
+                    "their own schedule outbox on behalf of any attendee, "
+                    "for a program that reads emailed replies. Radicale "
+                    "cannot tell who sent the email, so that program has "
+                    "to check it. Requires itip_outbox.",
+            "type": list_of_names}),
         ("new_or_added_to_event_template", {
             "value": """Hello $attendee_name,
 

@@ -2799,6 +2799,8 @@ This first step is deliberately small:
   lines (`NEEDS-ACTION`, `ACCEPTED`, `DECLINED`, `TENTATIVE`, `DELEGATED`);
   as with every `PUT`, the stored object is re-serialized, so unrelated
   formatting (line folding, parameter order) can still normalize.
+* The accounts in `itip_outbox_relay_users` are an exception: they need no
+  iTIP address, and may answer for another attendee.
 * The `ORGANIZER` address must belong to a local principal. Replies for
   organizers on other servers are refused (`404`), never relayed, so no SMTP
   is involved.
@@ -2857,9 +2859,68 @@ itip_outbox = True
 When Alice invites Bob (whose `mailto` is `bob@example.com`) and Bob's client
 posts the resulting reply to `/.outbox/bob/`, Alice's copy of the event shows
 Bob as `ACCEPTED`. Guests outside the server keep answering by email (iMIP);
-this outbox neither replaces nor blocks that path.
+this outbox neither replaces nor blocks that path. See
+`itip_outbox_relay_users` for a way to record those replies.
 
 Default: `False`
+
+##### itip_outbox_relay_users
+
+_(>= 3.9.5)_
+
+Comma-separated usernames that may post a reply to their own outbox on behalf
+of any attendee. Requires `itip_outbox`.
+
+This is for replies that arrive by email, which Radicale does not receive. A
+separate program reads the mailbox and posts the replies to the outbox of its
+own account, which no person should use. Radicale emails invitations to its
+own users too, so the program can also record their replies.
+
+Such an account can only change the `PARTSTAT` of somebody who is already on
+the event, and needs no rights on the organizer's calendar. It can do that in
+the calendars of every local user with an iTIP address, though, even for events
+they only attend, and Radicale cannot tell who sent an email. The program must
+therefore:
+
+* only use a `METHOD:REPLY` with one `VEVENT`, one `ATTENDEE` line and no
+  `RECURRENCE-ID`. An answer to one occurrence would otherwise count for the
+  whole series.
+* check that the `From` address is the `mailto:` address of the `ATTENDEE`
+  line, and that the `dmarc` result in the `Authentication-Results` header is
+  `pass` for the domain of that address. Only trust a header added by your own
+  mail server, and do not just search it for `dmarc=pass`: a sender can add a
+  fake header, or have that text in an address of their own.
+* skip a reply whose `ORGANIZER` is not the owner of the mailbox. Some mail
+  systems leave the `ORGANIZER` out, so the program has to add it then.
+* skip a reply that is older than the last one of the same attendee for the
+  same event (compare `SEQUENCE`, then `DTSTAMP`). Radicale applies replies in
+  the order in which they are posted.
+* not post the text it received, but a new reply that an iCalendar library
+  makes from the `UID`, the `ORGANIZER`, the checked address and one of the
+  `PARTSTAT` values listed at `itip_outbox`.
+
+A reply gets `403` if it has more than one `ATTENDEE` line, or if the value of
+that line is not just a `mailto:` address. RFC 5546 section 3.2.3 allows only
+the attendee who replies, and a guest could otherwise answer for another guest.
+A delegation only sets the status to `DELEGATED`: the substitute is not added
+to the event, and a reply that also lists the substitute gets `403`.
+
+For example, with a program that signs in as `mailbot`:
+
+```ini
+[hook]
+type = email
+itip_enabled = True
+itip_owner_map = {"alice": "alice@example.com"}
+itip_owner_reply_to = True
+itip_outbox = True
+itip_outbox_relay_users = mailbot
+```
+
+With `itip_owner_reply_to`, the guests answer to Alice's address. The program
+reads her mailbox and posts the replies to `/.outbox/mailbot/`.
+
+Default: (empty)
 
 ##### new_or_added_to_event_template
 

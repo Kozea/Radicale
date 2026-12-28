@@ -562,6 +562,11 @@ class ScheduleReply:
     organizer_email: str
     # Lower-cased attendee address to reported PARTSTAT value.
     attendees: Dict[str, str]
+    # Whether the whole message has just one ATTENDEE line, and its
+    # value is only "mailto:" and the address. Lines that are not in
+    # attendees count as well: repeated ones, those without an email
+    # address, and those in other components.
+    single_attendee: bool
 
 
 def _single_vevent(calendar):
@@ -628,10 +633,17 @@ def parse_schedule_reply(ics: Optional[str]) -> Optional[ScheduleReply]:
         attendees[email] = partstat
     if not attendees:
         return None
+    # This list grows while it is read, to reach components at any depth.
+    components = [calendar]
+    for component in components:
+        components.extend(component.components())
+    values = [line.value.lower() for component in components
+              for line in component.lines() if line.name == "ATTENDEE"]
     return ScheduleReply(
         uid=str(uid).strip(),
         organizer_email=organizer_email,
-        attendees=attendees)
+        attendees=attendees,
+        single_attendee=values == ["mailto:%s" % next(iter(attendees))])
 
 
 def apply_partstat(ics: Optional[str],

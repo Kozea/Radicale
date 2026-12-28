@@ -597,6 +597,10 @@ Content-Security-Policy = default-src 'self'; object-src 'none'
 # to the poster's own attendee lines in the organizer's event. Local organizers
 # only; the poster's addresses come from itip_owner_map/itip_organizer_is_username.
 #itip_outbox = False
+# Usernames (comma-separated) that may post a reply to their own outbox on behalf
+# of any attendee, for a program that reads emailed replies. Radicale cannot tell
+# who sent the email, so that program has to check it. Requires itip_outbox.
+#itip_outbox_relay_users =
 #new_or_added_to_event_template =
 #deleted_or_removed_from_event_subject = An event you were invited to has been deleted
 #deleted_or_removed_from_event_template =
