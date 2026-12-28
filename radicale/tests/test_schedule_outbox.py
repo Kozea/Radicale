@@ -111,6 +111,12 @@ class TestParseScheduleReply:
             "DTSTART:20261114T200000Z\nEND:VEVENT" % UID)
         assert parse_schedule_reply(body) is None
 
+    def test_anything_after_the_calendar_is_rejected(self):
+        reply = _reply([(BOB, "ACCEPTED")])
+        assert parse_schedule_reply(reply + "\n\n") is not None
+        for rest in (_reply([(BOB, "DECLINED")]), "Sent from my phone\n"):
+            assert parse_schedule_reply(reply + rest) is None
+
     def test_missing_organizer_or_uid_is_rejected(self):
         body = _reply([(BOB, "ACCEPTED")]).replace(
             "ORGANIZER:mailto:%s\n" % JEFF, "")

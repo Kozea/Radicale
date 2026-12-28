@@ -586,17 +586,17 @@ def parse_schedule_reply(ics: Optional[str]) -> Optional[ScheduleReply]:
     """Parse a message posted to a schedule outbox, or None.
 
     Only an iTIP REPLY for one plain (non overriding) VEVENT
-    parses. Anything else -- another method, no method, a
-    multi-VEVENT object, a RECURRENCE-ID override, a missing UID
-    or ORGANIZER, an unknown PARTSTAT, or no usable ATTENDEE line
-    -- returns None so the caller can reject the whole message
-    without applying anything. An ATTENDEE line without a
+    parses. Anything else -- another method, no method, text after
+    the VCALENDAR, a multi-VEVENT object, a RECURRENCE-ID override,
+    a missing UID or ORGANIZER, an unknown PARTSTAT, or no usable
+    ATTENDEE line -- returns None so the caller can reject the whole
+    message without applying anything. An ATTENDEE line without a
     PARTSTAT parameter reports NEEDS-ACTION (RFC 5546 default).
     """
     if not ics:
         return None
     try:
-        calendar = vobject.readOne(ics)
+        calendar, = vobject.readComponents(ics)
     except Exception:
         return None
     method = _first_value(calendar, "method")
