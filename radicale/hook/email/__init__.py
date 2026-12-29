@@ -17,8 +17,6 @@
 # along with Radicale.  If not, see <http://www.gnu.org/licenses/>.
 
 import enum
-import hashlib
-import json
 import logging
 import re
 import smtplib
@@ -255,13 +253,6 @@ def event_details_other_than_attendees_changed(original_event: 'Event',
     Check if any details other than attendees and IDs have changed between two events.
     """
 
-    def hash_dict(d: Dict[str, Any]) -> str:
-        """
-        Create a hash of the dictionary to compare contents.
-        This will ignore None values and empty strings.
-        """
-        return hashlib.sha1(json.dumps(d).encode("utf8")).hexdigest()
-
     original_event_details = {
         "summary": original_event.summary,
         "description": original_event.description,
@@ -283,7 +274,7 @@ def event_details_other_than_attendees_changed(original_event: 'Event',
         "organizer": new_event.organizer
     }
 
-    return hash_dict(original_event_details) != hash_dict(new_event_details)
+    return original_event_details != new_event_details
 
 
 class ContentLine:

@@ -575,6 +575,18 @@ permissions: RrWw""")
         recipients = [address for _sender, addresses, _message in fake.messages for address in addresses]
         assert "janedoe@example.com" in recipients
 
+    def test_update_of_event_with_duration(self, monkeypatch) -> None:
+        fake = self._install_fake_smtp(monkeypatch)
+        self._email_hook()
+        self.mkcalendar("/calendar.ics/")
+        event = re.sub("DTEND.*", "DURATION:PT1H", self._future_event())
+        self.put("/calendar.ics/event1.ics", event)
+        self.put("/calendar.ics/event1.ics", event, check=204)
+        assert not any("has been updated" in message for _, _, message in fake.messages)
+        self.put("/calendar.ics/event1.ics",
+                 event.replace("DURATION:PT1H", "DURATION:PT2H"), check=204)
+        assert any("has been updated" in message for _, _, message in fake.messages)
+
     def test_non_calendar_item_sends_nothing(self, monkeypatch) -> None:
         fake = self._install_fake_smtp(monkeypatch)
         self._email_hook()
