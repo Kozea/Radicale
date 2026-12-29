@@ -823,7 +823,7 @@ DEFAULT_CONFIG_SCHEMA: types.CONFIG_SCHEMA = OrderedDict([
         ("itip_owner_map", {
             "value": "{}",
             "help": "Ordered username-regex-to-email map for iTIP, as a JSON "
-                    "object with full-string, case-insensitive patterns and "
+                    "object with full-string patterns (case matters) and "
                     "numeric brace replacements ({1}, {2}; {0} is the whole "
                     "username). First matching rule wins, e.g. "
                     '{"(alice|bob)": "{1}@example.com"}. Required when '

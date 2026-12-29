@@ -636,17 +636,24 @@ class TestOwnerMapAndRecurrence:
         for rules, actor, expected in cases:
             assert resolve_owner_identities(actor, parse_owner_map(rules)) == [expected]
 
-    def test_regex_owner_map_unicode_case_insensitive(self):
+    def test_regex_owner_map_matches_the_exact_name(self):
         from radicale.hook.email.scheduling import (mapped_owner_email,
                                                     owner_addresses,
                                                     resolve_owner_identities)
 
-        # Lowercasing U+0130 expands it into two code points, preventing
-        # fullmatch even though re.IGNORECASE matches it against "i".
-        rules = {"i": "owner@example.com"}
-        assert mapped_owner_email("İ", rules) == "owner@example.com"
-        assert resolve_owner_identities("İ", rules) == ["owner@example.com"]
-        assert owner_addresses("İ", '{"i": "owner@example.com"}') == ["owner@example.com"]
+        # These are other users than "alice". The last two have a
+        # dotless i (U+0131) and a no-break space.
+        others = ["Alice", "alice ", " alice", "al\u0131ce", "alice\u00a0"]
+        rules = {"alice": "alice@example.com"}
+        assert mapped_owner_email("alice", rules) == "alice@example.com"
+        for other in others:
+            assert mapped_owner_email(other, rules) is None, other
+            assert resolve_owner_identities(other, rules) == [], other
+            assert owner_addresses(other, '{"alice": "alice@example.com"}') == [], other
+        # A rule can ignore the case on request.
+        rules = {"(?i)alice": "alice@example.com"}
+        assert mapped_owner_email("Alice", rules) == "alice@example.com"
+        assert mapped_owner_email("alice ", rules) is None
 
     def test_regex_owner_map_fullmatch_and_selection(self):
         from radicale.hook.email.scheduling import resolve_owner_identities
@@ -679,7 +686,7 @@ class TestOwnerMapAndRecurrence:
         from radicale.hook.email.scheduling import (parse_owner_map,
                                                     resolve_owner_identities)
         rules = parse_owner_map({"(.+)": "{1}@example.com"})
-        for actor in ["a@b", "a b", "a\rb", "a\nb"]:
+        for actor in ["a@b", "a b", "a\rb", "a\nb", "a ", " a"]:
             assert resolve_owner_identities(actor, rules) == []
         # An invalid first match must not fall through to a broader rule.
         rules = {"(.+)": "{1}@bad@example.com", "alice": "safe@example.com"}
@@ -695,8 +702,8 @@ class TestOwnerMapAndRecurrence:
         hook = object.__new__(Hook)
         hook.email_config = SimpleNamespace(itip_owner_reply_to=True)
         hook.owner_map = parse_owner_map(rules)
-        assert owner_addresses("Alice", rules) == ["alice@example.com"]
-        assert hook._owner_reply_to(SimpleNamespace(actor="Alice")) == "alice@example.com"
+        assert owner_addresses("alice", rules) == ["alice@example.com"]
+        assert hook._owner_reply_to(SimpleNamespace(actor="alice")) == "alice@example.com"
         assert hook._owner_reply_to(SimpleNamespace(actor="mallory")) is None
 
     def test_parse_owner_map_malformed(self):
@@ -927,7 +934,7 @@ def _email_config(**kwargs):
 
 
 class TestOwnerReplyToWiring:
-    def test_actor_lookup_is_normalized_and_isolated(self):
+    def test_actor_lookup_is_exact_and_isolated(self):
         from types import SimpleNamespace
 
         from radicale.hook.email import Hook
@@ -937,7 +944,8 @@ class TestOwnerReplyToWiring:
             itip_owner_reply_to=True,
             itip_owner_map='{"alice": "alice@example.com", "bob": "bob@example.com"}')
         hook.owner_map = {"alice": "alice@example.com", "bob": "bob@example.com"}
-        assert hook._owner_reply_to(SimpleNamespace(actor=" Alice ")) == "alice@example.com"
+        assert hook._owner_reply_to(SimpleNamespace(actor="alice")) == "alice@example.com"
+        assert hook._owner_reply_to(SimpleNamespace(actor=" Alice ")) is None
         assert hook._owner_reply_to(SimpleNamespace(actor="bob")) == "bob@example.com"
         assert hook._owner_reply_to(SimpleNamespace(actor="nobody")) is None
         hook.email_config.itip_owner_reply_to = False
@@ -996,7 +1004,7 @@ class TestOrganizerIsUsername:
         from radicale.hook.email.scheduling import resolve_owner_identities
         assert resolve_owner_identities(
             "jeff@example.com", {}, organizer_is_username=True) == ["jeff@example.com"]
-        # Compared case-insensitively, like the map.
+        # Compared case-insensitively.
         assert resolve_owner_identities(
             "Jeff@Example.COM", {}, organizer_is_username=True) == ["jeff@example.com"]
 
@@ -1005,8 +1013,9 @@ class TestOrganizerIsUsername:
         owner_map = '{"jeff@example.com": "jeff@calendar.example.com"}'
         assert owner_addresses("jeff@example.com", owner_map, True) == [
             "jeff@calendar.example.com", "jeff@example.com"]
-        assert owner_addresses("Jeff@Example.com", owner_map, False) == [
+        assert owner_addresses("jeff@example.com", owner_map, False) == [
             "jeff@calendar.example.com"]
+        assert owner_addresses("Jeff@Example.com", owner_map, False) == []
         assert owner_addresses("bob@example.com", owner_map, False) == []
         # The hook refuses a malformed map at load; here it gives nothing.
         assert owner_addresses("jeff", "jeff", True) == []
@@ -1014,9 +1023,10 @@ class TestOrganizerIsUsername:
 
     def test_username_email(self):
         from radicale.hook.email.scheduling import username_email
-        assert username_email(" Jeff@Example.COM ") == "jeff@example.com"
+        assert username_email("Jeff@Example.COM") == "jeff@example.com"
         for actor in ["jeff", "jeff@", "@example.com", "a@b@example.com",
-                      "jeff smith@example.com", "", None]:
+                      "jeff smith@example.com", " jeff@example.com",
+                      "jeff@example.com ", "", None]:
             assert username_email(actor) is None, actor
 
     def test_non_email_username_gets_nothing(self):

@@ -2645,7 +2645,7 @@ Supply a valid JSON object, for example:
 itip_owner_map = {"alice": "alice@example.com", "bob": "bob@example.com"}
 ```
 
-Patterns are matched case-insensitively against the **whole** username (implicit
+Patterns are matched against the **whole** username (implicit
 `^` and `$`, including for alternatives). The first matching rule wins; place
 specific rules before catch-all rules. Replacements use `{1}`, `{2}`, etc. for
 capture groups and `{0}` for the whole username, not backslash references.
@@ -2654,6 +2654,11 @@ Invalid regexes or replacement references are configuration errors. An expanded
 value that is not a single email address grants no mapped identity and supplies
 no Reply-To. The same rules supply ownership, principal addresses, and, when
 enabled, `itip_owner_reply_to`.
+
+Case matters, as `alice` and `Alice` are two users (before 3.9.5, it was
+ignored). With `lc_username`, write the names in the patterns in lower case. A
+pattern that starts with `(?i)` ignores case, but also matches look-alikes such
+as `alıce`. Do not use that if people can choose their usernames.
 
 Examples when the authenticated username still contains its domain:
 

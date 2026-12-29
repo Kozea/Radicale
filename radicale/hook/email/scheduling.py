@@ -259,7 +259,7 @@ def _owner_rule(pattern: str, template: str) -> re.Pattern:
     import string
 
     try:
-        regex = re.compile(pattern, re.IGNORECASE)
+        regex = re.compile(pattern)
         has_fields = False
         for _, field, spec, conversion in string.Formatter().parse(template):
             has_fields = has_fields or field is not None
@@ -277,15 +277,18 @@ def _owner_rule(pattern: str, template: str) -> re.Pattern:
 
 def mapped_owner_email(actor: Optional[str],
                        owner_map: Optional[Dict[str, str]]) -> Optional[str]:
-    """Expand the first full-string rule, failing closed on invalid output."""
+    """Expand the first full-string rule, failing closed on invalid output.
+
+    ``Alice`` and ``alice `` are other users than ``alice``, so the
+    name has to match as it is.
+    """
     if not actor:
         return None
-    actor = actor.strip()
     for pattern, template in (owner_map or {}).items():
         match = _owner_rule(pattern, template).fullmatch(actor)
         if match:
             address = template.format(match.group(0), *(
-                group or "" for group in match.groups())).strip().lower()
+                group or "" for group in match.groups())).lower()
             return address if _USERNAME_EMAIL.fullmatch(address) else None
     return None
 
@@ -298,7 +301,7 @@ def username_email(actor: Optional[str]) -> Optional[str]:
     """The lower-cased email address an actor's username is, or None."""
     if not actor:
         return None
-    actor = actor.strip().lower()
+    actor = actor.lower()
     return actor if _USERNAME_EMAIL.fullmatch(actor) else None
 
 
@@ -315,7 +318,6 @@ def resolve_owner_identities(actor: Optional[str],
     """
     if not actor:
         return []
-    actor = actor.strip()
     identities: List[str] = []
     mapped = mapped_owner_email(actor, owner_map)
     if mapped:

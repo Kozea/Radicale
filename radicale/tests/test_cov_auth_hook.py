@@ -1291,7 +1291,7 @@ class TestEmailHookGaps(BaseTest):
             itip_owner_map='{"owner": "owner@example.com"}')
         ics = _event_ics(attendees=[("bob@example.com", "Bob")])
         self._notify(hook, HookNotificationItemTypes.UPSERT, new=ics,
-                     actor=" owner ")
+                     actor="owner")
         assert len(smtp.messages) == 1
         assert "Reply-To: owner@example.com" in smtp.messages[0][2]
         assert "Reply-To: calendar@example.com" not in smtp.messages[0][2]
@@ -1387,11 +1387,12 @@ class TestSchedulingGaps:
 
         rules = scheduling.parse_owner_map('{"owner": "owner@example.com"}')
         # No actor, and an actor that is only whitespace, produce no address.
-        # An actor with surrounding space still maps: that is just outside empty.
+        # An actor with surrounding space is somebody else.
         assert scheduling.mapped_owner_email(None, rules) is None
         assert scheduling.mapped_owner_email("", rules) is None
         assert scheduling.mapped_owner_email("   ", rules) is None
-        assert scheduling.mapped_owner_email(" owner ", rules) == "owner@example.com"
+        assert scheduling.mapped_owner_email("owner", rules) == "owner@example.com"
+        assert scheduling.mapped_owner_email(" owner ", rules) is None
         assert scheduling.mapped_owner_email("other", rules) is None
 
         # Blank identities are skipped. A later real address still matches,
