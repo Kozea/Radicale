@@ -984,7 +984,12 @@ class EmailConfig:
         return self._smtp_send(text=text, to_addresses=to_addresses)
 
     def _smtp_send(self, text: str, to_addresses: List[str]) -> bool:
-        """Send an already-built MIME message via the configured SMTP server."""
+        """Send an already-built MIME message via the configured SMTP server.
+
+        Return False if the server does not take this message. Raise
+        OSError if it cannot be reached: the same would happen to the
+        next message.
+        """
         try:
             if self.security == SMTP_SECURITY_TYPE_ENUM.EMPTY:
                 logger.warning("SMTP security type is empty, raising ValueError.")
@@ -1009,7 +1014,8 @@ class EmailConfig:
                                                                    msg=text)
             logger.debug("Email sent successfully to %s", to_addresses)
             server.quit()
-        except smtplib.SMTPException as e:
+        except (smtplib.SMTPException, UnicodeError) as e:
+            # UnicodeError: smtplib cannot send to an address with an umlaut
             logger.error("SMTP error occurred: %s", e)
             return False
 

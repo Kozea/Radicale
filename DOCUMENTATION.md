@@ -2528,6 +2528,9 @@ _(>= 3.5.5)_
 
 Address of SMTP server to connect to.
 
+If the server cannot be reached, an error is logged, and no more emails are sent
+for that request.
+
 Default: (unset)
 
 ##### smtp_port

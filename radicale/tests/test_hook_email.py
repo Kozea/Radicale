@@ -23,6 +23,7 @@ import json
 import logging
 import os
 import re
+import socket
 import threading
 from datetime import datetime, timedelta
 from email import message_from_string
@@ -530,6 +531,53 @@ permissions: RrWw""")
         sent = cast(Any, self.application._hook).email_config._send_email(
             "subject line", "body", [type("A", (), {"email": "janedoe@example.com"})()])
         assert sent is False
+
+    def _put_with_smtp_server(self, port: int, caplog) -> None:
+        """Upload two events with two attendees each. Only one error may be
+           logged, and the request must not fail"""
+        self._email_hook()
+        self.configure({"hook": {"smtp_port": str(port)}})
+        event = self._future_event()
+        start, end = event.index("BEGIN:VEVENT"), event.index("END:VCALENDAR")
+        other = event[start:end].replace("UID:event", "UID:other")
+        self.put("/calendar.ics/", event[:end] + other + event[end:])
+        assert self.get("/calendar.ics/")[1].count("BEGIN:VEVENT") == 2
+        errors = [record.getMessage() for record in caplog.records
+                  if record.levelno >= logging.ERROR]
+        assert len(errors) == 1 and errors[0].startswith("Hook failed")
+
+    def test_unreachable_smtp_server_is_logged(self, caplog) -> None:
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        # Nothing uses this port any more, so the connection is refused.
+        self._put_with_smtp_server(port, caplog)
+
+    def test_failure_for_one_attendee_does_not_affect_others(self, monkeypatch) -> None:
+        import smtplib
+
+        fake = self._install_fake_smtp(monkeypatch)
+        send = fake.sendmail
+
+        def sendmail(self, from_addr, to_addrs, msg):
+            if to_addrs == ["gone@example.com"]:
+                raise smtplib.SMTPRecipientsRefused({to_addrs[0]: (550, b"")})
+            if to_addrs == ["closed@example.com"]:
+                raise smtplib.SMTPServerDisconnected("closed")
+            for address in to_addrs:
+                address.encode("ascii")  # like smtplib
+            return send(self, from_addr, to_addrs, msg)
+
+        monkeypatch.setattr(fake, "sendmail", sendmail)
+        self._email_hook()
+        self.mkcalendar("/calendar.ics/")
+        attendees = "".join("ATTENDEE:mailto:%s\n" % address for address in [
+            "gone@example.com", "closed@example.com", "m\u00fcller@example.com",
+            "last@example.com"])
+        self.put("/calendar.ics/event1.ics", self._future_event().replace(
+            "SUMMARY:", attendees + "SUMMARY:", 1))
+        assert ["last@example.com"] in [
+            recipients for _, recipients, _ in fake.messages]
 
     def test_empty_smtp_security_raises(self) -> None:
         self._email_hook(security="")

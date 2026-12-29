@@ -233,8 +233,14 @@ class ApplicationBase:
         # Otherwise, the hook could be notified of that change first.
         with self._hook_locks.acquire(path.strip("/").split("/")[0]):
             yield changes.append
-            for change in changes:
-                self._hook.notify(change)
+            try:
+                for change in changes:
+                    self._hook.notify(change)
+            except OSError as e:
+                # e.g. a server that cannot be reached. The changes are
+                # already stored, so the request must not fail.
+                logger.error("Hook failed, skipping the rest of its work for "
+                             "this request: %s", e, exc_info=True)
 
     def _read_xml_request_body(self,
                                environ: types.WSGIEnviron,
