@@ -1088,6 +1088,7 @@ class Hook(BaseHook):
         self.email_config.validate_itip_config()
         # Malformed owner map fails hook load, not silently ignored.
         self.owner_map = parse_owner_map(self.email_config.itip_owner_map)
+        self._verify_user = self.configuration.get("auth", "type") != "none"
         logger.info(
             "Email hook initialized with configuration: %s",
             self.email_config
@@ -1109,6 +1110,11 @@ class Hook(BaseHook):
             return
 
         if isinstance(notification_item, HookNotificationItem):
+            # Somebody without an account (e.g. with a writable share link)
+            # must not be able to send emails.
+            if self._verify_user and not notification_item.actor:
+                logger.info("Hook 'email': nobody is signed in, sending no emails")
+                return
             self._process_event_and_notify(notification_item)
 
     def _send_planned(self, planned, email_event: EmailEvent,

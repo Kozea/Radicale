@@ -584,6 +584,7 @@ class TestHookWiringLegacy(BaseTest):
         with open(rights_file_path, "w") as f:
             f.write("[allow all]\nuser: .*\ncollection: .*\npermissions: RrWw")
         self.configure({
+            "auth": {"type": "none"},
             "rights": {"file": rights_file_path, "type": "from_file"}})
         self.configure({
             "hook": {"type": "email", "dryrun": "True",

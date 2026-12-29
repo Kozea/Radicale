@@ -1296,9 +1296,9 @@ class TestEmailHookGaps(BaseTest):
         assert "Reply-To: owner@example.com" in smtp.messages[0][2]
         assert "Reply-To: calendar@example.com" not in smtp.messages[0][2]
 
-        # A blank actor is not an owner, so the delete sends nothing.
+        # Another user is not an owner, so the delete sends nothing.
         smtp.messages.clear()
-        self._notify(hook, HookNotificationItemTypes.DELETE, old=ics, actor="")
+        self._notify(hook, HookNotificationItemTypes.DELETE, old=ics, actor="other")
         assert smtp.messages == []
         blank = HookNotificationItem(
             HookNotificationItemTypes.DELETE, "/owner/cal/event.ics",

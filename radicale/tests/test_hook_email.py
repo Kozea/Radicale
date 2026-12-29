@@ -19,6 +19,7 @@ Radicale tests related to hook 'email'
 
 """
 
+import json
 import logging
 import os
 import re
@@ -68,6 +69,7 @@ collection: .*
 permissions: RrWw""")
         self.configure({"rights": {"file": rights_file_path,
                                    "type": "from_file"}})
+        self.configure({"auth": {"type": "none"}})
         self.configure({"hook": {"type": "email",
                                  "dryrun": "True"}})
 
@@ -428,6 +430,32 @@ permissions: RrWw""")
         sent = cast(Any, self.application._hook).email_config._send_email(
             "subject line", "body", [type("A", (), {"email": "janedoe@example.com"})()])
         assert sent is True
+
+    def test_change_with_a_share_link_sends_nothing(self, monkeypatch) -> None:
+        fake = self._install_fake_smtp(monkeypatch)
+        self._email_hook()
+        htpasswd_file_path = os.path.join(self.colpath, "htpasswd")
+        with open(htpasswd_file_path, "w") as f:
+            f.write("jane:secret")
+        self.configure({
+            "auth": {"type": "htpasswd", "htpasswd_encryption": "plain",
+                     "htpasswd_filename": htpasswd_file_path},
+            "sharing": {"type": "csv", "collection_by_token": "True",
+                        "permit_create_token": "True"}})
+        self.mkcalendar("/calendar.ics/", login="jane:secret")
+        _, _, answer = self.request(
+            "POST", "/.sharing/v1/token/create", check=200, login="jane:secret",
+            data=json.dumps({"PathMapped": "/calendar.ics/", "Enabled": True,
+                             "Permissions": "rw"}),
+            content_type="application/json", accept="application/json")
+        link = json.loads(answer)["PathOrToken"]
+        event = self._future_event()
+        self.put(link + "/event1.ics", event)
+        assert "UID:event" in self.get("/calendar.ics/event1.ics")[1]
+        assert fake.messages == []
+        self.put("/calendar.ics/event2.ics",
+                 event.replace("UID:event", "UID:other"), login="jane:secret")
+        assert fake.messages
 
     def test_configurable_subject_templates(self, monkeypatch) -> None:
         fake = self._install_fake_smtp(monkeypatch)

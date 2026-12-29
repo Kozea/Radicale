@@ -29,6 +29,7 @@
 * Fix: `[hook] itip_enabled`: an event with a component named like a property (e.g. `BEGIN:LOCATION`) no longer fails a `PUT` or `DELETE` with `500`
 * Fix: `[hook] type = email`: the reminders (`VALARM`) of an event are no longer sent to the attendees. The event attached to an email contained them, with their text and the address of an email reminder
 * Fix: `[hook] itip_enabled`: no messages are sent for an event if its `ORGANIZER` is not just the address of the user. The value could contain something else as well (e.g. a link), which the attendees received. An `EMAIL` parameter, which can name another address, is left out
+* Fix: `[hook] type = email`: a change by somebody who is not signed in (e.g. with a writable share link) no longer sends emails, unless `[auth] type` is `none`
 
 ## 3.9.4
 * Add: GitHub Actions dependency audit on pushes to master and a daily schedule

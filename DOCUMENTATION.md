@@ -2479,7 +2479,10 @@ Available types are:
   distribution package, e.g. `python3-pika`).
 
 * `email` _(>= 3.5.5)_  
-  Send an email notification to event attendees.
+  Send an email notification to event attendees. Unless `[auth] type` is
+  `none`, nothing is sent if the person who makes the change is not signed in,
+  e.g. with a writable share link. Emails are still sent if somebody who is
+  signed in changes or deletes such an event later.
 
 Default: `none`
 
