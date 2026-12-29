@@ -759,6 +759,81 @@ class TestStorageAndDecoding(BaseTest):
                 {"CONTENT_TYPE": "text/plain; charset=utf-8"},
                 Undecodable(b"\xff"))
 
+    # not known, empty, not a text encoding, never decodes, not a valid name,
+    # a header that was sent twice and joined
+    @pytest.mark.parametrize("charset", [
+        "bogus", "", "rot13", "undefined", "utf\0-8",
+        "utf-8, text/calendar; charset=utf-8"])
+    def test_unusable_request_charset_is_skipped(self, charset: str) -> None:
+        content_type = "text/calendar; charset=%s" % charset
+        self.mkcalendar("/calendar.ics/")
+        event = get_file_content("event1.ics").replace(
+            "SUMMARY:Event", "SUMMARY:Ev\u00e9nement")
+        assert "Ev\u00e9nement" in event
+        self.put("/calendar.ics/event1.ics", event, content_type=content_type)
+        _, answer = self.get("/calendar.ics/event1.ics")
+        assert "SUMMARY:Ev\u00e9nement" in answer
+        _, responses = self.propfind(
+            "/calendar.ics/", PROPFIND_NAMES, content_type=content_type)
+        assert isinstance(responses["/calendar.ics/"], dict)
+        assert "D:displayname" in responses["/calendar.ics/"]
+
+    @pytest.mark.parametrize("charset", ["bogus", "rot13", "undefined"])
+    def test_unusable_request_charset_on_login(self, charset: str) -> None:
+        htpasswd_file_path = os.path.join(self.colpath, ".htpasswd")
+        with open(htpasswd_file_path, "w", encoding="utf-8") as f:
+            f.write("tmp:b\u00e9po\n")
+        self.configure({"auth": {"type": "htpasswd",
+                                 "htpasswd_filename": htpasswd_file_path,
+                                 "htpasswd_encryption": "plain"}})
+        content_type = "text/xml; charset=%s" % charset
+        self.propfind("/", check=207, login="tmp:b\u00e9po",
+                      content_type=content_type)
+        self.propfind("/", check=401, login="tmp:bepo",
+                      content_type=content_type)
+
+    def test_unusable_request_charset_uses_the_configured_charset(self) -> None:
+        self.configure({"encoding": {"request": "koi8-r"}})
+        text = "\u041f\u0440\u0438\u0432\u0435\u0442"
+        assert httputils.decode_request(
+            self.configuration, {"CONTENT_TYPE": "text/plain; charset=bogus"},
+            text.encode("koi8-r")) == text
+
+    # Python knows shift_jis, but not as x-sjis; undefined never decodes
+    @pytest.mark.parametrize("charset", ["x-sjis", "undefined"])
+    def test_unusable_request_charset_is_not_decoded_as_latin1(
+            self, charset: str) -> None:
+        environ = {"CONTENT_TYPE": "text/calendar; charset=%s" % charset}
+        text = "\u65e5\u672c".encode("shift_jis")
+        with pytest.raises(UnicodeDecodeError, match="all codecs failed"):
+            httputils.decode_request(self.configuration, environ, text)
+        # iso8859-1 is still used if it is configured
+        self.configure({"encoding": {"request": "iso8859-1"}})
+        assert httputils.decode_request(
+            self.configuration, environ, b"\xe9") == "\u00e9"
+
+    @pytest.mark.parametrize("content_type", [
+        "text/calendar", "text/calendar; charset=utf-8"])
+    def test_text_that_does_not_match_is_decoded_as_latin1(
+            self, content_type: str) -> None:
+        assert httputils.decode_request(
+            self.configuration, {"CONTENT_TYPE": content_type},
+            b"\xe9") == "\u00e9"
+
+    @pytest.mark.parametrize("content_type", [
+        "text/plain", "text/plain; charset=bogus",
+        "text/plain; charset=rot13"])
+    @pytest.mark.parametrize("configured, error, message", [
+        ("bogus", LookupError, "unknown encoding: bogus"),
+        ("undefined", UnicodeError, "undefined encoding")])
+    def test_unusable_configured_charset_is_an_error(
+            self, configured: str, error: type, message: str,
+            content_type: str) -> None:
+        self.configure({"encoding": {"request": configured}})
+        with pytest.raises(error, match=message):
+            httputils.decode_request(
+                self.configuration, {"CONTENT_TYPE": content_type}, b"text")
+
     def test_short_request_body_is_400_on_put(self) -> None:
         self.mkcalendar("/calendar.ics/")
         environ: dict[str, Any] = {}

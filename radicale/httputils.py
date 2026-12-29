@@ -23,7 +23,6 @@ Helper functions for HTTP.
 
 """
 
-import contextlib
 import logging
 import os
 import pathlib
@@ -127,7 +126,8 @@ def decode_request(configuration: "config.Configuration",
         charsets.append(
             content_type.split("charset=")[1].split(";")[0].strip())
     # Then append default Radicale charset
-    charsets.append(cast(str, configuration.get("encoding", "request")))
+    configured_charset = cast(str, configuration.get("encoding", "request"))
+    charsets.append(configured_charset)
     # Then append various fallbacks
     charsets.append("utf-8")
     charsets.append("iso8859-1")
@@ -138,8 +138,17 @@ def decode_request(configuration: "config.Configuration",
 
     # Try to decode
     for charset in charsets:
-        with contextlib.suppress(UnicodeDecodeError):
+        try:
             return text.decode(charset)
+        except UnicodeDecodeError:
+            pass
+        except (LookupError, ValueError):
+            # The request can name anything, but a wrong configuration is an error
+            if charset == configured_charset:
+                raise
+            # Do not guess iso8859-1: it decodes everything, garbled text could be stored
+            if configured_charset != "iso8859-1":
+                charsets.remove("iso8859-1")
     raise UnicodeDecodeError("decode_request", text, 0, len(text),
                              "all codecs failed [%s]" % ", ".join(charsets))
 
