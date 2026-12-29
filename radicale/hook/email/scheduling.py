@@ -40,7 +40,7 @@ from datetime import datetime
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import formatdate
-from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import vobject
 from dateutil.tz import tzutc
@@ -52,12 +52,13 @@ __all__ = [
     "PlannedMessage",
     "ScheduleReply",
     "apply_partstat",
-    "build_itip_ics",
     "build_itip_message",
     "check_ownership",
+    "itip_builder",
     "owner_addresses",
     "parse_owner_map",
     "parse_schedule_reply",
+    "remove_alarms",
     "resolve_owner_identities",
     "username_email",
     "extract_email",
@@ -77,9 +78,19 @@ def extract_email(value: Optional[str]) -> Optional[str]:
     return value if "@" in value else None
 
 
+def _organizer_email(value: Optional[str]) -> Optional[str]:
+    """The address of an ORGANIZER: the whole value without "mailto:".
+
+    The attendees get the value as it is. With anything else in it, it
+    must not pass for the address of the user.
+    """
+    return value.strip().lower().removeprefix("mailto:") if value else None
+
+
 def _content_lines(component, name: str):
-    lines = component.contents.get(name.lower(), [])
-    return lines if isinstance(lines, (list, tuple)) else [lines]
+    """All lines of a property, without components of the same name."""
+    return [line for line in component.contents.get(name.lower(), [])
+            if isinstance(line, vobject.base.ContentLine)]
 
 
 def _first_value(component, name: str):
@@ -189,7 +200,7 @@ def parse_event(ics: Optional[str]) -> Optional[EventInfo]:
     return EventInfo(
         uid=raw("uid"),
         sequence=sequence,
-        organizer_email=extract_email(organizer_value),
+        organizer_email=_organizer_email(organizer_value),
         organizer_schedule_agent=_first_param(event, "organizer", "SCHEDULE-AGENT"),
         attendees=attendees,
         details=details,
@@ -248,7 +259,7 @@ def _owner_rule(pattern: str, template: str) -> re.Pattern:
     import string
 
     try:
-        regex = re.compile(pattern, re.IGNORECASE)
+        regex = re.compile(pattern)
         has_fields = False
         for _, field, spec, conversion in string.Formatter().parse(template):
             has_fields = has_fields or field is not None
@@ -266,15 +277,18 @@ def _owner_rule(pattern: str, template: str) -> re.Pattern:
 
 def mapped_owner_email(actor: Optional[str],
                        owner_map: Optional[Dict[str, str]]) -> Optional[str]:
-    """Expand the first full-string rule, failing closed on invalid output."""
+    """Expand the first full-string rule, failing closed on invalid output.
+
+    ``Alice`` and ``alice `` are other users than ``alice``, so the
+    name has to match as it is.
+    """
     if not actor:
         return None
-    actor = actor.strip()
     for pattern, template in (owner_map or {}).items():
         match = _owner_rule(pattern, template).fullmatch(actor)
         if match:
             address = template.format(match.group(0), *(
-                group or "" for group in match.groups())).strip().lower()
+                group or "" for group in match.groups())).lower()
             return address if _USERNAME_EMAIL.fullmatch(address) else None
     return None
 
@@ -287,7 +301,7 @@ def username_email(actor: Optional[str]) -> Optional[str]:
     """The lower-cased email address an actor's username is, or None."""
     if not actor:
         return None
-    actor = actor.strip().lower()
+    actor = actor.lower()
     return actor if _USERNAME_EMAIL.fullmatch(actor) else None
 
 
@@ -304,7 +318,6 @@ def resolve_owner_identities(actor: Optional[str],
     """
     if not actor:
         return []
-    actor = actor.strip()
     identities: List[str] = []
     mapped = mapped_owner_email(actor, owner_map)
     if mapped:
@@ -448,6 +461,17 @@ def plan_messages(old_ics: Optional[str], new_ics: Optional[str],
     return planned
 
 
+def remove_alarms(calendar) -> bool:
+    """Remove the reminders of the organizer, in place.
+
+    They are not meant for the attendees, and can contain a text and
+    an email address. Returns whether there were any.
+    """
+    alarms = [component.contents.pop("valarm", None)
+              for component in calendar.components()]
+    return any(alarms)
+
+
 def _strip_scheduling_params(line) -> None:
     """Remove CalDAV server directives from a property line, in place."""
     params = getattr(line, "params", None)
@@ -457,16 +481,21 @@ def _strip_scheduling_params(line) -> None:
         params.pop(key, None)
 
 
-def build_itip_ics(source_ics: str, method: str, recipient_email: str,
-                   sequence: Optional[int] = None) -> str:
-    """Build a per-recipient iTIP calendar object.
+def itip_builder(source_ics: str, method: str,
+                 sequence: Optional[int] = None) -> Callable[[str], str]:
+    """Prepare the iTIP calendar objects for the recipients of an event.
+
+    Returns a function that builds the one for a recipient. The event
+    is read only once: that takes longer the more attendees it has,
+    and each of them gets a message.
 
     ``source_ics`` is the new event for REQUEST and the old event
     for CANCEL (a removed attendee is not in the new event). The
     result has METHOD set, the organizer preserved, and exactly
     one ATTENDEE (the recipient). ``SCHEDULE-AGENT`` and
     ``SCHEDULE-FORCE-SEND`` are stripped from ORGANIZER and
-    ATTENDEE lines.
+    ATTENDEE lines, an ``EMAIL`` from ORGANIZER lines, and the
+    organizer's alarms are removed.
 
     A multi-VEVENT source raises ValueError, matching the
     planner's rejection; the builder enforces the restriction
@@ -485,17 +514,17 @@ def build_itip_ics(source_ics: str, method: str, recipient_email: str,
     if _vevent_count(source_ics) > 1:
         raise ValueError("multi-VEVENT calendar objects are rejected")
     calendar = vobject.readOne(source_ics)
+    remove_alarms(calendar)
     # vobject stores METHOD as a top-level property of VCALENDAR.
     if "method" in calendar.contents:
         calendar.contents["method"][0].value = method
     else:
         calendar.add("method").value = method
     vevents = getattr(calendar, "vevent_list", None) or [calendar.vevent]
-    recipient = recipient_email.strip().lower()
     # vobject serializes DTSTAMP via dateutil's tzutc, not via
     # datetime.timezone.utc (which it cannot guess a TZID for).
     now = datetime.now(tzutc())
-    found_recipient = False
+    attendee_lines: Dict[str, List[Any]] = {}
     for event in vevents:
         # DTSTAMP: time this message is generated.
         dtstamp_lines = _content_lines(event, "dtstamp")
@@ -520,32 +549,28 @@ def build_itip_ics(source_ics: str, method: str, recipient_email: str,
                     event.add("sequence").value = str(target)
                 except Exception:
                     pass
-        # Strip server directives from the organizer line.
+        # Strip server directives from the organizer line, and an EMAIL
+        # that can differ from the address whose owner was checked.
         for line in _content_lines(event, "organizer"):
             _strip_scheduling_params(line)
-        # Filter attendees in this VEVENT to the recipient only.
-        attendee_lines = _content_lines(event, "attendee")
-        if not attendee_lines:
-            continue
-        kept = []
-        for line in attendee_lines:
-            if extract_email(line.value) == recipient:
-                _strip_scheduling_params(line)
-                kept.append(line)
-                found_recipient = True
-        if kept:
-            event.contents["attendee"] = kept
-        else:
-            # This VEVENT lists other attendees but not the
-            # recipient: drop its attendee list rather than
-            # leaking it to the recipient.
-            event.contents.pop("attendee", None)
-    if not found_recipient:
-        # The recipient was not an attendee of the source event
-        # (should not happen for a planned message, but never invent
-        # a recipient line with invented parameters).
-        raise ValueError("recipient %r is not an attendee of the event" % recipient_email)
-    return calendar.serialize()
+            line.params.pop("EMAIL", None)
+        for line in _content_lines(event, "attendee"):
+            _strip_scheduling_params(line)
+            attendee_lines.setdefault(
+                extract_email(line.value) or "", []).append(line)
+
+    def build(recipient_email: str) -> str:
+        lines = attendee_lines.get(recipient_email.strip().lower())
+        if not lines:
+            # The recipient was not an attendee of the source event
+            # (should not happen for a planned message, but never invent
+            # a recipient line with invented parameters).
+            raise ValueError("recipient %r is not an attendee of the event" % recipient_email)
+        # The recipient only gets their own lines of the one VEVENT.
+        vevents[0].contents["attendee"] = lines
+        return calendar.serialize()
+
+    return build
 
 
 # The participation statuses RFC 5546 lets a reply report for an

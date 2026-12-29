@@ -21,6 +21,7 @@ the relay accounts of ``[hook] itip_outbox_relay_users``.
 
 import logging
 import os
+from types import SimpleNamespace
 from typing import Dict, List, Optional
 
 import pytest
@@ -112,6 +113,20 @@ class TestParseScheduleReply:
             "RECURRENCE-ID:20261114T200000Z\nDTSTAMP:20261030T130000Z\n"
             "DTSTART:20261114T200000Z\nEND:VEVENT" % UID)
         assert parse_schedule_reply(body) is None
+
+    def test_component_named_like_a_property_is_ignored(self):
+        # It changes nothing next to the property, and is no replacement
+        # for a missing one.
+        body = _reply([(BOB, "ACCEPTED")])
+        for name in ("METHOD", "UID", "ORGANIZER", "ATTENDEE"):
+            component = "BEGIN:%s\nX-A:1\nEND:%s\n" % (name, name)
+            without = "\n".join(line for line in body.split("\n")
+                                if not line.startswith(name))
+            for message, expected in [
+                    (body, parse_schedule_reply(body)), (without, None)]:
+                assert parse_schedule_reply(message.replace(
+                    "BEGIN:VEVENT\n",
+                    component + "BEGIN:VEVENT\n" + component)) == expected
 
     def test_anything_after_the_calendar_is_rejected(self):
         reply = _reply([(BOB, "ACCEPTED")])
@@ -413,6 +428,55 @@ class TestScheduleOutbox(ScheduleOutboxBase):
         self._post(_reply([(BOB, "ACCEPTED")], uid="not-in-any-calendar"),
                    login="bob:password", check=404)
 
+    def test_uid_too_long_for_a_file_name(self):
+        self._configure()
+        uid = "x" * 300
+        self.mkcalendar("/jeff/calendar.ics/", login="jeff:password")
+        self.put("/jeff/calendar.ics/event1.ics",
+                 _organizer_event().replace(UID, uid), login="jeff:password")
+        self._post(_reply([(BOB, "ACCEPTED")], uid=uid), login="bob:password")
+        assert "PARTSTAT=ACCEPTED" in self._stored_event()
+
+    def test_event_with_a_component_named_like_a_property(self):
+        self._configure()
+        self.mkcalendar("/jeff/calendar.ics/", login="jeff:password")
+        self.put("/jeff/calendar.ics/event1.ics",
+                 _organizer_event().replace(
+                     "SUMMARY:", "BEGIN:ATTENDEE\nX-A:1\nEND:ATTENDEE\nSUMMARY:"),
+                 login="jeff:password")
+        self._post(_reply([(BOB, "ACCEPTED")]), login="bob:password")
+        assert "PARTSTAT=ACCEPTED" in self._stored_event()
+
+    def test_copy_of_an_attendee_is_not_changed(self):
+        # Bob has Jeff's event in his own calendar. He does not organize
+        # it, so nobody can reply to him about it.
+        self._configure(relay_users="mailbot")
+        self.mkcalendar("/bob/calendar.ics/", login="bob:password")
+        path = "/bob/calendar.ics/event1.ics"
+        self.put(path, _organizer_event(), login="bob:password")
+        _, stored = self.get(path, login="bob:password")
+        for login in ["bob:password", "mailbot:password"]:
+            self._post(_reply([(BOB, "DECLINED")], organizer=BOB),
+                       login=login, check=404)
+        assert self.get(path, login="bob:password")[1] == stored
+
+    def test_reply_to_another_address_of_the_organizer(self):
+        self._configure()
+        self.configure({"hook": {
+            "itip_organizer_is_username": "True",
+            "itip_owner_map": '{"jeff@home[.]example": "jeff@example.com", '
+                              '"bob": "bob@example.com"}'}})
+        login = "jeff@home.example:password"
+        self.mkcalendar("/jeff@home.example/calendar.ics/", login=login)
+        path = "/jeff@home.example/calendar.ics/event1.ics"
+        for stored, replied, check in ((JEFF, "jeff@home.example", 201),
+                                       ("jeff@home.example", JEFF, 204)):
+            self.put(path, _organizer_event().replace(JEFF, stored),
+                     check=check, login=login)
+            self._post(_reply([(BOB, "ACCEPTED")], organizer=replied),
+                       login="bob:password")
+            assert "PARTSTAT=ACCEPTED" in self.get(path, login=login)[1]
+
     def test_attendee_not_on_the_event_is_rejected(self):
         self._configure()
         self._seed_event()
@@ -440,6 +504,28 @@ class TestScheduleOutbox(ScheduleOutboxBase):
         self._seed_event()
         self._post("not an ics file", login="bob:password", check=400)
 
+    def test_other_content_type_is_rejected(self):
+        # Another website can make the browser of a signed-in user send
+        # most of these, but not text/calendar.
+        self._configure()
+        self._seed_event()
+        for content_type in [
+                None, "text/plain", "application/x-www-form-urlencoded",
+                "multipart/form-data; boundary=x", "application/json",
+                "text/plain; text/calendar", "text/plain; x=text/calendar"]:
+            self.request("POST", "/.outbox/bob/", _reply([(BOB, "ACCEPTED")]),
+                         check=400, login="bob:password",
+                         content_type=content_type)
+            assert "PARTSTAT" not in self._stored_event()
+
+    def test_content_type_with_parameters(self):
+        self._configure()
+        self._seed_event()
+        self.request("POST", "/.outbox/bob/", _reply([(BOB, "ACCEPTED")]),
+                     check=204, login="bob:password",
+                     content_type="Text/Calendar ;method=REPLY; charset=utf-8")
+        assert "PARTSTAT=ACCEPTED" in self._stored_event()
+
     def test_disabled_outbox_is_not_found(self):
         self._configure(outbox=False)
         self._seed_event()
@@ -464,6 +550,18 @@ class TestScheduleOutbox(ScheduleOutboxBase):
         # be planned for any recipient.
         assert [m for m in caplog.messages
                 if "DRY-RUN send_scheduling_email / to_addresses" in m] == []
+
+    @pytest.mark.parametrize("unlocked", [False, True])
+    def test_hook_is_notified_like_for_a_put(self, unlocked):
+        self._configure()
+        self._seed_event()
+        lock = self.application._storage._lock
+        notified = []
+        self.application._hook = SimpleNamespace(
+            enabled=True, notify_unlocked=unlocked, notify=lambda item:
+            notified.append((item.type, item.actor, lock.locked)))
+        self._post(_reply([(BOB, "ACCEPTED")]), login="bob:password")
+        assert notified == [("upsert", "bob", "" if unlocked else "w")]
 
     def test_organizer_answered_their_own_event(self):
         # Jeff replies for himself is odd but harmless: he owns an

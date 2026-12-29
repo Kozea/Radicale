@@ -94,7 +94,7 @@ class ApplicationPartDelete(ApplicationBase):
                 if collections_share_list is not None and len(collections_share_list) > 0:
                     logger.notice("delete of a mapped collection in use (%d) is not permitted: %r", len(collections_share_list), path)
                     return httputils.CONFLICT
-        with self._storage.acquire_lock("w", user, path=path, request="DELETE", actor=actor):
+        with self._hook_notifier(path) as notify, self._storage.acquire_lock("w", user, path=path, request="DELETE", actor=actor):
             item = next(iter(self._storage.discover(path)), None)
             if not item:
                 return httputils.NOT_FOUND
@@ -148,6 +148,6 @@ class ApplicationPartDelete(ApplicationBase):
                 xml_answer = xml_delete(
                     base_prefix, path, item.collection, item.href, share)
             for notification_item in hook_notification_item_list:  # Will be empty if hook not enabled
-                self._hook.notify(notification_item)
+                notify(notification_item)
             headers = {"Content-Type": "text/xml; charset=%s" % self._encoding}
             return client.OK, headers, self._xml_response(xml_answer, request_info), None

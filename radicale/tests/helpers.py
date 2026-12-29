@@ -31,7 +31,7 @@ import logging
 import os
 import re
 import uuid
-from typing import IO, Any
+from typing import IO, Any, Optional
 
 from radicale import config, types
 
@@ -71,6 +71,15 @@ def busy_event_uid(collection_path: str, start: str, end: str, fbtype: str) -> s
     key = "%s\n%s\n%s\n%s" % (collection_path, start, end, fbtype)
     digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
     return str(uuid.UUID(digest[:32]))
+
+
+def build_itip_ics(source_ics: str, method: str, recipient_email: str,
+                   sequence: Optional[int] = None) -> str:
+    """Build the iTIP calendar object for one recipient."""
+    # Not at the top, as few of the tests that import this module need it.
+    from radicale.hook.email.scheduling import itip_builder
+
+    return itip_builder(source_ics, method, sequence)(recipient_email)
 
 
 def configuration_to_dict(configuration: config.Configuration) -> types.CONFIG:

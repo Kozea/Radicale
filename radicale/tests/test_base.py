@@ -22,6 +22,7 @@ Radicale tests with simple requests.
 """
 
 import datetime
+import errno
 import gzip
 import logging
 import os
@@ -3723,6 +3724,47 @@ END:VCALENDAR
         assert isinstance(response, dict)
         status, prop = response["D:getetag"]
         assert status == 200 and prop.text
+
+    def test_report_item_name_too_long(self) -> None:
+        """An item with a name that is too long for the file system is
+           reported as not found, and does not fail the other items"""
+        self.mkcalendar("/calendar.ics/")
+        event_path = "/calendar.ics/event1.ics"
+        self.put(event_path, get_file_content("event1.ics"))
+        long_path = "/calendar.ics/%s.ics" % ("x" * 300)
+        _, responses = self.report("/calendar.ics/", """\
+<?xml version="1.0" encoding="utf-8" ?>
+<C:calendar-multiget xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">
+    <D:prop>
+        <D:getetag />
+    </D:prop>
+    <D:href>%s</D:href>
+    <D:href>%s</D:href>
+</C:calendar-multiget>""" % (long_path, event_path))
+        assert responses[long_path] == 404
+        assert isinstance(responses[event_path], dict)
+
+    def test_report_item_read_error(self, monkeypatch) -> None:
+        """An item that cannot be read is not reported as not found, as the
+           client would delete its copy then"""
+        from radicale.storage.multifilesystem import get
+
+        def failing_open(path, *args, **kwargs):
+            if path.endswith("event1.ics"):
+                raise OSError(errno.EIO, "Input/output error")
+            return open(path, *args, **kwargs)
+
+        self.mkcalendar("/calendar.ics/")
+        self.put("/calendar.ics/event1.ics", get_file_content("event1.ics"))
+        monkeypatch.setattr(get, "open", failing_open, raising=False)
+        self.report("/calendar.ics/", """\
+<?xml version="1.0" encoding="utf-8" ?>
+<C:calendar-multiget xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">
+    <D:prop>
+        <D:getetag />
+    </D:prop>
+    <D:href>/calendar.ics/event1.ics</D:href>
+</C:calendar-multiget>""", check=500)
 
     def test_report_direct_write_item_ok(self) -> None:
         """Test report request on a directly written item"""

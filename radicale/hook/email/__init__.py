@@ -17,8 +17,6 @@
 # along with Radicale.  If not, see <http://www.gnu.org/licenses/>.
 
 import enum
-import hashlib
-import json
 import logging
 import re
 import smtplib
@@ -29,17 +27,18 @@ from email.mime.base import MIMEBase
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import formatdate
-from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import vobject
 
+from radicale.auth import caused_by_timeout
 from radicale.hook import (BaseHook, HookNotificationItem,
                            HookNotificationItemTypes)
-from radicale.hook.email.scheduling import (PlannedMessage, build_itip_ics,
-                                            build_itip_message,
-                                            check_ownership,
+from radicale.hook.email.scheduling import (PlannedMessage, build_itip_message,
+                                            check_ownership, itip_builder,
                                             mapped_owner_email, parse_event,
                                             parse_owner_map, plan_messages,
+                                            remove_alarms,
                                             resolve_owner_identities)
 from radicale.log import logger
 
@@ -148,6 +147,9 @@ This is an automated message. Please do not reply.""",
     }
 }
 
+# Seconds to wait for the connection, and for each answer of the SMTP server
+SMTP_TIMEOUT: float = 60
+
 MESSAGE_TEMPLATE_VARIABLES = [
     "organizer_name",
     "from_email",
@@ -254,13 +256,6 @@ def event_details_other_than_attendees_changed(original_event: 'Event',
     Check if any details other than attendees and IDs have changed between two events.
     """
 
-    def hash_dict(d: Dict[str, Any]) -> str:
-        """
-        Create a hash of the dictionary to compare contents.
-        This will ignore None values and empty strings.
-        """
-        return hashlib.sha1(json.dumps(d).encode("utf8")).hexdigest()
-
     original_event_details = {
         "summary": original_event.summary,
         "description": original_event.description,
@@ -282,7 +277,7 @@ def event_details_other_than_attendees_changed(original_event: 'Event',
         "organizer": new_event.organizer
     }
 
-    return hash_dict(original_event_details) != hash_dict(new_event_details)
+    return original_event_details != new_event_details
 
 
 class ContentLine:
@@ -724,7 +719,9 @@ class MessageTemplate:
             "event_end_time": event.event.datetime_end.time_string() if event.event.datetime_end else "No End Time",
             "event_location": event.event.location or "No Location Specified",
         }
-        return self._populate_template(template=self.subject, context=context)
+        # e.g. the title can contain line breaks, but a subject cannot
+        return " ".join(self._populate_template(
+            template=self.subject, context=context).splitlines())
 
 
 class EmailConfig:
@@ -840,17 +837,17 @@ class EmailConfig:
                                             ics_attachment=None)
 
     def send_scheduling_email(self, planned: PlannedMessage,
-                              event: EmailEvent, source_ics: str,
-                              sequence: Optional[int] = None,
+                              event: EmailEvent,
+                              build_ics: Callable[[str], str],
                               reply_to_email: Optional[str] = None) -> bool:
         """Send one planned iTIP/iMIP message to one recipient.
 
         ``event`` provides the title/time/location for the
-        plain-text template; ``source_ics`` is the new event
-        for REQUEST and the old event for CANCEL, so a removed
-        attendee still gets a well-formed CANCEL. Called only
-        in iTIP mode; when ``itip_enabled`` is False the hook
-        uses the legacy path instead.
+        plain-text template; ``build_ics`` is the ``itip_builder``
+        of the new event for REQUEST and of the old event for
+        CANCEL, so a removed attendee still gets a well-formed
+        CANCEL. Called only in iTIP mode; when ``itip_enabled``
+        is False the hook uses the legacy path instead.
         """
         if planned.kind in ("created", "added"):
             template = self.new_or_added_to_event_template
@@ -866,8 +863,7 @@ class EmailConfig:
         subject = template.build_subject(event=event, from_email=self.from_email,
                                          mass_email=False, attendee=attendee)
         try:
-            itip_ics = build_itip_ics(source_ics, planned.method, planned.recipient_email,
-                                      sequence=sequence)
+            itip_ics = build_ics(planned.recipient_email)
         except Exception as e:
             logger.error("Failed to build iTIP message for %r: %s", planned.recipient_email, e)
             return False
@@ -992,22 +988,27 @@ class EmailConfig:
         return self._smtp_send(text=text, to_addresses=to_addresses)
 
     def _smtp_send(self, text: str, to_addresses: List[str]) -> bool:
-        """Send an already-built MIME message via the configured SMTP server."""
+        """Send an already-built MIME message via the configured SMTP server.
+
+        Return False if the server does not take this message. Raise
+        OSError if it cannot be reached or does not answer in time: the
+        same would happen to the next message.
+        """
         try:
             if self.security == SMTP_SECURITY_TYPE_ENUM.EMPTY:
                 logger.warning("SMTP security type is empty, raising ValueError.")
                 raise ValueError("SMTP security type cannot be empty. Please specify a valid security type.")
             elif self.security == SMTP_SECURITY_TYPE_ENUM.NONE:
-                server = smtplib.SMTP(host=self.host, port=self.port)
+                server = smtplib.SMTP(host=self.host, port=self.port, timeout=SMTP_TIMEOUT)
             elif self.security == SMTP_SECURITY_TYPE_ENUM.STARTTLS:
                 context = self._build_context()
-                server = smtplib.SMTP(host=self.host, port=self.port)
+                server = smtplib.SMTP(host=self.host, port=self.port, timeout=SMTP_TIMEOUT)
                 server.ehlo()  # Identify self to server
                 server.starttls(context=context)  # Start TLS connection
                 server.ehlo()  # Identify again after starting TLS
             elif self.security == SMTP_SECURITY_TYPE_ENUM.TLS:
                 context = self._build_context()
-                server = smtplib.SMTP_SSL(host=self.host, port=self.port, context=context)
+                server = smtplib.SMTP_SSL(host=self.host, port=self.port, timeout=SMTP_TIMEOUT, context=context)
 
             if self.username and self.password:
                 logger.debug("Logging in to SMTP server with username: %s", self.username)
@@ -1017,13 +1018,16 @@ class EmailConfig:
                                                                    msg=text)
             logger.debug("Email sent successfully to %s", to_addresses)
             server.quit()
-        except smtplib.SMTPException as e:
+        except (smtplib.SMTPException, UnicodeError) as e:
+            if caused_by_timeout(e):
+                raise
+            # UnicodeError: smtplib cannot send to an address with an umlaut
             logger.error("SMTP error occurred: %s", e)
             return False
 
         if errors:
             for email, (code, error) in errors.items():
-                logger.error("Failed to send email to %s: %s (Code: %s)", email, str(error), code)
+                logger.error("Failed to send email to %r: %s (Code: %s)", email, str(error), code)
             return False
 
         return True
@@ -1034,6 +1038,8 @@ def _read_event(vobject_data: str) -> EmailEvent:
     Read the vobject item from the provided string and create an EmailEvent.
     """
     v_cal: vobject.base.Component = vobject.readOne(vobject_data)
+    if remove_alarms(v_cal):
+        vobject_data = v_cal.serialize()
     cal: Calendar = Calendar(vobject_item=v_cal)
     event: Union[Event, None] = cal.event
 
@@ -1045,6 +1051,9 @@ def _read_event(vobject_data: str) -> EmailEvent:
 
 
 class Hook(BaseHook):
+
+    notify_unlocked = True
+
     def __init__(self, configuration):
         super().__init__(configuration)
         smtp_password = self.configuration.get("hook", "smtp_password")
@@ -1085,6 +1094,7 @@ class Hook(BaseHook):
         self.email_config.validate_itip_config()
         # Malformed owner map fails hook load, not silently ignored.
         self.owner_map = parse_owner_map(self.email_config.itip_owner_map)
+        self._verify_user = self.configuration.get("auth", "type") != "none"
         logger.info(
             "Email hook initialized with configuration: %s",
             self.email_config
@@ -1106,7 +1116,32 @@ class Hook(BaseHook):
             return
 
         if isinstance(notification_item, HookNotificationItem):
+            # Somebody without an account (e.g. with a writable share link)
+            # must not be able to send emails.
+            if self._verify_user and not notification_item.actor:
+                logger.info("Hook 'email': nobody is signed in, sending no emails")
+                return
             self._process_event_and_notify(notification_item)
+
+    def _prepare_itip(self, method: str, email_event: EmailEvent,
+                      previous_item_str, new_item_str
+                      ) -> Tuple[EmailEvent, Callable[[str], str]]:
+        """The event to send, and the function that builds it for a recipient.
+
+        This reads the event, so it must not run for every recipient:
+        the time for it grows with the number of attendees.
+        """
+        if method != "CANCEL" or not previous_item_str:
+            return email_event, itip_builder(new_item_str, method)
+        # Ensure the cancellation supersedes both event revisions.
+        # For a deleted event this reduces to old + 1.
+        old_parsed = parse_event(previous_item_str)
+        new_parsed = parse_event(new_item_str) if new_item_str else None
+        old_seq = old_parsed.sequence if old_parsed else 0
+        new_seq = new_parsed.sequence if new_parsed else 0
+        return (_read_event(vobject_data=previous_item_str),
+                itip_builder(previous_item_str, method,
+                             sequence=max(old_seq, new_seq) + 1))
 
     def _send_planned(self, planned, email_event: EmailEvent,
                       previous_item_str, new_item_str,
@@ -1120,26 +1155,16 @@ class Hook(BaseHook):
         if self.email_config.send_mass_emails:
             logger.error("mass_email is incompatible with itip_enabled, sending nothing")
             return
+        prepared = {method: self._prepare_itip(
+            method, email_event, previous_item_str, new_item_str)
+            for method in {message.method for message in planned}}
         for message in planned:
-            cancel_sequence = None
-            if message.method == "CANCEL" and previous_item_str:
-                template_event = _read_event(vobject_data=previous_item_str)
-                source_ics = previous_item_str
-                # Ensure the cancellation supersedes both event revisions.
-                # For a deleted event this reduces to old + 1.
-                old_parsed = parse_event(previous_item_str)
-                new_parsed = parse_event(new_item_str) if new_item_str else None
-                old_seq = old_parsed.sequence if old_parsed else 0
-                new_seq = new_parsed.sequence if new_parsed else 0
-                cancel_sequence = max(old_seq, new_seq) + 1
-            else:
-                template_event = email_event
-                source_ics = new_item_str
+            template_event, build_ics = prepared[message.method]
             success = self.email_config.send_scheduling_email(
-                planned=message, event=template_event, source_ics=source_ics,
-                sequence=cancel_sequence, reply_to_email=reply_to_email)
+                planned=message, event=template_event, build_ics=build_ics,
+                reply_to_email=reply_to_email)
             if not success:
-                logger.error("Failed to send scheduling notification (%s) to %s for event: %s",
+                logger.error("Failed to send scheduling notification (%s) to %r for event: %r",
                              message.kind, message.recipient_email, email_event.event.uid)
 
     def _owner_reply_to(self, notification_item) -> Optional[str]:
@@ -1201,7 +1226,7 @@ class Hook(BaseHook):
         if logger.isEnabledFor(logging.DEBUG):
             logger.trace("event_end=%r now=%r", event_end, now)
         if event_end < (now - timedelta(minutes=1)):
-            logger.warning("Event end time is in the past, skipping notification for event: %s",
+            logger.warning("Event end time is in the past, skipping notification for event: %r",
                            event.uid)
             return True
         return False
@@ -1259,20 +1284,20 @@ class Hook(BaseHook):
 
     def _process_itip_upsert(self, notification_item, new_item_str, previous_item_str, email_event) -> None:
         if not previous_item_str:
-            logger.info("New event detected, sending notifications to all attendees: %s",
+            logger.info("New event detected, sending notifications to all attendees: %r",
                         email_event.event.uid)
         owner_identities = self._owner_identities(notification_item)
         new_parsed = parse_event(new_item_str)
         if new_parsed is not None and not check_ownership(
                 new_parsed.organizer_email, owner_identities):
             logger.error("Organizer %r does not match owner identities %r, "
-                         "skipping scheduling messages (attendee copy?) for event: %s",
+                         "skipping scheduling messages (attendee copy?) for event: %r",
                          new_parsed.organizer_email, owner_identities,
                          email_event.event.uid)
             return
         if previous_item_str and parse_event(previous_item_str) is None:
             logger.error("Previous event content could not be parsed, "
-                         "sending no scheduling messages for event: %s",
+                         "sending no scheduling messages for event: %r",
                          email_event.event.uid)
             return
         planned = plan_messages(previous_item_str, new_item_str,
@@ -1288,12 +1313,12 @@ class Hook(BaseHook):
 
     def _process_legacy_upsert(self, new_item_str, previous_item_str, email_event) -> None:
         if not previous_item_str:
-            logger.info("New event detected, sending notifications to all attendees: %s",
+            logger.info("New event detected, sending notifications to all attendees: %r",
                         email_event.event.uid)
             email_success = self.email_config.send_added_email(
                 attendees=email_event.event.attendees, event=email_event)
             if not email_success:
-                logger.error("Failed to send some or all added email notifications for event: %s",
+                logger.error("Failed to send some or all added email notifications for event: %r",
                              email_event.event.uid)
             return
         new_event = read_ics_event(contents=new_item_str)
@@ -1307,7 +1332,7 @@ class Hook(BaseHook):
             email_success = self.email_config.send_added_email(
                 attendees=email_event.event.attendees, event=email_event)
             if not email_success:
-                logger.error("Failed to send some or all added email notifications for event: %s",
+                logger.error("Failed to send some or all added email notifications for event: %r",
                              email_event.event.uid)
             return
         added_attendees, removed_attendees, unaltered_attendees = determine_added_removed_and_unaltered_attendees(
@@ -1316,25 +1341,25 @@ class Hook(BaseHook):
             email_success = self.email_config.send_added_email(
                 attendees=added_attendees, event=email_event)
             if not email_success:
-                logger.error("Failed to send some or all added email notifications for event: %s",
+                logger.error("Failed to send some or all added email notifications for event: %r",
                              email_event.event.uid)
         if removed_attendees:
             email_success = self.email_config.send_deleted_email(
                 attendees=removed_attendees, event=email_event)
             if not email_success:
-                logger.error("Failed to send some or all deleted email notifications for event: %s",
+                logger.error("Failed to send some or all deleted email notifications for event: %r",
                              email_event.event.uid)
         if (unaltered_attendees and event_details_other_than_attendees_changed(
                 original_event=previous_event, new_event=new_event)):
             email_success = self.email_config.send_updated_email(
                 attendees=unaltered_attendees, event=email_event)
             if not email_success:
-                logger.error("Failed to send some or all updated email notifications for event: %s",
+                logger.error("Failed to send some or all updated email notifications for event: %r",
                              email_event.event.uid)
 
     def _process_legacy_delete(self, deleted_item_str, email_event) -> None:
         email_success = self.email_config.send_deleted_email(
             attendees=email_event.event.attendees, event=email_event)
         if not email_success:
-            logger.error("Failed to send some or all deleted email notifications for event: %s",
+            logger.error("Failed to send some or all deleted email notifications for event: %r",
                          email_event.event.uid)

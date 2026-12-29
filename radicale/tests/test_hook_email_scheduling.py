@@ -29,9 +29,10 @@ from typing import List, Tuple
 import pytest
 
 import radicale
-from radicale.hook.email.scheduling import (build_itip_ics, build_itip_message,
+from radicale.hook.email.scheduling import (build_itip_message,
                                             check_ownership, plan_messages)
 from radicale.tests import BaseTest
+from radicale.tests.helpers import build_itip_ics
 
 OWNER = ["jeff@example.com"]
 
@@ -149,6 +150,22 @@ class TestPlanMessages:
         assert plan(None, new, owner=["alice@example.com"]) == []
         assert plan(old, None, deleted=True, owner=["alice@example.com"]) == []
 
+    def test_organizer_with_more_than_the_address_sends_nothing(self):
+        def recipients(organizer):
+            return _recipients(plan(None, _event([ALICE]).replace(
+                "mailto:jeff@example.com", organizer)))
+
+        for organizer in ["mailto:jeff@example.com", "MAILTO:Jeff@Example.com",
+                          "jeff@example.com"]:
+            assert recipients(organizer) == [
+                ("REQUEST", "alice@example.com", "created")]
+        for organizer in ["https://example.net/mailto:jeff@example.com",
+                          "mailto:jeff@example.com;mailto:boss@example.com",
+                          "mailto:boss@example.com,mailto:jeff@example.com",
+                          "Boss mailto:jeff@example.com",
+                          "mailto:jeff@example.com or Boss"]:
+            assert recipients(organizer) == []
+
     def test_no_owner_identity_sends_nothing(self):
         assert plan(None, _event([ALICE, BOB]), owner=[]) == []
         assert plan(None, _event([ALICE, BOB]), owner=None) == []
@@ -180,6 +197,12 @@ class TestPlanMessages:
         itip = build_itip_ics(event, "REQUEST", "carol@example.com")
         assert "SCHEDULE-AGENT" not in itip
         assert "SCHEDULE-FORCE-SEND" not in itip
+
+    def test_other_address_of_the_organizer_is_stripped_from_itip(self):
+        event = _event([ALICE], organizer_agent=";EMAIL=boss@example.com")
+        itip = build_itip_ics(event, "REQUEST", "alice@example.com")
+        assert "mailto:jeff@example.com" in itip
+        assert "boss@example.com" not in itip
 
 
 class TestItipMessage:
@@ -377,6 +400,7 @@ class TestReplyToEndToEnd(BaseTest):
         assert "METHOD:%s" % method in payload
         parsed = parse_event(payload)
         assert parsed is not None and parsed.sequence == sequence
+        assert list(parsed.attendees) == [recipient]
 
     def test_request_update_removed_cancel_and_delete_cancel(self, monkeypatch):
         self._configure(owner_map='{"jeff": "jeff@reply.example"}')
@@ -477,6 +501,98 @@ class TestReplyToEndToEnd(BaseTest):
             assert sender == "calendar@example.com"
             assert recipients == ["alice@example.com"]
 
+    def test_components_named_like_properties_are_ignored(self, monkeypatch):
+        components = "".join("BEGIN:%s\nX-A:1\nEND:%s\n" % (name, name)
+                             for name in ("ATTENDEE", "DESCRIPTION", "STATUS"))
+        self._configure()
+        self._install_smtp(monkeypatch)
+        self.mkcalendar("/calendar.ics/", login="jeff:password")
+        event = self._future_event([ALICE], datetime.now() + timedelta(days=2))
+        self.put("/calendar.ics/event.ics",
+                 event.replace("SUMMARY:", components + "SUMMARY:"),
+                 login="jeff:password")
+        self.delete("/calendar.ics/event.ics", login="jeff:password")
+        assert len(self.calls) == 2
+        self._assert_call(0, reply_to="jeff@example.com", method="REQUEST",
+                          recipient="alice@example.com", sequence=1)
+        self._assert_call(1, reply_to="jeff@example.com", method="CANCEL",
+                          recipient="alice@example.com", sequence=2)
+
+    def test_cancellation_describes_the_event_before_the_change(self, monkeypatch):
+        # Bob is removed, so the text of his email has the old location.
+        self._configure()
+        self._install_smtp(monkeypatch)
+        self.mkcalendar("/calendar.ics/", login="jeff:password")
+        path = "/calendar.ics/event.ics"
+        start = datetime.now() + timedelta(days=2)
+        self.put(path, self._future_event([ALICE, BOB], start), login="jeff:password")
+        self.calls.clear()
+        self.put(path, self._future_event([ALICE], start).replace(
+            "LOCATION:Home", "LOCATION:Office"), check=204, login="jeff:password")
+        messages = {recipients[0]: raw for _, recipients, raw in self.calls}
+        assert "Office" in messages["alice@example.com"]
+        assert "Home" in messages["bob@example.com"]
+        assert "Office" not in messages["bob@example.com"]
+
+    def test_event_is_not_read_again_for_every_attendee(self, monkeypatch):
+        import vobject
+
+        read_one = vobject.readOne
+        reads = []
+        monkeypatch.setattr(vobject, "readOne",
+                            lambda ics: reads.append(ics) or read_one(ics))
+        self._configure()
+        self._install_smtp(monkeypatch)
+        self.mkcalendar("/calendar.ics/", login="jeff:password")
+        start = datetime.now() + timedelta(days=2)
+        counts = []
+        for number in (2, 20):
+            guests = [("Guest", "guest%d@example.com" % i, "")
+                      for i in range(number * 2)]
+            path = "/calendar.ics/event%d.ics" % number
+            self.calls.clear()
+            reads.clear()
+            for attendees, check in ((guests[:number], 201),
+                                     (guests[number:], 204)):
+                self.put(path, self._future_event(attendees, start).replace(
+                    "UID:", "UID:%d-" % number), check=check,
+                    login="jeff:password")
+            assert sorted(recipients for _, recipients, _ in self.calls) == sorted(
+                [email] for _, email, _ in guests[:number] * 2 + guests[number:])
+            counts.append(len(reads))
+        assert counts[0] == counts[1]
+
+    def test_reminders_of_the_organizer_are_not_sent(self, monkeypatch):
+        from email import message_from_string
+
+        alarm = ("BEGIN:VALARM\nACTION:EMAIL\nTRIGGER:-PT1H\n"
+                 "SUMMARY:Buy a present\nDESCRIPTION:For Alice\n"
+                 "ATTENDEE:mailto:jeff@private.example\nEND:VALARM\n")
+        for itip in (True, False):
+            self.calls = []
+            self._configure(itip=itip)
+            self._install_smtp(monkeypatch)
+            self.mkcalendar("/alarm-%s.ics/" % itip, login="jeff:password")
+            path = "/alarm-%s.ics/event.ics" % itip
+            event = self._future_event(
+                [ALICE], datetime.now() + timedelta(days=2)).replace(
+                "END:VEVENT", alarm * 2 + "END:VEVENT")
+            self.put(path, event, login="jeff:password")
+            assert self.get(path, login="jeff:password")[1].count(
+                "BEGIN:VALARM") == 2
+            self.delete(path, login="jeff:password")
+            attachments = [
+                part.get_payload(decode=True).decode()
+                for _, _, raw in self.calls
+                for part in message_from_string(raw).walk()
+                if part.get_filename() == "event.ics"]
+            # The legacy email for a deleted event has no attachment.
+            assert len(attachments) == (2 if itip else 1)
+            for attachment in attachments:
+                assert "SUMMARY:Pizza Party" in attachment
+                assert "VALARM" not in attachment
+                assert "jeff@private.example" not in attachment
+
     def test_sequential_actors_do_not_leak_reply_address(self, monkeypatch):
         self._configure(owner_map='{"jeff": "jeff@example.com", "bob": "bob@example.com", "unmapped": "unused@example.com"}',
                         username=True)
@@ -514,6 +630,7 @@ class TestHookWiringLegacy(BaseTest):
         with open(rights_file_path, "w") as f:
             f.write("[allow all]\nuser: .*\ncollection: .*\npermissions: RrWw")
         self.configure({
+            "auth": {"type": "none"},
             "rights": {"file": rights_file_path, "type": "from_file"}})
         self.configure({
             "hook": {"type": "email", "dryrun": "True",
@@ -565,17 +682,24 @@ class TestOwnerMapAndRecurrence:
         for rules, actor, expected in cases:
             assert resolve_owner_identities(actor, parse_owner_map(rules)) == [expected]
 
-    def test_regex_owner_map_unicode_case_insensitive(self):
+    def test_regex_owner_map_matches_the_exact_name(self):
         from radicale.hook.email.scheduling import (mapped_owner_email,
                                                     owner_addresses,
                                                     resolve_owner_identities)
 
-        # Lowercasing U+0130 expands it into two code points, preventing
-        # fullmatch even though re.IGNORECASE matches it against "i".
-        rules = {"i": "owner@example.com"}
-        assert mapped_owner_email("İ", rules) == "owner@example.com"
-        assert resolve_owner_identities("İ", rules) == ["owner@example.com"]
-        assert owner_addresses("İ", '{"i": "owner@example.com"}') == ["owner@example.com"]
+        # These are other users than "alice". The last two have a
+        # dotless i (U+0131) and a no-break space.
+        others = ["Alice", "alice ", " alice", "al\u0131ce", "alice\u00a0"]
+        rules = {"alice": "alice@example.com"}
+        assert mapped_owner_email("alice", rules) == "alice@example.com"
+        for other in others:
+            assert mapped_owner_email(other, rules) is None, other
+            assert resolve_owner_identities(other, rules) == [], other
+            assert owner_addresses(other, '{"alice": "alice@example.com"}') == [], other
+        # A rule can ignore the case on request.
+        rules = {"(?i)alice": "alice@example.com"}
+        assert mapped_owner_email("Alice", rules) == "alice@example.com"
+        assert mapped_owner_email("alice ", rules) is None
 
     def test_regex_owner_map_fullmatch_and_selection(self):
         from radicale.hook.email.scheduling import resolve_owner_identities
@@ -608,7 +732,7 @@ class TestOwnerMapAndRecurrence:
         from radicale.hook.email.scheduling import (parse_owner_map,
                                                     resolve_owner_identities)
         rules = parse_owner_map({"(.+)": "{1}@example.com"})
-        for actor in ["a@b", "a b", "a\rb", "a\nb"]:
+        for actor in ["a@b", "a b", "a\rb", "a\nb", "a ", " a"]:
             assert resolve_owner_identities(actor, rules) == []
         # An invalid first match must not fall through to a broader rule.
         rules = {"(.+)": "{1}@bad@example.com", "alice": "safe@example.com"}
@@ -624,8 +748,8 @@ class TestOwnerMapAndRecurrence:
         hook = object.__new__(Hook)
         hook.email_config = SimpleNamespace(itip_owner_reply_to=True)
         hook.owner_map = parse_owner_map(rules)
-        assert owner_addresses("Alice", rules) == ["alice@example.com"]
-        assert hook._owner_reply_to(SimpleNamespace(actor="Alice")) == "alice@example.com"
+        assert owner_addresses("alice", rules) == ["alice@example.com"]
+        assert hook._owner_reply_to(SimpleNamespace(actor="alice")) == "alice@example.com"
         assert hook._owner_reply_to(SimpleNamespace(actor="mallory")) is None
 
     def test_parse_owner_map_malformed(self):
@@ -704,7 +828,6 @@ class TestOwnerMapAndRecurrence:
     def test_unsupported_itip_method_raises(self):
         import pytest
 
-        from radicale.hook.email.scheduling import build_itip_ics
         with pytest.raises(ValueError):
             build_itip_ics(_event([ALICE]), "PUBLISH", "alice@example.com")
 
@@ -856,7 +979,7 @@ def _email_config(**kwargs):
 
 
 class TestOwnerReplyToWiring:
-    def test_actor_lookup_is_normalized_and_isolated(self):
+    def test_actor_lookup_is_exact_and_isolated(self):
         from types import SimpleNamespace
 
         from radicale.hook.email import Hook
@@ -866,14 +989,15 @@ class TestOwnerReplyToWiring:
             itip_owner_reply_to=True,
             itip_owner_map='{"alice": "alice@example.com", "bob": "bob@example.com"}')
         hook.owner_map = {"alice": "alice@example.com", "bob": "bob@example.com"}
-        assert hook._owner_reply_to(SimpleNamespace(actor=" Alice ")) == "alice@example.com"
+        assert hook._owner_reply_to(SimpleNamespace(actor="alice")) == "alice@example.com"
+        assert hook._owner_reply_to(SimpleNamespace(actor=" Alice ")) is None
         assert hook._owner_reply_to(SimpleNamespace(actor="bob")) == "bob@example.com"
         assert hook._owner_reply_to(SimpleNamespace(actor="nobody")) is None
         hook.email_config.itip_owner_reply_to = False
         assert hook._owner_reply_to(SimpleNamespace(actor="alice")) is None
 
     def test_unsafe_reply_to_is_contained_before_smtp(self, monkeypatch):
-        from radicale.hook.email.scheduling import PlannedMessage
+        from radicale.hook.email.scheduling import PlannedMessage, itip_builder
 
         config = _email_config(dryrun=False)
         event_text = _event([ALICE, CAROL])
@@ -882,7 +1006,8 @@ class TestOwnerReplyToWiring:
         monkeypatch.setattr(config, "_smtp_send", lambda **kwargs: sends.append(kwargs) or True)
         planned = PlannedMessage("REQUEST", "carol@example.com", "Carol", "created")
         assert not config.send_scheduling_email(
-            planned, event, event_text, reply_to_email="alice@example.com\nBcc:evil@example.com")
+            planned, event, itip_builder(event_text, "REQUEST"),
+            reply_to_email="alice@example.com\nBcc:evil@example.com")
         assert sends == []
 
     def test_scheduling_email_preserves_envelope_and_serialized_headers(self, monkeypatch):
@@ -890,7 +1015,7 @@ class TestOwnerReplyToWiring:
         from email import message_from_string
 
         from radicale.hook.email import _read_event
-        from radicale.hook.email.scheduling import PlannedMessage
+        from radicale.hook.email.scheduling import PlannedMessage, itip_builder
 
         config = _email_config(dryrun=False, security="none", from_email="calendar@example.com")
         event_text = _event([ALICE, CAROL])
@@ -908,7 +1033,8 @@ class TestOwnerReplyToWiring:
         monkeypatch.setattr(smtplib, "SMTP", lambda **kwargs: SMTP())
         planned = PlannedMessage("REQUEST", "carol@example.com", "Carol", "created")
         assert config.send_scheduling_email(
-            planned, event, event_text, reply_to_email="alice@example.com")
+            planned, event, itip_builder(event_text, "REQUEST"),
+            reply_to_email="alice@example.com")
         assert len(calls) == 1
         from_addr, to_addrs, raw = calls[0]
         parsed = message_from_string(raw)
@@ -925,7 +1051,7 @@ class TestOrganizerIsUsername:
         from radicale.hook.email.scheduling import resolve_owner_identities
         assert resolve_owner_identities(
             "jeff@example.com", {}, organizer_is_username=True) == ["jeff@example.com"]
-        # Compared case-insensitively, like the map.
+        # Compared case-insensitively.
         assert resolve_owner_identities(
             "Jeff@Example.COM", {}, organizer_is_username=True) == ["jeff@example.com"]
 
@@ -934,8 +1060,9 @@ class TestOrganizerIsUsername:
         owner_map = '{"jeff@example.com": "jeff@calendar.example.com"}'
         assert owner_addresses("jeff@example.com", owner_map, True) == [
             "jeff@calendar.example.com", "jeff@example.com"]
-        assert owner_addresses("Jeff@Example.com", owner_map, False) == [
+        assert owner_addresses("jeff@example.com", owner_map, False) == [
             "jeff@calendar.example.com"]
+        assert owner_addresses("Jeff@Example.com", owner_map, False) == []
         assert owner_addresses("bob@example.com", owner_map, False) == []
         # The hook refuses a malformed map at load; here it gives nothing.
         assert owner_addresses("jeff", "jeff", True) == []
@@ -943,9 +1070,10 @@ class TestOrganizerIsUsername:
 
     def test_username_email(self):
         from radicale.hook.email.scheduling import username_email
-        assert username_email(" Jeff@Example.COM ") == "jeff@example.com"
+        assert username_email("Jeff@Example.COM") == "jeff@example.com"
         for actor in ["jeff", "jeff@", "@example.com", "a@b@example.com",
-                      "jeff smith@example.com", "", None]:
+                      "jeff smith@example.com", " jeff@example.com",
+                      "jeff@example.com ", "", None]:
             assert username_email(actor) is None, actor
 
     def test_non_email_username_gets_nothing(self):

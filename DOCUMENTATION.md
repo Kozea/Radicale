@@ -2479,7 +2479,13 @@ Available types are:
   distribution package, e.g. `python3-pika`).
 
 * `email` _(>= 3.5.5)_  
-  Send an email notification to event attendees.
+  Send an email notification to event attendees. Unless `[auth] type` is
+  `none`, nothing is sent if the person who makes the change is not signed in,
+  e.g. with a writable share link. Emails are still sent if somebody who is
+  signed in changes or deletes such an event later.
+
+  With several server processes (e.g. Gunicorn with `--workers 8`), the emails
+  for two quick changes of an event can be sent in the wrong order.
 
 Default: `none`
 
@@ -2521,6 +2527,9 @@ Default: (unset)
 _(>= 3.5.5)_
 
 Address of SMTP server to connect to.
+
+If the server cannot be reached or does not answer within 60 seconds, an error
+is logged, and no more emails are sent for that request.
 
 Default: (unset)
 
@@ -2608,7 +2617,8 @@ Default: `False`
 Enable optional iTIP (RFC 5546) scheduling messages sent by email using iMIP
 (RFC 6047). With this setting enabled, the email hook sends individual
 `REQUEST` and `CANCEL` messages instead of legacy event notifications.
-Each outgoing calendar message contains only the recipient's attendee entry.
+Each outgoing calendar message contains only the recipient's attendee entry,
+and none of the organizer's reminders (`VALARM`).
 
 New events send invitations to eligible attendees. Adding an attendee sends
 an invitation only to the new attendee when other event details are unchanged.
@@ -2641,7 +2651,7 @@ Supply a valid JSON object, for example:
 itip_owner_map = {"alice": "alice@example.com", "bob": "bob@example.com"}
 ```
 
-Patterns are matched case-insensitively against the **whole** username (implicit
+Patterns are matched against the **whole** username (implicit
 `^` and `$`, including for alternatives). The first matching rule wins; place
 specific rules before catch-all rules. Replacements use `{1}`, `{2}`, etc. for
 capture groups and `{0}` for the whole username, not backslash references.
@@ -2650,6 +2660,11 @@ Invalid regexes or replacement references are configuration errors. An expanded
 value that is not a single email address grants no mapped identity and supplies
 no Reply-To. The same rules supply ownership, principal addresses, and, when
 enabled, `itip_owner_reply_to`.
+
+Case matters, as `alice` and `Alice` are two users (before 3.9.5, it was
+ignored). With `lc_username`, write the names in the patterns in lower case. A
+pattern that starts with `(?i)` ignores case, but also matches look-alikes such
+as `alıce`. Do not use that if people can choose their usernames.
 
 Examples when the authenticated username still contains its domain:
 
@@ -2674,6 +2689,11 @@ itip_owner_map = {"(user1|user2)": "{1}@domain.example", "(user3|user4)": "{1}@o
 Mapping runs after authentication's username normalization; it cannot recover a
 stripped domain. Broad rules authorize every matching authenticated user, so use
 an allowlist if only selected users should send scheduling messages.
+
+Broad rules can also give two users the same address. With
+`{"alice": "a.smith@example.com", "(.+)": "{1}@example.com"}`, a user `a.smith`
+owns Alice's address too, and `bob` and `Bob` own the same one. Do not use such
+rules if people can choose their usernames.
 
 **Migration:** Plain keys such as `alice` still work. All keys are now regexes:
 escape metacharacters in existing literal usernames, especially dots in email
@@ -2780,6 +2800,9 @@ This first step is deliberately small:
 * Only `METHOD:REPLY` messages with exactly one plain `VEVENT` (no
   `RECURRENCE-ID` override) are accepted; anything else gets `400` and
   changes nothing.
+* The `Content-Type` must be `text/calendar`; any other gets `400`.
+  Otherwise, another website could answer in the name of a user whose
+  browser is signed in.
 * The `POST` must be authenticated as the owner of the outbox (anonymous
   gets `401`, another user's outbox `403`). The poster must own at least one
   iTIP address through `itip_owner_map` or `itip_organizer_is_username`, and
@@ -2804,6 +2827,8 @@ This first step is deliberately small:
 * The `ORGANIZER` address must belong to a local principal. Replies for
   organizers on other servers are refused (`404`), never relayed, so no SMTP
   is involved.
+* That principal must also organize the stored event. A reply to an event they
+  only attend is refused (`404`).
 * The write takes the organizer's storage lock and goes through the normal
   item-upload path, so ETags, sync tokens, webhooks and the `[storage] hook`
   behave as for a `PUT`. The email hook sends nothing for a `PARTSTAT`-only
@@ -2877,10 +2902,9 @@ own account, which no person should use. Radicale emails invitations to its
 own users too, so the program can also record their replies.
 
 Such an account can only change the `PARTSTAT` of somebody who is already on
-the event, and needs no rights on the organizer's calendar. It can do that in
-the calendars of every local user with an iTIP address, though, even for events
-they only attend, and Radicale cannot tell who sent an email. The program must
-therefore:
+the event, and needs no rights on the organizer's calendar. It can do that for
+every event organized by a local user with an iTIP address, though, and
+Radicale cannot tell who sent an email. The program must therefore:
 
 * only use a `METHOD:REPLY` with one `VEVENT`, one `ATTENDEE` line and no
   `RECURRENCE-ID`. An answer to one occurrence would otherwise count for the

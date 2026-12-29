@@ -16,6 +16,8 @@
 
 """A CANCEL for an event with no SEQUENCE is still built."""
 
+from radicale.tests.helpers import build_itip_ics
+
 
 def _event_ics(sequence=None):
     lines = [
@@ -39,10 +41,8 @@ def _event_ics(sequence=None):
 
 
 def test_cancel_without_sequence_is_sent_as_sequence_one():
-    from radicale.hook.email import scheduling
-
     source = _event_ics(sequence=None)
-    cancelled = scheduling.build_itip_ics(source, "CANCEL", "bob@example.com")
+    cancelled = build_itip_ics(source, "CANCEL", "bob@example.com")
     assert "METHOD:CANCEL" in cancelled
     assert "SEQUENCE:1" in cancelled
     assert "mailto:bob@example.com" in cancelled.lower()

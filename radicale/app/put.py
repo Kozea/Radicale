@@ -350,7 +350,7 @@ class ApplicationPartPut(ApplicationBase):
              self._max_vevent_rrule_occurrence,
              )
 
-        with self._storage.acquire_lock("w", user, path=path, request="PUT", actor=actor):
+        with self._hook_notifier(path) as notify, self._storage.acquire_lock("w", user, path=path, request="PUT", actor=actor):
             item = next(iter(self._storage.discover(path)), None)
             parent_item = next(iter(
                 self._storage.discover(access.parent_path)), None)
@@ -472,7 +472,7 @@ class ApplicationPartPut(ApplicationBase):
                                     new_content=item.serialize(),
                                     actor=actor,
                                 )
-                            self._hook.notify(hook_notification_item)
+                            notify(hook_notification_item)
                 except ValueError as e:
                     logger.warning(
                         "Bad PUT request on %r (create_collection): %s", path, e, exc_info=True)
@@ -502,7 +502,7 @@ class ApplicationPartPut(ApplicationBase):
                             new_content=prepared_item.serialize(),
                             actor=actor,
                         )
-                        self._hook.notify(hook_notification_item)
+                        notify(hook_notification_item)
                 except ValueError as e:
                     # return better matching HTTP result in case errno is provided and catched
                     errno_match = re.search("\\[Errno ([0-9]+)\\]", str(e))

@@ -21,7 +21,7 @@ import re
 import sys
 import unicodedata
 import xml.etree.ElementTree as ET
-from typing import Optional, Union
+from typing import Any, Callable, Iterator, List, Optional, Union
 from urllib.parse import unquote
 
 from radicale import (auth, config, group, hook, httputils, item, log,
@@ -195,6 +195,9 @@ class ApplicationBase:
         return None
 
     def __init__(self, configuration: config.Configuration) -> None:
+        # Not at the top, as this would be a circular import
+        from radicale.storage.multifilesystem_nolock import LockDict
+
         self.configuration = configuration
         self._auth = auth.load(configuration)
         self._group = group.load(configuration)
@@ -212,6 +215,32 @@ class ApplicationBase:
         self._validate_user_value = configuration.get("server", "validate_user_value")
         self._validate_path_value = configuration.get("server", "validate_path_value")
         self._hook = hook.load(configuration)
+        self._hook_locks = LockDict()
+
+    @types.contextmanager
+    def _hook_notifier(self, path: str
+                       ) -> Iterator[Callable[[hook.HookNotificationItem], Any]]:
+        """Provide the function to notify the hook of a change in ``path``.
+
+        Acquire the storage lock inside of this context: if the hook has
+        ``notify_unlocked`` set, it is only notified at the end.
+        """
+        if not getattr(self._hook, "notify_unlocked", False):
+            yield self._hook.notify
+            return
+        changes: List[hook.HookNotificationItem] = []
+        # The next change for the same owner waits until the hook is done.
+        # Otherwise, the hook could be notified of that change first.
+        with self._hook_locks.acquire(path.strip("/").split("/")[0]):
+            yield changes.append
+            try:
+                for change in changes:
+                    self._hook.notify(change)
+            except OSError as e:
+                # e.g. a server that cannot be reached. The changes are
+                # already stored, so the request must not fail.
+                logger.error("Hook failed, skipping the rest of its work for "
+                             "this request: %s", e, exc_info=True)
 
     def _read_xml_request_body(self,
                                environ: types.WSGIEnviron,
