@@ -23,6 +23,7 @@
 * Improve: add options `max_expand_occurrence_size` and `max_freebusy_occurrence_size` with default 10 Mbyte to limit generated responses by size (and not only by number of entries)
 * Fix: a `REPORT` with `expand` and a time-range filter returns an all-day event without `DTEND` or `DURATION` during the whole day, not only if the time range starts before that day, and any other event without them if the time range starts exactly with it
 * Fix: a `REPORT` with `expand` no longer fails with "can't compare offset-naive and offset-aware datetimes" if the calendar has a recurring event without timezone (floating time). Its times count as UTC to find the occurrences, as for the time-range filter, and are returned without timezone. This also applies to an overwritten recurrence without timezone, whose times were taken as local time of the server and returned in UTC
+* Fix: login and sync no longer fail with `500` if a client or proxy sends an unknown or malformed charset in the `Content-Type` header. Radicale now ignores that charset and uses the configured one or a fallback
 
 ## 3.9.4
 * Add: GitHub Actions dependency audit on pushes to master and a daily schedule
