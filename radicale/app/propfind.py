@@ -588,12 +588,12 @@ def xml_propfind_response(
                     is404 = True
             elif tag == xmlutils.make_clark("CS:getctag"):
                 if is_leaf:
-                    element.text, _ = collection.sync()
+                    element.text = collection.sync_token()
                 else:
                     is404 = True
             elif tag == xmlutils.make_clark("D:sync-token"):
                 if is_leaf:
-                    element.text, _ = collection.sync()
+                    element.text = collection.sync_token()
                 else:
                     is404 = True
             elif tag == xmlutils.make_clark("CS:source"):

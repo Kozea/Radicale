@@ -28,12 +28,14 @@ from radicale import pathutils
 from radicale.log import logger
 from radicale.storage.multifilesystem.base import CollectionBase
 from radicale.storage.multifilesystem.cache import CollectionPartCache
+from radicale.storage.multifilesystem.ctag import CollectionPartCtag
 from radicale.storage.multifilesystem.get import CollectionPartGet
 from radicale.storage.multifilesystem.history import CollectionPartHistory
 
 
-class CollectionPartUpload(CollectionPartGet, CollectionPartCache,
-                           CollectionPartHistory, CollectionBase):
+class CollectionPartUpload(CollectionPartCtag, CollectionPartGet,
+                           CollectionPartCache, CollectionPartHistory,
+                           CollectionBase):
 
     def upload(self, href: str, item: radicale_item.Item
                ) -> Tuple[radicale_item.Item, Optional[radicale_item.Item]]:
@@ -65,6 +67,7 @@ class CollectionPartUpload(CollectionPartGet, CollectionPartCache,
                              (href, self.path, e)) from e
         # Track the change
         self._update_history_etag(href, item)
+        self._invalidate_token_name()
         uploaded_item = self._get(href, verify_href=False)
         if uploaded_item is None:
             raise RuntimeError("Storage modified externally")
@@ -141,3 +144,4 @@ class CollectionPartUpload(CollectionPartGet, CollectionPartCache,
                 self._storage._fsync(fb)
         self._storage._sync_directory(cache_folder)
         self._storage._sync_directory(self._filesystem_path)
+        self._invalidate_token_name()

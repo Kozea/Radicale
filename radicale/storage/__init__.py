@@ -105,6 +105,16 @@ class BaseCollection:
         """The tag of the collection."""
         return self.get_meta("tag") or ""
 
+    def sync_token(self) -> str:
+        """The current sync token of the collection.
+
+        The default implementation derives it together with the changes,
+        which a PROPFIND asking only for the token does not need.  A storage
+        that remembers the token overrides this: see
+        ``multifilesystem/sync.py``.
+        """
+        return self.sync()[0]
+
     def sync(self, old_token: str = "") -> Tuple[str, Iterable[str]]:
         """Get the current sync token and changed items for synchronization.
 

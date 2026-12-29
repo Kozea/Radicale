@@ -29,6 +29,9 @@ from radicale.storage import BaseCollection, multifilesystem
 class Collection(multifilesystem.Collection):
 
     sync = BaseCollection.sync
+    # ``BaseCollection.sync_token`` is ``self.sync()[0]``, so replacing one
+    # without the other would let a PROPFIND and a sync-collection disagree.
+    sync_token = BaseCollection.sync_token
 
 
 class Storage(multifilesystem.Storage):

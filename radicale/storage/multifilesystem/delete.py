@@ -23,10 +23,12 @@ from typing import Optional
 
 from radicale import pathutils, storage
 from radicale.storage.multifilesystem.base import CollectionBase
+from radicale.storage.multifilesystem.ctag import CollectionPartCtag
 from radicale.storage.multifilesystem.history import CollectionPartHistory
 
 
-class CollectionPartDelete(CollectionPartHistory, CollectionBase):
+class CollectionPartDelete(CollectionPartCtag, CollectionPartHistory,
+                           CollectionBase):
 
     def delete(self, href: Optional[str] = None) -> None:
         if href is None:
@@ -53,6 +55,7 @@ class CollectionPartDelete(CollectionPartHistory, CollectionBase):
             self._storage._sync_directory(os.path.dirname(path))
             # Track the change
             self._update_history_etag(href, None)
+            self._invalidate_token_name()
             self._clean_history()
             # Remove item from cache
             cache_folder = self._storage._get_collection_cache_subfolder(os.path.dirname(path), ".Radicale.cache", "item")

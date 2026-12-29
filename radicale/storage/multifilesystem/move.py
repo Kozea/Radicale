@@ -65,6 +65,8 @@ class StoragePartMove(StorageBase):
         # Track the change
         to_collection._update_history_etag(to_href, item)
         item.collection._update_history_etag(item.href, None)
+        to_collection._invalidate_token_name()
+        item.collection._invalidate_token_name()
         to_collection._clean_history()
         if item.collection._filesystem_path != to_collection._filesystem_path:
             item.collection._clean_history()
