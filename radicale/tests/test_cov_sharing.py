@@ -916,15 +916,22 @@ class TestSharingCoverage(BaseTest):
                 assert status == 404
                 assert answer
         self._api("map", "list", "{", check=400)
-        _, _, answer = self._api(
-            "map", "list", "", content_type="text/plain", check=400)
-        assert "Content-type not supported" in answer
+        # A browser lets another website send these without asking the server
+        # first, so only the type before the parameters may be trusted.
+        for content_type in ("text/plain", "text/plain; application/json",
+                             "application/x-www-form-urlencoded; application/json"):
+            _, _, answer = self._api(
+                "map", "list", "{}", content_type=content_type, check=400)
+            assert "Content-type not supported" in answer
+        self._api("map", "list", "{}", check=200,
+                  content_type="Application/JSON ; charset=utf-8")
         _, _, answer = self._api(
             "map", "list", "", content_type="application/x-www-form-urlencoded", check=400)
         assert "Content-type not supported" in answer
         self.configure({"sharing": {"api_input_support": "json+form"}})
         _, _, answer = self._api(
-            "map", "list", "", content_type="application/x-www-form-urlencoded", check=200)
+            "map", "list", "",
+            content_type="application/x-www-form-urlencoded; charset=UTF-8", check=200)
         _, _, answer = self._api(
             "map", "create",
             "Properties=nocolon&PathMapped=%s" % collection,
