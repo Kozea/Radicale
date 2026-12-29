@@ -23,6 +23,7 @@ an old token still gets.
 """
 
 import os
+import threading
 
 from radicale import config
 from radicale import item as radicale_item
@@ -77,6 +78,48 @@ def test_sync_token_is_remembered(tmp_path, monkeypatch):
         assert collection.sync_token() == token
         assert collection.sync(token) == (token, ())
     assert walked == []
+
+
+def test_a_cold_token_is_walked_once_by_concurrent_readers(tmp_path,
+                                                           monkeypatch):
+    """Four readers that find no remembered token walk the collection once.
+
+    A write drops the name, and the four requests of a webmail all arrive
+    before the first of them has stored it again.  Walking is what the
+    collection costs, so exactly one of them may do it.
+    """
+    storage_ = _storage(tmp_path)
+    collection = _calendar(storage_)
+    with storage_.acquire_lock("w"):
+        collection.sync_token()
+    os.remove(_ctag_path(collection))
+
+    walked = []
+    original = type(collection)._state_and_token_name
+
+    def counting(self):
+        walked.append(self.path)
+        return original(self)
+
+    monkeypatch.setattr(type(collection), "_state_and_token_name", counting)
+
+    started = threading.Barrier(4, timeout=10)
+    tokens = []
+
+    def read():
+        started.wait()
+        tokens.append(collection.sync_token())
+
+    readers = [threading.Thread(target=read) for _ in range(4)]
+    for reader in readers:
+        reader.start()
+    for reader in readers:
+        reader.join(10)
+
+    assert not any(reader.is_alive() for reader in readers)
+    assert len(tokens) == 4
+    assert len(set(tokens)) == 1
+    assert walked == [collection.path]
 
 
 def test_a_write_drops_the_remembered_token(tmp_path):

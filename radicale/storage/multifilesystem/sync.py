@@ -30,10 +30,12 @@ from radicale.storage.multifilesystem.cache import CollectionPartCache
 from radicale.storage.multifilesystem.ctag import (TOKEN_NAME_RE,
                                                    CollectionPartCtag)
 from radicale.storage.multifilesystem.history import CollectionPartHistory
+from radicale.storage.multifilesystem.lock import CollectionPartLock
 
 
 class CollectionPartSync(CollectionPartCtag, CollectionPartCache,
-                         CollectionPartHistory, CollectionBase):
+                         CollectionPartLock, CollectionPartHistory,
+                         CollectionBase):
 
     def _parse_token_name(self, token: str) -> str:
         """The name carried by ``token``, or "" when there is none.
@@ -73,9 +75,17 @@ class CollectionPartSync(CollectionPartCtag, CollectionPartCache,
         """
         token_name = self._stored_token_name()
         if token_name is None:
-            # Deriving the name is the same walk that stores the state the
-            # client will need for its next diff, so let sync() do it.
-            return self.sync()[0]
+            # A write dropped the name, and the four requests of a webmail
+            # all arrive before the first of them has stored it again.
+            # Deriving the name is what walking the collection costs, and
+            # four concurrent walks cost far more than one walk and three
+            # readers, so only the first walks and the others wait here.
+            with self._acquire_cache_lock("ctag"):
+                token_name = self._stored_token_name()
+                if token_name is None:
+                    # That walk is also the one that stores the state the
+                    # client needs for its next diff, so let sync() do it.
+                    return self.sync()[0]
         return "http://radicale.org/ns/sync/%s" % token_name
 
     def sync(self, old_token: str = "") -> Tuple[str, Iterable[str]]:
