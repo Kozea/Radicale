@@ -366,6 +366,7 @@ class ApplicationPartPost(ApplicationBase):
             return httputils.NOT_ALLOWED
 
         organizer_path = "/%s/" % organizer_user
+        dont_notify = self._push_dont_notify(environ, user)
         with self._hook_notifier(organizer_path) as notify, self._storage.acquire_lock(
                 "w", organizer_user, path=organizer_path,
                 request="POST", actor=user):
@@ -409,6 +410,8 @@ class ApplicationPartPost(ApplicationBase):
                 logger.error("Schedule outbox POST by %r: upload of event %r "
                              "failed: %s", user, reply.uid, e, exc_info=True)
                 return httputils.INTERNAL_SERVER_ERROR
+
+            self._push_notify(dont_notify, "content", collection.path)
 
             if self._hook.enabled and replaced_item is not None:
                 # Same notification a PUT of this item produces. The

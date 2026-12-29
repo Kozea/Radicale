@@ -35,6 +35,8 @@ from radicale.push import store as push_store
 from radicale.tests import BaseTest
 from radicale.tests.helpers import get_file_content, skip_without_hard_links
 from radicale.tests.test_push_register import CAL, register_xml
+from radicale.tests.test_schedule_outbox import (BOB, JEFF, _organizer_event,
+                                                 _reply)
 
 OTHER_URL = "https://push.example.org/other"
 CONTENT = ("<P:trigger><P:content-update><D:depth>%d</D:depth>"
@@ -248,6 +250,29 @@ class TestPushNotify(BaseTest):
         self._register()
         self.put(CAL + "event1.ics", "not a calendar", check=400)
         assert self._flush() == []
+
+    def test_schedule_outbox_reply_notifies_the_organizers_calendar(
+            self) -> None:
+        self._configure(hook={
+            "itip_outbox": "True",
+            "itip_owner_map": '{"user": "%s", "other": "%s"}' % (JEFF, BOB)})
+        self.put(CAL + "event1.ics", _organizer_event())
+        self._register()
+
+        def reply(partstat: str, **kwargs: Any) -> None:
+            self.request("POST", "/.outbox/other/",
+                         _reply([(BOB, partstat)]), check=204,
+                         login="other:pw", content_type="text/calendar",
+                         **kwargs)
+
+        reply("ACCEPTED")
+        (_, payload), = self._flush()
+        token = self.application._push.token_for("user/cal")
+        assert token and token in payload
+        reply("ACCEPTED")  # nothing changes
+        assert len(self._flush()) == 1
+        reply("DECLINED", HTTP_PUSH_DONT_NOTIFY="*")
+        assert len(self._flush()) == 1
 
     def _quiet(self) -> None:
         for path in (CAL, "/user/"):

@@ -3140,8 +3140,8 @@ reserved addresses are refused with `P:invalid-subscription`, unless
 `allow_private_targets` is on. The check is repeated when a message is sent,
 and the connection is refused when it reaches a non-public address.
 
-A change made through `PUT`, `DELETE`, `PROPPATCH`, `MKCOL`, `MKCALENDAR` or
-`MOVE` queues a message, for the triggers a registration asked for only. A
+A change made through `PUT`, `DELETE`, `PROPPATCH`, `MKCOL`, `MKCALENDAR`,
+`MOVE` or a `POST` to the schedule outbox queues a message, for the triggers a registration asked for only. A
 `PROPPATCH` of a share overlay changes no collection and sends nothing. Content
 updates are always depth 1: a request for depth 0 is registered as 1.
 
