@@ -601,7 +601,9 @@ def parse_schedule_reply(ics: Optional[str]) -> Optional[ScheduleReply]:
     if not ics:
         return None
     try:
-        calendar, = vobject.readComponents(ics)
+        # No times are needed here. To convert one, vobject would expand
+        # the rules of a VTIMEZONE without a limit.
+        calendar, = vobject.readComponents(ics, transform=False)
     except Exception:
         return None
     method = _first_value(calendar, "method")
