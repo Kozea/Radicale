@@ -15,6 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
+import contextlib
 import imaplib
 import ssl
 import sys
@@ -64,11 +65,11 @@ class Auth(auth.BaseAuth):
             return auth.NO_LOGIN
 
         step = "while connecting"
+        if sys.version_info < (3, 10):
+            connection: Union[imaplib.IMAP4, imaplib.IMAP4_SSL, None] = None
+        else:
+            connection: imaplib.IMAP4 | imaplib.IMAP4_SSL | None = None
         try:
-            if sys.version_info < (3, 10):
-                connection: Union[imaplib.IMAP4, imaplib.IMAP4_SSL]
-            else:
-                connection: imaplib.IMAP4 | imaplib.IMAP4_SSL
             if self._security == "tls":
                 connection = imaplib.IMAP4_SSL(
                     host=self._host, port=self._port,
@@ -116,3 +117,8 @@ class Auth(auth.BaseAuth):
                 "Failed to communicate with IMAP server %s: %s",
                 utils.format_address((self._host, self._port)), e)
             return ""
+        finally:
+            # PyPy would leave the socket of a failed login to the collector.
+            if connection is not None:
+                with contextlib.suppress(OSError):
+                    connection.shutdown()
