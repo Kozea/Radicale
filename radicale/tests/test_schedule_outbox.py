@@ -427,6 +427,15 @@ class TestScheduleOutbox(ScheduleOutboxBase):
         self._post(_reply([(BOB, "ACCEPTED")], uid="not-in-any-calendar"),
                    login="bob:password", check=404)
 
+    def test_uid_too_long_for_a_file_name(self):
+        self._configure()
+        uid = "x" * 300
+        self.mkcalendar("/jeff/calendar.ics/", login="jeff:password")
+        self.put("/jeff/calendar.ics/event1.ics",
+                 _organizer_event().replace(UID, uid), login="jeff:password")
+        self._post(_reply([(BOB, "ACCEPTED")], uid=uid), login="bob:password")
+        assert "PARTSTAT=ACCEPTED" in self._stored_event()
+
     def test_event_with_a_component_named_like_a_property(self):
         self._configure()
         self.mkcalendar("/jeff/calendar.ics/", login="jeff:password")

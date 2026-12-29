@@ -17,6 +17,7 @@
 # You should have received a copy of the GNU General Public License
 # along with Radicale.  If not, see <http://www.gnu.org/licenses/>.
 
+import errno
 import logging
 import os
 import sys
@@ -105,6 +106,11 @@ class CollectionPartGet(CollectionPartCache, CollectionPartLock,
             # Windows raises ``PermissionError`` when ``path`` is a directory
             if (sys.platform == "win32" and
                     os.path.isdir(path) and os.access(path, os.R_OK)):
+                return None
+            raise
+        except OSError as e:
+            if e.errno in (errno.ENAMETOOLONG, errno.EINVAL):
+                # not a valid filename (EINVAL: too long on Windows)
                 return None
             raise
         # The hash of the component in the file system. This is used to check,
