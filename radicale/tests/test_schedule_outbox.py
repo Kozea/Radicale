@@ -15,14 +15,16 @@
 
 Unit tests cover the REPLY parsing and PARTSTAT application helpers;
 end-to-end tests drive two users (Jeff the organizer, Bob the
-attendee) through a real POST to ``/.outbox/``.
+attendee) through a real POST to ``/.outbox/``. Further tests cover
+the relay accounts of ``[hook] itip_outbox_relay_users``.
 """
 
 import logging
 import os
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 import pytest
+import vobject
 
 import radicale
 from radicale.hook.email.scheduling import apply_partstat, parse_schedule_reply
@@ -111,6 +113,12 @@ class TestParseScheduleReply:
             "DTSTART:20261114T200000Z\nEND:VEVENT" % UID)
         assert parse_schedule_reply(body) is None
 
+    def test_anything_after_the_calendar_is_rejected(self):
+        reply = _reply([(BOB, "ACCEPTED")])
+        assert parse_schedule_reply(reply + "\n\n") is not None
+        for rest in (_reply([(BOB, "DECLINED")]), "Sent from my phone\n"):
+            assert parse_schedule_reply(reply + rest) is None
+
     def test_missing_organizer_or_uid_is_rejected(self):
         body = _reply([(BOB, "ACCEPTED")]).replace(
             "ORGANIZER:mailto:%s\n" % JEFF, "")
@@ -181,12 +189,15 @@ class ScheduleOutboxBase(BaseTest):
             "rights": {"file": rights_file_path, "type": "from_file"}})
         self.configure({"auth": {"type": "none"}})
 
-    def _configure(self, *, outbox=True, hook_email=False):
+    def _configure(self, *, outbox=True, hook_email=False,
+                   relay_users=""):
         hook = {"type": "email" if hook_email else "none",
                 "dryrun": "True",
                 "itip_owner_map": '{"jeff": "jeff@example.com", '
                                   '"bob": "bob@example.com"}',
                 "itip_outbox": str(outbox)}
+        if relay_users:
+            hook["itip_outbox_relay_users"] = relay_users
         if hook_email:
             hook.update({"itip_enabled": "True",
                          "from_email": "calendar@example.com"})
@@ -441,6 +452,221 @@ class TestScheduleOutbox(ScheduleOutboxBase):
         self._seed_event()
         self._post(_reply([(JEFF, "ACCEPTED")]), login="jeff:password",
                    check=404)
+
+
+class TestScheduleOutboxRelay(ScheduleOutboxBase):
+    """Replies that came by email, posted by a relay account.
+
+    Bob has an account, Carol does not. Both are on Jeff's event.
+    """
+
+    def setup_method(self) -> None:
+        ScheduleOutboxBase.setup_method(self)
+        # A relay account needs no rights on Jeff's calendar, so
+        # everybody only gets access to their own principal here.
+        with open(os.path.join(self.colpath, "rights"), "w") as f:
+            f.write("[own]\nuser: .+\ncollection: {user}(/.*)?\n"
+                    "permissions: RrWw")
+
+    def _seed_event_with_carol(self) -> None:
+        self.mkcalendar("/jeff/calendar.ics/", login="jeff:password")
+        carol_line = "ATTENDEE;CN=Carol;RSVP=TRUE:mailto:%s\n" % CAROL
+        self.put("/jeff/calendar.ics/event1.ics",
+                 _organizer_event().replace("SEQUENCE:1",
+                                            carol_line + "SEQUENCE:1"),
+                 login="jeff:password")
+        # Bob has used his account, so his principal exists.
+        self.mkcalendar("/bob/calendar.ics/", login="bob:password")
+
+    def _partstats(self) -> Dict[str, Optional[str]]:
+        """The stored PARTSTAT of every attendee, None if there is none."""
+        event = vobject.readOne(self._stored_event()).vevent
+        return {line.value.removeprefix("mailto:"):
+                line.params.get("PARTSTAT", [None])[0]
+                for line in event.contents["attendee"]}
+
+    def test_guest_without_an_account(self):
+        self._configure(relay_users="mailbot")
+        self._seed_event_with_carol()
+        self._post(_reply([(CAROL, "ACCEPTED")]), login="mailbot:password")
+        assert self._partstats() == {BOB: None, CAROL: "ACCEPTED"}
+
+    def test_local_user_who_answered_by_email(self):
+        # Invitations are emailed to local users as well.
+        self._configure(relay_users="mailbot")
+        self._seed_event_with_carol()
+        self._post(_reply([(BOB, "DECLINED")]), login="mailbot:password")
+        assert self._partstats() == {BOB: "DECLINED", CAROL: None}
+
+    def test_several_relay_accounts(self):
+        self._configure(relay_users=" Mail Bot , ,\notherbot,")
+        assert self.configuration.get("hook", "itip_outbox_relay_users") == [
+            "Mail Bot", "otherbot"]
+        self._seed_event_with_carol()
+        self._post(_reply([(CAROL, "TENTATIVE")]), login="otherbot:password")
+        self._post(_reply([(BOB, "DECLINED")]), login="Mail Bot:password")
+        assert self._partstats() == {BOB: "DECLINED", CAROL: "TENTATIVE"}
+
+    def test_no_relay_account_by_default(self):
+        self._configure()
+        assert self.configuration.get("hook", "itip_outbox_relay_users") == []
+        self._seed_event_with_carol()
+        self._post(_reply([(CAROL, "ACCEPTED")]), login="mailbot:password",
+                   check=403)
+        assert self._partstats() == {BOB: None, CAROL: None}
+        # Without an address the message is not even looked at.
+        self._post("not an ics file", login="mailbot:password", check=403)
+
+    def test_account_that_is_not_listed(self):
+        # An address of its own does not make an account a relay
+        # account, and names have to match completely.
+        self._configure(relay_users="mailbot")
+        self._seed_event_with_carol()
+        for user in ("bob", "mail", "mailbot2", "Mailbot"):
+            self._post(_reply([(CAROL, "ACCEPTED")]),
+                       login="%s:password" % user, check=403)
+        assert self._partstats() == {BOB: None, CAROL: None}
+
+    def test_more_than_one_attendee_line_is_rejected(self):
+        # These emails came from Carol or a stranger, who added an
+        # answer for Bob. Every ATTENDEE line counts, also a repeated
+        # one, one without an email address, and one of somebody who
+        # is not on the event.
+        self._configure(relay_users="mailbot")
+        self._seed_event_with_carol()
+        bob_line = "ATTENDEE;PARTSTAT=DECLINED:mailto:%s\n" % BOB
+        dave, erin = "mailto:dave@example.com", "mailto:erin@example.com"
+        for values in (["mailto:%s" % CAROL], ["mailto:%s" % BOB],
+                       ["urn:uuid:5f1c"], [dave], [dave, erin]):
+            lines = ["ATTENDEE;PARTSTAT=ACCEPTED:%s\n" % v for v in values]
+            body = _reply([(BOB, "DECLINED")]).replace(
+                bob_line, "".join(lines) + bob_line)
+            assert body.count("ATTENDEE") == len(values) + 1
+            self._post(body, login="mailbot:password", check=403)
+            assert self._partstats() == {BOB: None, CAROL: None}
+        # Without a PARTSTAT the line would reset the answer of Bob.
+        self._post(_reply([(CAROL, "ACCEPTED"), (BOB, None)]),
+                   login="mailbot:password", check=403)
+        assert self._partstats() == {BOB: None, CAROL: None}
+
+    def test_attendee_line_outside_of_the_event_is_rejected(self):
+        # Carol hides an answer for Bob in her own email. A program
+        # that only breaks lines at LF sees just her line in the
+        # VEVENT. Radicale also breaks them at CR, so it sees Bob's
+        # line there and hers in a component of the VEVENT.
+        self._configure(relay_users="mailbot")
+        self._seed_event_with_carol()
+        body = _reply([(BOB, "DECLINED")])
+        bob_line = "ATTENDEE;PARTSTAT=DECLINED:mailto:%s\n" % BOB
+        carol_line = "ATTENDEE;PARTSTAT=ACCEPTED:mailto:%s\n" % CAROL
+        self._post(body.replace(
+            bob_line, "X-A:\rBEGIN:VALARM\n" + carol_line +
+            "X-C:\rEND:VALARM\nX-D:\r" + bob_line),
+            login="mailbot:password", check=403)
+        # Here her line is in the VCALENDAR or in another component of
+        # it, but not in the VEVENT.
+        for lines in (carol_line, "BEGIN:X-B\n" + carol_line + "END:X-B\n"):
+            self._post(body.replace("BEGIN:VEVENT\n",
+                                    lines + "BEGIN:VEVENT\n"),
+                       login="mailbot:password", check=403)
+        assert self._partstats() == {BOB: None, CAROL: None}
+
+    def test_second_address_in_the_attendee_line_is_rejected(self):
+        # Again from Carol or a stranger. Radicale reads the first
+        # address after a "mailto:", which is Bob's here.
+        self._configure(relay_users="mailbot")
+        self._seed_event_with_carol()
+        body = _reply([(CAROL, "DECLINED")])
+        for value in ("mailto:%s;mailto:%s" % (BOB, CAROL),
+                      '";mailto:%s;"@example.org' % BOB,
+                      "https://example.org/mailto:%s" % BOB):
+            self._post(body.replace("mailto:%s" % CAROL, value),
+                       login="mailbot:password", check=403)
+            assert self._partstats() == {BOB: None, CAROL: None}
+        # Exchange writes MAILTO.
+        self._post(body.replace("mailto:%s" % CAROL, "MAILTO:Carol@Example.com"),
+                   login="mailbot:password")
+        assert self._partstats() == {BOB: None, CAROL: "DECLINED"}
+
+    def test_delegation_does_not_add_the_substitute(self):
+        self._configure(relay_users="mailbot")
+        self._seed_event_with_carol()
+        self._post(_reply([(CAROL, "DELEGATED")]).replace(
+            "PARTSTAT=DELEGATED",
+            'PARTSTAT=DELEGATED;DELEGATED-TO="mailto:dave@example.com"'),
+            login="mailbot:password")
+        assert self._partstats() == {BOB: None, CAROL: "DELEGATED"}
+
+    def test_relay_account_with_an_address_of_its_own(self):
+        self._configure(relay_users="bob")
+        self._seed_event_with_carol()
+        self._post(_reply([(CAROL, "TENTATIVE")]), login="bob:password")
+        assert self._partstats() == {BOB: None, CAROL: "TENTATIVE"}
+        # Carol added an answer for Bob. That he owns the address and
+        # posts the reply himself must not let her line through.
+        self._post(_reply([(CAROL, "ACCEPTED"), (BOB, "DECLINED")]),
+                   login="bob:password", check=403)
+        assert self._partstats() == {BOB: None, CAROL: "TENTATIVE"}
+
+    def test_attendee_not_on_the_event_is_not_added(self):
+        self._configure(relay_users="mailbot")
+        self._seed_event()
+        self._post(_reply([(CAROL, "ACCEPTED")]), login="mailbot:password",
+                   check=404)
+        assert self._partstats() == {BOB: None}
+
+    def test_another_users_outbox_is_rejected(self):
+        # Neither the relay account at the outbox of somebody else,
+        # nor somebody else at the outbox of the relay account.
+        self._configure(relay_users="mailbot")
+        self._seed_event_with_carol()
+        for user, outbox in (("mailbot", "jeff"), ("bob", "mailbot")):
+            self.request("POST", "/.outbox/%s/" % outbox,
+                         _reply([(BOB, "ACCEPTED")]), check=403,
+                         login="%s:password" % user,
+                         content_type="text/calendar")
+        assert self._partstats() == {BOB: None, CAROL: None}
+
+    def test_relay_account_denied_by_rights_is_rejected(self):
+        self._configure(relay_users="mailbot")
+        self._seed_event_with_carol()
+        rights_file_path = os.path.join(self.colpath, "rights2")
+        with open(rights_file_path, "w") as f:
+            f.write("[allow some]\nuser: (jeff|bob)\n"
+                    "collection: .*\npermissions: RrWw")
+        self.configure({"rights": {"file": rights_file_path,
+                                   "type": "from_file"}})
+        self._post(_reply([(CAROL, "ACCEPTED")]), login="mailbot:password",
+                   check=403)
+        assert self._partstats() == {BOB: None, CAROL: None}
+
+    def test_relayed_reply_sends_no_scheduling_email(self, caplog):
+        # Jeff's own account posts the reply. If the email hook took
+        # this for an update of his event, all guests would get one.
+        if radicale.log.logger.getEffectiveLevel() > logging.INFO:
+            pytest.skip("requires loglevel INFO")
+        caplog.set_level(logging.INFO)
+        self._configure(hook_email=True, relay_users="jeff")
+        self._seed_event_with_carol()
+        # The hook skips past events, so move this one to the future.
+        self.put("/jeff/calendar.ics/event1.ics",
+                 self._stored_event().replace("20261113T", "20961113T"),
+                 check=204, login="jeff:password")
+        sent = "DRY-RUN send_scheduling_email / to_addresses"
+        assert any(sent in message for message in caplog.messages)
+        caplog.clear()
+        self._post(_reply([(CAROL, "ACCEPTED")]), login="jeff:password")
+        assert self._partstats() == {BOB: None, CAROL: "ACCEPTED"}
+        assert any("DRY-RUN received notification_item" in message
+                   for message in caplog.messages)
+        assert not any(sent in message for message in caplog.messages)
+
+    def test_disabled_outbox_is_not_found(self):
+        self._configure(outbox=False, relay_users="mailbot")
+        self._seed_event_with_carol()
+        self._post(_reply([(CAROL, "ACCEPTED")]), login="mailbot:password",
+                   check=404)
+        assert self._partstats() == {BOB: None, CAROL: None}
 
 
 class TestScheduleOutboxDiscovery(BaseTest):

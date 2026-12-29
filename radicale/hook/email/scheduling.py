@@ -562,6 +562,11 @@ class ScheduleReply:
     organizer_email: str
     # Lower-cased attendee address to reported PARTSTAT value.
     attendees: Dict[str, str]
+    # Whether the whole message has just one ATTENDEE line, and its
+    # value is only "mailto:" and the address. Lines that are not in
+    # attendees count as well: repeated ones, those without an email
+    # address, and those in other components.
+    single_attendee: bool
 
 
 def _single_vevent(calendar):
@@ -586,17 +591,17 @@ def parse_schedule_reply(ics: Optional[str]) -> Optional[ScheduleReply]:
     """Parse a message posted to a schedule outbox, or None.
 
     Only an iTIP REPLY for one plain (non overriding) VEVENT
-    parses. Anything else -- another method, no method, a
-    multi-VEVENT object, a RECURRENCE-ID override, a missing UID
-    or ORGANIZER, an unknown PARTSTAT, or no usable ATTENDEE line
-    -- returns None so the caller can reject the whole message
-    without applying anything. An ATTENDEE line without a
+    parses. Anything else -- another method, no method, text after
+    the VCALENDAR, a multi-VEVENT object, a RECURRENCE-ID override,
+    a missing UID or ORGANIZER, an unknown PARTSTAT, or no usable
+    ATTENDEE line -- returns None so the caller can reject the whole
+    message without applying anything. An ATTENDEE line without a
     PARTSTAT parameter reports NEEDS-ACTION (RFC 5546 default).
     """
     if not ics:
         return None
     try:
-        calendar = vobject.readOne(ics)
+        calendar, = vobject.readComponents(ics)
     except Exception:
         return None
     method = _first_value(calendar, "method")
@@ -628,10 +633,17 @@ def parse_schedule_reply(ics: Optional[str]) -> Optional[ScheduleReply]:
         attendees[email] = partstat
     if not attendees:
         return None
+    # This list grows while it is read, to reach components at any depth.
+    components = [calendar]
+    for component in components:
+        components.extend(component.components())
+    values = [line.value.lower() for component in components
+              for line in component.lines() if line.name == "ATTENDEE"]
     return ScheduleReply(
         uid=str(uid).strip(),
         organizer_email=organizer_email,
-        attendees=attendees)
+        attendees=attendees,
+        single_attendee=values == ["mailto:%s" % next(iter(attendees))])
 
 
 def apply_partstat(ics: Optional[str],

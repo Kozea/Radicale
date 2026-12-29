@@ -168,7 +168,9 @@ class ApplicationPartPost(ApplicationBase):
           entirely by the rights file, and only ATTENDEE lines whose
           address the poster owns are applied. A message speaking for
           attendees the poster is not gets those lines ignored, never
-          applied.
+          applied. The exception is an account the operator lists in
+          ``itip_outbox_relay_users``: it needs no address, and may
+          answer for any attendee, one per message.
         * The organizer must be a local principal, and the mapping
           to it unambiguous: an ``itip_owner_map`` that gives one
           address to several users gets replies refused (403), not
@@ -203,9 +205,15 @@ class ApplicationPartPost(ApplicationBase):
             return httputils.NOT_ALLOWED
 
         identities = set(self._itip_identities(user))
-        if not identities:
+        # A relay account passes on replies that came by email. The
+        # operator trusts it to have checked the sender, so it needs
+        # no iTIP address of its own.
+        relay = user in self.configuration.get(
+            "hook", "itip_outbox_relay_users")
+        if not identities and not relay:
             logger.warning("Schedule outbox POST by %r who owns no iTIP address "
-                           "(check [hook] itip_owner_map)", user)
+                           "(check [hook] itip_owner_map or "
+                           "itip_outbox_relay_users)", user)
             return httputils.NOT_ALLOWED
         # A user whom the [rights] file denies entirely must not gain
         # a write channel through the outbox: the poster needs at
@@ -235,6 +243,15 @@ class ApplicationPartPost(ApplicationBase):
             logger.warning("Schedule outbox POST by %r: not a single-VEVENT "
                            "METHOD:REPLY calendar object", user)
             return httputils.BAD_REQUEST
+        if relay and not reply.single_attendee:
+            # RFC 5546 3.2.3: a reply lists the attendee who replies.
+            # With a second line, or a second address in the line, a
+            # guest could add an answer for somebody else to their own
+            # email.
+            logger.warning("Schedule outbox POST by relay account %r: the reply "
+                           "does not have exactly one ATTENDEE line with "
+                           "nothing but a mailto: address", user)
+            return httputils.NOT_ALLOWED
 
         organizer_users = self._find_principals_by_address(reply.organizer_email)
         if len(organizer_users) > 1:
@@ -258,9 +275,10 @@ class ApplicationPartPost(ApplicationBase):
 
         # Everything the message claims about attendees the poster
         # does not own is dropped here, before anything is applied.
+        # A relay account speaks for the attendee who sent the email.
         updates = [(email, partstat)
                    for email, partstat in sorted(reply.attendees.items())
-                   if email in identities]
+                   if relay or email in identities]
         if not updates:
             logger.warning("Schedule outbox POST by %r: no ATTENDEE line of the "
                            "reply is owned by the poster", user)
