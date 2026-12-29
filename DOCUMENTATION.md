@@ -2684,6 +2684,11 @@ Mapping runs after authentication's username normalization; it cannot recover a
 stripped domain. Broad rules authorize every matching authenticated user, so use
 an allowlist if only selected users should send scheduling messages.
 
+Broad rules can also give two users the same address. With
+`{"alice": "a.smith@example.com", "(.+)": "{1}@example.com"}`, a user `a.smith`
+owns Alice's address too, and `bob` and `Bob` own the same one. Do not use such
+rules if people can choose their usernames.
+
 **Migration:** Plain keys such as `alice` still work. All keys are now regexes:
 escape metacharacters in existing literal usernames, especially dots in email
 addresses (for example, `"alice@example\\.com"` in JSON). Do not lowercase
