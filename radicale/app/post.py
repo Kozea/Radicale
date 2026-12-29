@@ -31,7 +31,7 @@ from radicale import pathutils, rights, storage, types
 from radicale.app.base import ApplicationBase
 from radicale.hook import HookNotificationItem, HookNotificationItemTypes
 from radicale.hook.email.scheduling import (apply_partstat, owner_addresses,
-                                            parse_schedule_reply)
+                                            parse_event, parse_schedule_reply)
 from radicale.log import logger
 
 OUTBOX_PREFIX = "/.outbox/"
@@ -113,10 +113,12 @@ class ApplicationPartPost(ApplicationBase):
 
         Returns ``(collection, href, serialized_item)``, or a tuple
         of Nones when no calendar of the organizer holds that UID.
+        A copy of an event that they only attend does not count.
         A first-item-wins lookup: a UID that appears in two of the
         organizer's calendars is an invalid calendar state already
         rejected by the ``PUT`` UID check, so no tie-break is made.
         """
+        identities = self._itip_identities(organizer_user)
         for collection in self._organizer_calendars(organizer_user):
             # The same fast path ``has_uid`` uses: Radicale names item
             # files after the UID (or its etag), so those hrefs are
@@ -144,7 +146,10 @@ class ApplicationPartPost(ApplicationBase):
                         item = candidate
                         break
             if item is not None:
-                return collection, item.href, item.serialize()
+                content = item.serialize()
+                event = parse_event(content)
+                if event and event.organizer_email in identities:
+                    return collection, item.href, content
         return None, None, None
 
     def _post_schedule_outbox(self, environ: types.WSGIEnviron, base_prefix: str,
@@ -176,7 +181,8 @@ class ApplicationPartPost(ApplicationBase):
           address to several users gets replies refused (403), not
           spread. Replies for organizers on other servers are
           refused; nothing is relayed off-server, so no SMTP is
-          involved here.
+          involved here. The stored event must have that principal
+          as its organizer too.
         * The only field the outbox decides to change is the
           PARTSTAT parameter of a matching ATTENDEE line. The item
           is then stored through the normal re-serialized path (as
@@ -298,7 +304,7 @@ class ApplicationPartPost(ApplicationBase):
                 organizer_user, reply.uid)
             if collection is None or href is None or old_content is None:
                 logger.warning("Schedule outbox POST by %r: no event with UID %r "
-                               "in the calendars of %r",
+                               "organized by %r",
                                user, reply.uid, organizer_user)
                 return httputils.NOT_FOUND
 

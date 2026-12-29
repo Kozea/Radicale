@@ -2807,6 +2807,8 @@ This first step is deliberately small:
 * The `ORGANIZER` address must belong to a local principal. Replies for
   organizers on other servers are refused (`404`), never relayed, so no SMTP
   is involved.
+* That principal must also organize the stored event. A reply to an event they
+  only attend is refused (`404`).
 * The write takes the organizer's storage lock and goes through the normal
   item-upload path, so ETags, sync tokens, webhooks and the `[storage] hook`
   behave as for a `PUT`. The email hook sends nothing for a `PARTSTAT`-only
@@ -2880,10 +2882,9 @@ own account, which no person should use. Radicale emails invitations to its
 own users too, so the program can also record their replies.
 
 Such an account can only change the `PARTSTAT` of somebody who is already on
-the event, and needs no rights on the organizer's calendar. It can do that in
-the calendars of every local user with an iTIP address, though, even for events
-they only attend, and Radicale cannot tell who sent an email. The program must
-therefore:
+the event, and needs no rights on the organizer's calendar. It can do that for
+every event organized by a local user with an iTIP address, though, and
+Radicale cannot tell who sent an email. The program must therefore:
 
 * only use a `METHOD:REPLY` with one `VEVENT`, one `ATTENDEE` line and no
   `RECURRENCE-ID`. An answer to one occurrence would otherwise count for the

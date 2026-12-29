@@ -437,6 +437,36 @@ class TestScheduleOutbox(ScheduleOutboxBase):
         self._post(_reply([(BOB, "ACCEPTED")]), login="bob:password")
         assert "PARTSTAT=ACCEPTED" in self._stored_event()
 
+    def test_copy_of_an_attendee_is_not_changed(self):
+        # Bob has Jeff's event in his own calendar. He does not organize
+        # it, so nobody can reply to him about it.
+        self._configure(relay_users="mailbot")
+        self.mkcalendar("/bob/calendar.ics/", login="bob:password")
+        path = "/bob/calendar.ics/event1.ics"
+        self.put(path, _organizer_event(), login="bob:password")
+        _, stored = self.get(path, login="bob:password")
+        for login in ["bob:password", "mailbot:password"]:
+            self._post(_reply([(BOB, "DECLINED")], organizer=BOB),
+                       login=login, check=404)
+        assert self.get(path, login="bob:password")[1] == stored
+
+    def test_reply_to_another_address_of_the_organizer(self):
+        self._configure()
+        self.configure({"hook": {
+            "itip_organizer_is_username": "True",
+            "itip_owner_map": '{"jeff@home[.]example": "jeff@example.com", '
+                              '"bob": "bob@example.com"}'}})
+        login = "jeff@home.example:password"
+        self.mkcalendar("/jeff@home.example/calendar.ics/", login=login)
+        path = "/jeff@home.example/calendar.ics/event1.ics"
+        for stored, replied, check in ((JEFF, "jeff@home.example", 201),
+                                       ("jeff@home.example", JEFF, 204)):
+            self.put(path, _organizer_event().replace(JEFF, stored),
+                     check=check, login=login)
+            self._post(_reply([(BOB, "ACCEPTED")], organizer=replied),
+                       login="bob:password")
+            assert "PARTSTAT=ACCEPTED" in self.get(path, login=login)[1]
+
     def test_attendee_not_on_the_event_is_rejected(self):
         self._configure()
         self._seed_event()
