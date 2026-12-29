@@ -121,7 +121,7 @@ permissions: RrWw""")
         # Should have a log saying the notification item was received
         assert len([log for log in logs if "received notification_item: {'type': 'upsert'," in log]) == 1
         # Should NOT have a log saying that no email is sent (email won't actually be sent due to dryrun)
-        assert len([log for log in logs if "New event detected, sending notifications to all attendees: event1" in log]) == 1
+        assert len([log for log in logs if "New event detected, sending notifications to all attendees: 'event1'" in log]) == 1
 
     def test_add_event_with_past_end_date(self, caplog) -> None:
         caplog.set_level(logging.WARNING)
@@ -142,7 +142,7 @@ permissions: RrWw""")
         # Should have a log saying the notification item was received
         assert len([log for log in logs if "received notification_item: {'type': 'upsert'," in log]) == 1
         # Should have a log saying that no email is sent due to past end date
-        assert len([log for log in logs if "Event end time is in the past, skipping notification for event: event1" in log]) == 1
+        assert len([log for log in logs if "Event end time is in the past, skipping notification for event: 'event1'" in log]) == 1
 
     @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_delete_event_with_future_end_date(self, caplog) -> None:
@@ -162,7 +162,7 @@ permissions: RrWw""")
         # Should have a log saying the notification item was received
         assert len([log for log in logs if "received notification_item: {'type': 'delete'," in log]) == 1
         # Should NOT have a log saying that no email is sent (email won't actually be sent due to dryrun)
-        assert len([log for log in logs if "New event detected, sending notifications to all attendees: event1" in log]) == 1
+        assert len([log for log in logs if "New event detected, sending notifications to all attendees: 'event1'" in log]) == 1
 
     def test_delete_event_with_past_end_date(self, caplog) -> None:
         caplog.set_level(logging.WARNING)
@@ -181,7 +181,7 @@ permissions: RrWw""")
         # Should have a log saying the notification item was received
         assert len([log for log in logs if "received notification_item: {'type': 'delete'," in log]) == 1
         # Should have a log saying that no email is sent due to past end date
-        assert len([log for log in logs if "Event end time is in the past, skipping notification for event: event1" in log]) == 1
+        assert len([log for log in logs if "Event end time is in the past, skipping notification for event: 'event1'" in log]) == 1
 
     @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_delete_event_with_future_end_onlydate(self, caplog) -> None:
@@ -201,7 +201,7 @@ permissions: RrWw""")
         # Should have a log saying the notification item was received
         assert len([log for log in logs if "received notification_item: {'type': 'delete'," in log]) == 1
         # Should NOT have a log saying that no email is sent (email won't actually be sent due to dryrun)
-        assert len([log for log in logs if "New event detected, sending notifications to all attendees: event1" in log]) == 1
+        assert len([log for log in logs if "New event detected, sending notifications to all attendees: 'event1'" in log]) == 1
 
     def test_delete_event_with_past_onlyend_date(self, caplog) -> None:
         caplog.set_level(logging.WARNING)
@@ -220,7 +220,7 @@ permissions: RrWw""")
         # Should have a log saying the notification item was received
         assert len([log for log in logs if "received notification_item: {'type': 'delete'," in log]) == 1
         # Should have a log saying that no email is sent due to past end date
-        assert len([log for log in logs if "Event end time is in the past, skipping notification for event: event1" in log]) == 1
+        assert len([log for log in logs if "Event end time is in the past, skipping notification for event: 'event1'" in log]) == 1
 
     @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
     def test_add_event_with_future_mass1_end_date(self, caplog) -> None:
@@ -246,7 +246,7 @@ permissions: RrWw""")
         # Should have a log saying the notification item was received
         assert len([log for log in logs if "received notification_item: {'type': 'upsert'," in log]) == 1
         # Should NOT have a log saying that no email is sent (email won't actually be sent due to dryrun)
-        assert len([log for log in logs if "New event detected, sending notifications to all attendees: event1" in log]) == 1
+        assert len([log for log in logs if "New event detected, sending notifications to all attendees: 'event1'" in log]) == 1
         assert len([log for log in logs if "Hello everyone" in log]) == 1
 
     @pytest.mark.skipif(radicale.log.logger.getEffectiveLevel() > logging.INFO, reason="requires loglevel INFO")
@@ -273,7 +273,7 @@ permissions: RrWw""")
         # Should have a log saying the notification item was received
         assert len([log for log in logs if "received notification_item: {'type': 'upsert'," in log]) == 1
         # Should NOT have a log saying that no email is sent (email won't actually be sent due to dryrun)
-        assert len([log for log in logs if "New event detected, sending notifications to all attendees: event1" in log]) == 1
+        assert len([log for log in logs if "New event detected, sending notifications to all attendees: 'event1'" in log]) == 1
         assert len([log for log in logs if "Hello everyone" in log]) == 0
 
     def test_itip_owner_reply_to_config(self) -> None:
@@ -504,6 +504,24 @@ permissions: RrWw""")
             parsed = message_from_string(message)
             assert parsed["Subject"] == "Added: One Two  Bcc: x@example.com"
             assert "Bcc" not in parsed
+
+    def test_line_break_in_uid_is_quoted_in_log(self, monkeypatch, caplog) -> None:
+        self._install_fake_smtp(monkeypatch, boom=True)
+        self._email_hook()
+        self.mkcalendar("/calendar.ics/")
+        path = "/calendar.ics/event1.ics"
+        event = self._future_event().replace("UID:event", "UID:event\\nforged")
+        self.put(path, event)
+        # One attendee is replaced, and the other one gets an update.
+        self.put(path, event.replace("janedoe@", "jim@").replace(
+            "SUMMARY:Event", "SUMMARY:Moved"), check=204)
+        self.delete(path)
+        assert [message for message in caplog.messages
+                if message.startswith("Failed to send some")] == [
+            "Failed to send some or all %s email notifications for event: "
+            "'event\\nforged1'" % change
+            for change in ("added", "added", "deleted", "updated", "deleted")]
+        assert not any("\nforged" in message for message in caplog.messages)
 
     def test_smtp_exception_returns_false(self, monkeypatch) -> None:
         self._install_fake_smtp(monkeypatch, boom=True)

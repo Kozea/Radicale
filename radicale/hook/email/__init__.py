@@ -1026,7 +1026,7 @@ class EmailConfig:
 
         if errors:
             for email, (code, error) in errors.items():
-                logger.error("Failed to send email to %s: %s (Code: %s)", email, str(error), code)
+                logger.error("Failed to send email to %r: %s (Code: %s)", email, str(error), code)
             return False
 
         return True
@@ -1150,7 +1150,7 @@ class Hook(BaseHook):
                 planned=message, event=template_event, source_ics=source_ics,
                 sequence=cancel_sequence, reply_to_email=reply_to_email)
             if not success:
-                logger.error("Failed to send scheduling notification (%s) to %s for event: %s",
+                logger.error("Failed to send scheduling notification (%s) to %r for event: %r",
                              message.kind, message.recipient_email, email_event.event.uid)
 
     def _owner_reply_to(self, notification_item) -> Optional[str]:
@@ -1212,7 +1212,7 @@ class Hook(BaseHook):
         if logger.isEnabledFor(logging.DEBUG):
             logger.trace("event_end=%r now=%r", event_end, now)
         if event_end < (now - timedelta(minutes=1)):
-            logger.warning("Event end time is in the past, skipping notification for event: %s",
+            logger.warning("Event end time is in the past, skipping notification for event: %r",
                            event.uid)
             return True
         return False
@@ -1270,20 +1270,20 @@ class Hook(BaseHook):
 
     def _process_itip_upsert(self, notification_item, new_item_str, previous_item_str, email_event) -> None:
         if not previous_item_str:
-            logger.info("New event detected, sending notifications to all attendees: %s",
+            logger.info("New event detected, sending notifications to all attendees: %r",
                         email_event.event.uid)
         owner_identities = self._owner_identities(notification_item)
         new_parsed = parse_event(new_item_str)
         if new_parsed is not None and not check_ownership(
                 new_parsed.organizer_email, owner_identities):
             logger.error("Organizer %r does not match owner identities %r, "
-                         "skipping scheduling messages (attendee copy?) for event: %s",
+                         "skipping scheduling messages (attendee copy?) for event: %r",
                          new_parsed.organizer_email, owner_identities,
                          email_event.event.uid)
             return
         if previous_item_str and parse_event(previous_item_str) is None:
             logger.error("Previous event content could not be parsed, "
-                         "sending no scheduling messages for event: %s",
+                         "sending no scheduling messages for event: %r",
                          email_event.event.uid)
             return
         planned = plan_messages(previous_item_str, new_item_str,
@@ -1299,12 +1299,12 @@ class Hook(BaseHook):
 
     def _process_legacy_upsert(self, new_item_str, previous_item_str, email_event) -> None:
         if not previous_item_str:
-            logger.info("New event detected, sending notifications to all attendees: %s",
+            logger.info("New event detected, sending notifications to all attendees: %r",
                         email_event.event.uid)
             email_success = self.email_config.send_added_email(
                 attendees=email_event.event.attendees, event=email_event)
             if not email_success:
-                logger.error("Failed to send some or all added email notifications for event: %s",
+                logger.error("Failed to send some or all added email notifications for event: %r",
                              email_event.event.uid)
             return
         new_event = read_ics_event(contents=new_item_str)
@@ -1318,7 +1318,7 @@ class Hook(BaseHook):
             email_success = self.email_config.send_added_email(
                 attendees=email_event.event.attendees, event=email_event)
             if not email_success:
-                logger.error("Failed to send some or all added email notifications for event: %s",
+                logger.error("Failed to send some or all added email notifications for event: %r",
                              email_event.event.uid)
             return
         added_attendees, removed_attendees, unaltered_attendees = determine_added_removed_and_unaltered_attendees(
@@ -1327,25 +1327,25 @@ class Hook(BaseHook):
             email_success = self.email_config.send_added_email(
                 attendees=added_attendees, event=email_event)
             if not email_success:
-                logger.error("Failed to send some or all added email notifications for event: %s",
+                logger.error("Failed to send some or all added email notifications for event: %r",
                              email_event.event.uid)
         if removed_attendees:
             email_success = self.email_config.send_deleted_email(
                 attendees=removed_attendees, event=email_event)
             if not email_success:
-                logger.error("Failed to send some or all deleted email notifications for event: %s",
+                logger.error("Failed to send some or all deleted email notifications for event: %r",
                              email_event.event.uid)
         if (unaltered_attendees and event_details_other_than_attendees_changed(
                 original_event=previous_event, new_event=new_event)):
             email_success = self.email_config.send_updated_email(
                 attendees=unaltered_attendees, event=email_event)
             if not email_success:
-                logger.error("Failed to send some or all updated email notifications for event: %s",
+                logger.error("Failed to send some or all updated email notifications for event: %r",
                              email_event.event.uid)
 
     def _process_legacy_delete(self, deleted_item_str, email_event) -> None:
         email_success = self.email_config.send_deleted_email(
             attendees=email_event.event.attendees, event=email_event)
         if not email_success:
-            logger.error("Failed to send some or all deleted email notifications for event: %s",
+            logger.error("Failed to send some or all deleted email notifications for event: %r",
                          email_event.event.uid)
