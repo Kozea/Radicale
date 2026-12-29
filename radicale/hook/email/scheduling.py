@@ -78,6 +78,15 @@ def extract_email(value: Optional[str]) -> Optional[str]:
     return value if "@" in value else None
 
 
+def _organizer_email(value: Optional[str]) -> Optional[str]:
+    """The address of an ORGANIZER: the whole value without "mailto:".
+
+    The attendees get the value as it is. With anything else in it, it
+    must not pass for the address of the user.
+    """
+    return value.strip().lower().removeprefix("mailto:") if value else None
+
+
 def _content_lines(component, name: str):
     """All lines of a property, without components of the same name."""
     return [line for line in component.contents.get(name.lower(), [])
@@ -191,7 +200,7 @@ def parse_event(ics: Optional[str]) -> Optional[EventInfo]:
     return EventInfo(
         uid=raw("uid"),
         sequence=sequence,
-        organizer_email=extract_email(organizer_value),
+        organizer_email=_organizer_email(organizer_value),
         organizer_schedule_agent=_first_param(event, "organizer", "SCHEDULE-AGENT"),
         attendees=attendees,
         details=details,
@@ -479,7 +488,8 @@ def build_itip_ics(source_ics: str, method: str, recipient_email: str,
     result has METHOD set, the organizer preserved, and exactly
     one ATTENDEE (the recipient). ``SCHEDULE-AGENT`` and
     ``SCHEDULE-FORCE-SEND`` are stripped from ORGANIZER and
-    ATTENDEE lines, and the organizer's alarms are removed.
+    ATTENDEE lines, an ``EMAIL`` from ORGANIZER lines, and the
+    organizer's alarms are removed.
 
     A multi-VEVENT source raises ValueError, matching the
     planner's rejection; the builder enforces the restriction
@@ -534,9 +544,11 @@ def build_itip_ics(source_ics: str, method: str, recipient_email: str,
                     event.add("sequence").value = str(target)
                 except Exception:
                     pass
-        # Strip server directives from the organizer line.
+        # Strip server directives from the organizer line, and an EMAIL
+        # that can differ from the address whose owner was checked.
         for line in _content_lines(event, "organizer"):
             _strip_scheduling_params(line)
+            line.params.pop("EMAIL", None)
         # Filter attendees in this VEVENT to the recipient only.
         attendee_lines = _content_lines(event, "attendee")
         if not attendee_lines:

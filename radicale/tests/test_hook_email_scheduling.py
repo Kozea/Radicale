@@ -149,6 +149,22 @@ class TestPlanMessages:
         assert plan(None, new, owner=["alice@example.com"]) == []
         assert plan(old, None, deleted=True, owner=["alice@example.com"]) == []
 
+    def test_organizer_with_more_than_the_address_sends_nothing(self):
+        def recipients(organizer):
+            return _recipients(plan(None, _event([ALICE]).replace(
+                "mailto:jeff@example.com", organizer)))
+
+        for organizer in ["mailto:jeff@example.com", "MAILTO:Jeff@Example.com",
+                          "jeff@example.com"]:
+            assert recipients(organizer) == [
+                ("REQUEST", "alice@example.com", "created")]
+        for organizer in ["https://example.net/mailto:jeff@example.com",
+                          "mailto:jeff@example.com;mailto:boss@example.com",
+                          "mailto:boss@example.com,mailto:jeff@example.com",
+                          "Boss mailto:jeff@example.com",
+                          "mailto:jeff@example.com or Boss"]:
+            assert recipients(organizer) == []
+
     def test_no_owner_identity_sends_nothing(self):
         assert plan(None, _event([ALICE, BOB]), owner=[]) == []
         assert plan(None, _event([ALICE, BOB]), owner=None) == []
@@ -180,6 +196,12 @@ class TestPlanMessages:
         itip = build_itip_ics(event, "REQUEST", "carol@example.com")
         assert "SCHEDULE-AGENT" not in itip
         assert "SCHEDULE-FORCE-SEND" not in itip
+
+    def test_other_address_of_the_organizer_is_stripped_from_itip(self):
+        event = _event([ALICE], organizer_agent=";EMAIL=boss@example.com")
+        itip = build_itip_ics(event, "REQUEST", "alice@example.com")
+        assert "mailto:jeff@example.com" in itip
+        assert "boss@example.com" not in itip
 
 
 class TestItipMessage:
