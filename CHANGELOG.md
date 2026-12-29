@@ -32,6 +32,7 @@
 * Fix: `[hook] type = email`: a change by somebody who is not signed in (e.g. with a writable share link) no longer sends emails, unless `[auth] type` is `none`
 * Fix: `[hook] type = email`: the UID of an event is quoted in the log. With a line break in it, a user could add lines to the log
 * Fix: `[hook] type = email`: changing an event that has a `DURATION` instead of a `DTEND` no longer fails with `500` after the change was stored, and the attendees get an email about it. This happened with `itip_enabled = False`
+* Improve: `[hook] itip_enabled`: emails for an event with many attendees are built much faster. The event was read again for each of them, so twice as many attendees took about four times as long
 * Change: `[hook] itip_owner_map`: a pattern has to match the username exactly. The case and spaces around the name were ignored, so that a rule for `alice` also gave her address to other users, like `Alice` or `alıce`. If a pattern has another case than the username, correct it or start it with `(?i)`
 
 ## 3.9.4

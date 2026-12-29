@@ -27,15 +27,14 @@ from email.mime.base import MIMEBase
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import formatdate
-from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import vobject
 
 from radicale.hook import (BaseHook, HookNotificationItem,
                            HookNotificationItemTypes)
-from radicale.hook.email.scheduling import (PlannedMessage, build_itip_ics,
-                                            build_itip_message,
-                                            check_ownership,
+from radicale.hook.email.scheduling import (PlannedMessage, build_itip_message,
+                                            check_ownership, itip_builder,
                                             mapped_owner_email, parse_event,
                                             parse_owner_map, plan_messages,
                                             remove_alarms,
@@ -834,17 +833,17 @@ class EmailConfig:
                                             ics_attachment=None)
 
     def send_scheduling_email(self, planned: PlannedMessage,
-                              event: EmailEvent, source_ics: str,
-                              sequence: Optional[int] = None,
+                              event: EmailEvent,
+                              build_ics: Callable[[str], str],
                               reply_to_email: Optional[str] = None) -> bool:
         """Send one planned iTIP/iMIP message to one recipient.
 
         ``event`` provides the title/time/location for the
-        plain-text template; ``source_ics`` is the new event
-        for REQUEST and the old event for CANCEL, so a removed
-        attendee still gets a well-formed CANCEL. Called only
-        in iTIP mode; when ``itip_enabled`` is False the hook
-        uses the legacy path instead.
+        plain-text template; ``build_ics`` is the ``itip_builder``
+        of the new event for REQUEST and of the old event for
+        CANCEL, so a removed attendee still gets a well-formed
+        CANCEL. Called only in iTIP mode; when ``itip_enabled``
+        is False the hook uses the legacy path instead.
         """
         if planned.kind in ("created", "added"):
             template = self.new_or_added_to_event_template
@@ -860,8 +859,7 @@ class EmailConfig:
         subject = template.build_subject(event=event, from_email=self.from_email,
                                          mass_email=False, attendee=attendee)
         try:
-            itip_ics = build_itip_ics(source_ics, planned.method, planned.recipient_email,
-                                      sequence=sequence)
+            itip_ics = build_ics(planned.recipient_email)
         except Exception as e:
             logger.error("Failed to build iTIP message for %r: %s", planned.recipient_email, e)
             return False
@@ -1110,6 +1108,26 @@ class Hook(BaseHook):
                 return
             self._process_event_and_notify(notification_item)
 
+    def _prepare_itip(self, method: str, email_event: EmailEvent,
+                      previous_item_str, new_item_str
+                      ) -> Tuple[EmailEvent, Callable[[str], str]]:
+        """The event to send, and the function that builds it for a recipient.
+
+        This reads the event, so it must not run for every recipient:
+        the time for it grows with the number of attendees.
+        """
+        if method != "CANCEL" or not previous_item_str:
+            return email_event, itip_builder(new_item_str, method)
+        # Ensure the cancellation supersedes both event revisions.
+        # For a deleted event this reduces to old + 1.
+        old_parsed = parse_event(previous_item_str)
+        new_parsed = parse_event(new_item_str) if new_item_str else None
+        old_seq = old_parsed.sequence if old_parsed else 0
+        new_seq = new_parsed.sequence if new_parsed else 0
+        return (_read_event(vobject_data=previous_item_str),
+                itip_builder(previous_item_str, method,
+                             sequence=max(old_seq, new_seq) + 1))
+
     def _send_planned(self, planned, email_event: EmailEvent,
                       previous_item_str, new_item_str,
                       reply_to_email: Optional[str] = None) -> None:
@@ -1122,24 +1140,14 @@ class Hook(BaseHook):
         if self.email_config.send_mass_emails:
             logger.error("mass_email is incompatible with itip_enabled, sending nothing")
             return
+        prepared = {method: self._prepare_itip(
+            method, email_event, previous_item_str, new_item_str)
+            for method in {message.method for message in planned}}
         for message in planned:
-            cancel_sequence = None
-            if message.method == "CANCEL" and previous_item_str:
-                template_event = _read_event(vobject_data=previous_item_str)
-                source_ics = previous_item_str
-                # Ensure the cancellation supersedes both event revisions.
-                # For a deleted event this reduces to old + 1.
-                old_parsed = parse_event(previous_item_str)
-                new_parsed = parse_event(new_item_str) if new_item_str else None
-                old_seq = old_parsed.sequence if old_parsed else 0
-                new_seq = new_parsed.sequence if new_parsed else 0
-                cancel_sequence = max(old_seq, new_seq) + 1
-            else:
-                template_event = email_event
-                source_ics = new_item_str
+            template_event, build_ics = prepared[message.method]
             success = self.email_config.send_scheduling_email(
-                planned=message, event=template_event, source_ics=source_ics,
-                sequence=cancel_sequence, reply_to_email=reply_to_email)
+                planned=message, event=template_event, build_ics=build_ics,
+                reply_to_email=reply_to_email)
             if not success:
                 logger.error("Failed to send scheduling notification (%s) to %r for event: %r",
                              message.kind, message.recipient_email, email_event.event.uid)

@@ -29,6 +29,7 @@ import radicale
 from radicale.auth import AuthContext
 from radicale.hook import HookNotificationItem, HookNotificationItemTypes
 from radicale.tests import BaseTest
+from radicale.tests.helpers import build_itip_ics
 
 
 def _freeze_auth_clock(monkeypatch, nanos):
@@ -1048,7 +1049,7 @@ class TestEmailHookGaps(BaseTest):
         assert smtp.messages == []
 
     def test_scheduling_kinds_choose_templates_and_send(self, monkeypatch):
-        from radicale.hook.email.scheduling import PlannedMessage
+        from radicale.hook.email.scheduling import PlannedMessage, itip_builder
 
         hook, smtp = self._hook(monkeypatch)
         import radicale.hook.email as email_hook
@@ -1066,7 +1067,7 @@ class TestEmailHookGaps(BaseTest):
             method = "CANCEL" if kind in ("removed", "deleted") else "REQUEST"
             planned = PlannedMessage(method, "carol@example.com", "Carol", kind)
             assert hook.email_config.send_scheduling_email(
-                planned, email_event, ics) is True
+                planned, email_event, itip_builder(ics, method)) is True
             _addr, recipients, message = smtp.messages[0]
             decoded = _mail_text(message)
             assert recipients == ["carol@example.com"]
@@ -1077,7 +1078,8 @@ class TestEmailHookGaps(BaseTest):
 
         smtp.messages.clear()
         missing = PlannedMessage("REQUEST", "nobody@example.com", "Nobody", "created")
-        assert hook.email_config.send_scheduling_email(missing, email_event, ics) is False
+        assert hook.email_config.send_scheduling_email(
+            missing, email_event, itip_builder(ics, "REQUEST")) is False
         assert smtp.messages == []
 
     def test_itip_cancel_uses_the_higher_sequence_plus_one(self, monkeypatch):
@@ -1461,29 +1463,25 @@ class TestSchedulingGaps:
         assert scheduling._vevent_count("BEGIN:VCALENDAR") == 1
 
     def test_build_itip_rewrites_method_and_cancel_sequence(self):
-        from radicale.hook.email import scheduling
-
         base = _event_ics(method="PUBLISH", attendees=[("bob@example.com", "Bob")])
-        rewritten = scheduling.build_itip_ics(base, "REQUEST", "bob@example.com")
+        rewritten = build_itip_ics(base, "REQUEST", "bob@example.com")
         assert "METHOD:REQUEST" in rewritten
         assert "PUBLISH" not in rewritten
         nope = _event_ics(sequence="nope", attendees=[("bob@example.com", "Bob")])
-        cancelled = scheduling.build_itip_ics(nope, "CANCEL", "bob@example.com")
+        cancelled = build_itip_ics(nope, "CANCEL", "bob@example.com")
         assert "SEQUENCE:1" in cancelled
         plain = _event_ics(sequence=2, attendees=[("bob@example.com", "Bob")],
                            dtstamp=False)
-        requested = scheduling.build_itip_ics(plain, "REQUEST", "bob@example.com")
+        requested = build_itip_ics(plain, "REQUEST", "bob@example.com")
         assert "METHOD:REQUEST" in requested
         missing_sequence = _event_ics(sequence=None, attendees=[("bob@example.com", "Bob")])
-        added = scheduling.build_itip_ics(missing_sequence, "CANCEL", "bob@example.com")
+        added = build_itip_ics(missing_sequence, "CANCEL", "bob@example.com")
         assert "METHOD:CANCEL" in added
         assert "SEQUENCE:1" in added
         assert "mailto:bob@example.com" in added.lower()
 
     def test_cancel_without_sequence_is_still_built_when_add_fails(self, monkeypatch):
         import vobject
-
-        from radicale.hook.email import scheduling
 
         original = vobject.base.Component.add
 
@@ -1494,14 +1492,14 @@ class TestSchedulingGaps:
 
         monkeypatch.setattr(vobject.base.Component, "add", add)
         source = _event_ics(sequence=None, attendees=[("bob@example.com", "Bob")])
-        cancelled = scheduling.build_itip_ics(source, "CANCEL", "bob@example.com")
+        cancelled = build_itip_ics(source, "CANCEL", "bob@example.com")
         assert "METHOD:CANCEL" in cancelled
         assert "SEQUENCE" not in cancelled
         assert "mailto:bob@example.com" in cancelled.lower()
         no_attendees = _event_ics(attendees=[])
         with pytest.raises(ValueError, match="not an attendee"):
-            scheduling.build_itip_ics(no_attendees, "REQUEST", "bob@example.com")
+            build_itip_ics(no_attendees, "REQUEST", "bob@example.com")
         with pytest.raises(ValueError, match="not an attendee"):
-            scheduling.build_itip_ics(
+            build_itip_ics(
                 _event_ics(attendees=[("alice@example.com", "Alice")]),
                 "REQUEST", "bob@example.com")

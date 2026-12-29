@@ -29,9 +29,10 @@ from typing import List, Tuple
 import pytest
 
 import radicale
-from radicale.hook.email.scheduling import (build_itip_ics, build_itip_message,
+from radicale.hook.email.scheduling import (build_itip_message,
                                             check_ownership, plan_messages)
 from radicale.tests import BaseTest
+from radicale.tests.helpers import build_itip_ics
 
 OWNER = ["jeff@example.com"]
 
@@ -399,6 +400,7 @@ class TestReplyToEndToEnd(BaseTest):
         assert "METHOD:%s" % method in payload
         parsed = parse_event(payload)
         assert parsed is not None and parsed.sequence == sequence
+        assert list(parsed.attendees) == [recipient]
 
     def test_request_update_removed_cancel_and_delete_cancel(self, monkeypatch):
         self._configure(owner_map='{"jeff": "jeff@reply.example"}')
@@ -515,6 +517,50 @@ class TestReplyToEndToEnd(BaseTest):
                           recipient="alice@example.com", sequence=1)
         self._assert_call(1, reply_to="jeff@example.com", method="CANCEL",
                           recipient="alice@example.com", sequence=2)
+
+    def test_cancellation_describes_the_event_before_the_change(self, monkeypatch):
+        # Bob is removed, so the text of his email has the old location.
+        self._configure()
+        self._install_smtp(monkeypatch)
+        self.mkcalendar("/calendar.ics/", login="jeff:password")
+        path = "/calendar.ics/event.ics"
+        start = datetime.now() + timedelta(days=2)
+        self.put(path, self._future_event([ALICE, BOB], start), login="jeff:password")
+        self.calls.clear()
+        self.put(path, self._future_event([ALICE], start).replace(
+            "LOCATION:Home", "LOCATION:Office"), check=204, login="jeff:password")
+        messages = {recipients[0]: raw for _, recipients, raw in self.calls}
+        assert "Office" in messages["alice@example.com"]
+        assert "Home" in messages["bob@example.com"]
+        assert "Office" not in messages["bob@example.com"]
+
+    def test_event_is_not_read_again_for_every_attendee(self, monkeypatch):
+        import vobject
+
+        read_one = vobject.readOne
+        reads = []
+        monkeypatch.setattr(vobject, "readOne",
+                            lambda ics: reads.append(ics) or read_one(ics))
+        self._configure()
+        self._install_smtp(monkeypatch)
+        self.mkcalendar("/calendar.ics/", login="jeff:password")
+        start = datetime.now() + timedelta(days=2)
+        counts = []
+        for number in (2, 20):
+            guests = [("Guest", "guest%d@example.com" % i, "")
+                      for i in range(number * 2)]
+            path = "/calendar.ics/event%d.ics" % number
+            self.calls.clear()
+            reads.clear()
+            for attendees, check in ((guests[:number], 201),
+                                     (guests[number:], 204)):
+                self.put(path, self._future_event(attendees, start).replace(
+                    "UID:", "UID:%d-" % number), check=check,
+                    login="jeff:password")
+            assert sorted(recipients for _, recipients, _ in self.calls) == sorted(
+                [email] for _, email, _ in guests[:number] * 2 + guests[number:])
+            counts.append(len(reads))
+        assert counts[0] == counts[1]
 
     def test_reminders_of_the_organizer_are_not_sent(self, monkeypatch):
         from email import message_from_string
@@ -782,7 +828,6 @@ class TestOwnerMapAndRecurrence:
     def test_unsupported_itip_method_raises(self):
         import pytest
 
-        from radicale.hook.email.scheduling import build_itip_ics
         with pytest.raises(ValueError):
             build_itip_ics(_event([ALICE]), "PUBLISH", "alice@example.com")
 
@@ -952,7 +997,7 @@ class TestOwnerReplyToWiring:
         assert hook._owner_reply_to(SimpleNamespace(actor="alice")) is None
 
     def test_unsafe_reply_to_is_contained_before_smtp(self, monkeypatch):
-        from radicale.hook.email.scheduling import PlannedMessage
+        from radicale.hook.email.scheduling import PlannedMessage, itip_builder
 
         config = _email_config(dryrun=False)
         event_text = _event([ALICE, CAROL])
@@ -961,7 +1006,8 @@ class TestOwnerReplyToWiring:
         monkeypatch.setattr(config, "_smtp_send", lambda **kwargs: sends.append(kwargs) or True)
         planned = PlannedMessage("REQUEST", "carol@example.com", "Carol", "created")
         assert not config.send_scheduling_email(
-            planned, event, event_text, reply_to_email="alice@example.com\nBcc:evil@example.com")
+            planned, event, itip_builder(event_text, "REQUEST"),
+            reply_to_email="alice@example.com\nBcc:evil@example.com")
         assert sends == []
 
     def test_scheduling_email_preserves_envelope_and_serialized_headers(self, monkeypatch):
@@ -969,7 +1015,7 @@ class TestOwnerReplyToWiring:
         from email import message_from_string
 
         from radicale.hook.email import _read_event
-        from radicale.hook.email.scheduling import PlannedMessage
+        from radicale.hook.email.scheduling import PlannedMessage, itip_builder
 
         config = _email_config(dryrun=False, security="none", from_email="calendar@example.com")
         event_text = _event([ALICE, CAROL])
@@ -987,7 +1033,8 @@ class TestOwnerReplyToWiring:
         monkeypatch.setattr(smtplib, "SMTP", lambda **kwargs: SMTP())
         planned = PlannedMessage("REQUEST", "carol@example.com", "Carol", "created")
         assert config.send_scheduling_email(
-            planned, event, event_text, reply_to_email="alice@example.com")
+            planned, event, itip_builder(event_text, "REQUEST"),
+            reply_to_email="alice@example.com")
         assert len(calls) == 1
         from_addr, to_addrs, raw = calls[0]
         parsed = message_from_string(raw)

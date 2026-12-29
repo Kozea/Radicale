@@ -40,7 +40,7 @@ from datetime import datetime
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import formatdate
-from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import vobject
 from dateutil.tz import tzutc
@@ -52,9 +52,9 @@ __all__ = [
     "PlannedMessage",
     "ScheduleReply",
     "apply_partstat",
-    "build_itip_ics",
     "build_itip_message",
     "check_ownership",
+    "itip_builder",
     "owner_addresses",
     "parse_owner_map",
     "parse_schedule_reply",
@@ -481,9 +481,13 @@ def _strip_scheduling_params(line) -> None:
         params.pop(key, None)
 
 
-def build_itip_ics(source_ics: str, method: str, recipient_email: str,
-                   sequence: Optional[int] = None) -> str:
-    """Build a per-recipient iTIP calendar object.
+def itip_builder(source_ics: str, method: str,
+                 sequence: Optional[int] = None) -> Callable[[str], str]:
+    """Prepare the iTIP calendar objects for the recipients of an event.
+
+    Returns a function that builds the one for a recipient. The event
+    is read only once: that takes longer the more attendees it has,
+    and each of them gets a message.
 
     ``source_ics`` is the new event for REQUEST and the old event
     for CANCEL (a removed attendee is not in the new event). The
@@ -517,11 +521,10 @@ def build_itip_ics(source_ics: str, method: str, recipient_email: str,
     else:
         calendar.add("method").value = method
     vevents = getattr(calendar, "vevent_list", None) or [calendar.vevent]
-    recipient = recipient_email.strip().lower()
     # vobject serializes DTSTAMP via dateutil's tzutc, not via
     # datetime.timezone.utc (which it cannot guess a TZID for).
     now = datetime.now(tzutc())
-    found_recipient = False
+    attendee_lines: Dict[str, List[Any]] = {}
     for event in vevents:
         # DTSTAMP: time this message is generated.
         dtstamp_lines = _content_lines(event, "dtstamp")
@@ -551,29 +554,23 @@ def build_itip_ics(source_ics: str, method: str, recipient_email: str,
         for line in _content_lines(event, "organizer"):
             _strip_scheduling_params(line)
             line.params.pop("EMAIL", None)
-        # Filter attendees in this VEVENT to the recipient only.
-        attendee_lines = _content_lines(event, "attendee")
-        if not attendee_lines:
-            continue
-        kept = []
-        for line in attendee_lines:
-            if extract_email(line.value) == recipient:
-                _strip_scheduling_params(line)
-                kept.append(line)
-                found_recipient = True
-        if kept:
-            event.contents["attendee"] = kept
-        else:
-            # This VEVENT lists other attendees but not the
-            # recipient: drop its attendee list rather than
-            # leaking it to the recipient.
-            event.contents.pop("attendee", None)
-    if not found_recipient:
-        # The recipient was not an attendee of the source event
-        # (should not happen for a planned message, but never invent
-        # a recipient line with invented parameters).
-        raise ValueError("recipient %r is not an attendee of the event" % recipient_email)
-    return calendar.serialize()
+        for line in _content_lines(event, "attendee"):
+            _strip_scheduling_params(line)
+            attendee_lines.setdefault(
+                extract_email(line.value) or "", []).append(line)
+
+    def build(recipient_email: str) -> str:
+        lines = attendee_lines.get(recipient_email.strip().lower())
+        if not lines:
+            # The recipient was not an attendee of the source event
+            # (should not happen for a planned message, but never invent
+            # a recipient line with invented parameters).
+            raise ValueError("recipient %r is not an attendee of the event" % recipient_email)
+        # The recipient only gets their own lines of the one VEVENT.
+        vevents[0].contents["attendee"] = lines
+        return calendar.serialize()
+
+    return build
 
 
 # The participation statuses RFC 5546 lets a reply report for an
