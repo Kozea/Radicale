@@ -440,6 +440,28 @@ class TestScheduleOutbox(ScheduleOutboxBase):
         self._seed_event()
         self._post("not an ics file", login="bob:password", check=400)
 
+    def test_other_content_type_is_rejected(self):
+        # Another website can make the browser of a signed-in user send
+        # most of these, but not text/calendar.
+        self._configure()
+        self._seed_event()
+        for content_type in [
+                None, "text/plain", "application/x-www-form-urlencoded",
+                "multipart/form-data; boundary=x", "application/json",
+                "text/plain; text/calendar", "text/plain; x=text/calendar"]:
+            self.request("POST", "/.outbox/bob/", _reply([(BOB, "ACCEPTED")]),
+                         check=400, login="bob:password",
+                         content_type=content_type)
+            assert "PARTSTAT" not in self._stored_event()
+
+    def test_content_type_with_parameters(self):
+        self._configure()
+        self._seed_event()
+        self.request("POST", "/.outbox/bob/", _reply([(BOB, "ACCEPTED")]),
+                     check=204, login="bob:password",
+                     content_type="Text/Calendar ;method=REPLY; charset=utf-8")
+        assert "PARTSTAT=ACCEPTED" in self._stored_event()
+
     def test_disabled_outbox_is_not_found(self):
         self._configure(outbox=False)
         self._seed_event()

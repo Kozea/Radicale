@@ -231,6 +231,13 @@ class ApplicationPartPost(ApplicationBase):
                            "denies entirely", user)
             return httputils.NOT_ALLOWED
 
+        # A browser that is signed in here also sends the login along with
+        # a form on another website. A form cannot have this content type.
+        content_type = environ.get("CONTENT_TYPE", "")
+        if content_type.split(";")[0].strip().lower() != "text/calendar":
+            logger.warning("Schedule outbox POST by %r: content type %r is not "
+                           "text/calendar", user, content_type)
+            return httputils.bad_request("Content-type not supported")
         try:
             body = httputils.read_request_body(
                 self.configuration, environ, request_info)

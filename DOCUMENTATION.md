@@ -2780,6 +2780,9 @@ This first step is deliberately small:
 * Only `METHOD:REPLY` messages with exactly one plain `VEVENT` (no
   `RECURRENCE-ID` override) are accepted; anything else gets `400` and
   changes nothing.
+* The `Content-Type` must be `text/calendar`; any other gets `400`.
+  Otherwise, another website could answer in the name of a user whose
+  browser is signed in.
 * The `POST` must be authenticated as the owner of the outbox (anonymous
   gets `401`, another user's outbox `403`). The poster must own at least one
   iTIP address through `itip_owner_map` or `itip_organizer_is_username`, and
