@@ -2516,7 +2516,14 @@ for this to work (<code>pip install radicale[rabbitmq]</code>, or an
 OS-wide installation of the distribution package, e.g.
 <code>python3-pika</code>).</p></li>
 <li><p><code>email</code> <em>(&gt;= 3.5.5)</em><br>
-Send an email notification to event attendees.</p></li>
+Send an email notification to event attendees. Unless
+<code>[auth] type</code> is <code>none</code>, nothing is sent if the
+person who makes the change is not signed in, e.g. with a writable share
+link. Emails are still sent if somebody who is signed in changes or
+deletes such an event later.</p>
+<p>With several server processes (e.g. Gunicorn with
+<code>--workers 8</code>), the emails for two quick changes of an event
+can be sent in the wrong order.</p></li>
 </ul>
 <p>Default: <code>none</code></p>
 </section>
@@ -2549,6 +2556,8 @@ Send an email notification to event attendees.</p></li>
 <h5>smtp_server <a class="headerlink" href="#smtp_server">&para;</a></h5>
 <p><em>(&gt;= 3.5.5)</em></p>
 <p>Address of SMTP server to connect to.</p>
+<p>If the server cannot be reached or does not answer within 60 seconds,
+an error is logged, and no more emails are sent for that request.</p>
 <p>Default: (unset)</p>
 </section>
 <section class="level5" id="smtp_port">
@@ -2625,7 +2634,8 @@ disabled, send one email per attendee email address.</p>
 using iMIP (RFC 6047). With this setting enabled, the email hook sends
 individual <code>REQUEST</code> and <code>CANCEL</code> messages instead
 of legacy event notifications. Each outgoing calendar message contains
-only the recipient's attendee entry.</p>
+only the recipient's attendee entry, and none of the organizer's
+reminders (<code>VALARM</code>).</p>
 <p>New events send invitations to eligible attendees. Adding an attendee
 sends an invitation only to the new attendee when other event details
 are unchanged. Removing an attendee sends a cancellation to the removed
@@ -2654,18 +2664,24 @@ failure.</p>
 expressions to organizer email address templates, used to authorize
 outgoing iTIP messages. Supply a valid JSON object, for example:</p>
 <div class="sourceCode" id="cb56"><pre class="sourceCode ini"><code class="sourceCode ini"><span id="cb56-1"><a aria-hidden="true" href="#cb56-1" tabindex="-1"></a><span class="dt">itip_owner_map </span><span class="ot">=</span><span class="st"> {"alice": "alice@example.com", "bob": "bob@example.com"}</span></span></code></pre></div>
-<p>Patterns are matched case-insensitively against the
-<strong>whole</strong> username (implicit <code>^</code> and
-<code>$</code>, including for alternatives). The first matching rule
-wins; place specific rules before catch-all rules. Replacements use
-<code>{1}</code>, <code>{2}</code>, etc. for capture groups and
-<code>{0}</code> for the whole username, not backslash references.
-Double braces (<code>{{</code> and <code>}}</code>) represent literal
-braces in replacement strings. Invalid regexes or replacement references
-are configuration errors. An expanded value that is not a single email
-address grants no mapped identity and supplies no Reply-To. The same
-rules supply ownership, principal addresses, and, when enabled,
+<p>Patterns are matched against the <strong>whole</strong> username
+(implicit <code>^</code> and <code>$</code>, including for
+alternatives). The first matching rule wins; place specific rules before
+catch-all rules. Replacements use <code>{1}</code>, <code>{2}</code>,
+etc. for capture groups and <code>{0}</code> for the whole username, not
+backslash references. Double braces (<code>{{</code> and
+<code>}}</code>) represent literal braces in replacement strings.
+Invalid regexes or replacement references are configuration errors. An
+expanded value that is not a single email address grants no mapped
+identity and supplies no Reply-To. The same rules supply ownership,
+principal addresses, and, when enabled,
 <code>itip_owner_reply_to</code>.</p>
+<p>Case matters, as <code>alice</code> and <code>Alice</code> are two
+users (before 3.9.5, it was ignored). With <code>lc_username</code>,
+write the names in the patterns in lower case. A pattern that starts
+with <code>(?i)</code> ignores case, but also matches look-alikes such
+as <code>al&inodot;ce</code>. Do not use that if people can choose their
+usernames.</p>
 <p>Examples when the authenticated username still contains its
 domain:</p>
 <div class="sourceCode" id="cb57"><pre class="sourceCode ini"><code class="sourceCode ini"><span id="cb57-1"><a aria-hidden="true" href="#cb57-1" tabindex="-1"></a><span class="co"># Pass all email usernames through</span></span>
@@ -2684,6 +2700,11 @@ domain, append one:</p>
 recover a stripped domain. Broad rules authorize every matching
 authenticated user, so use an allowlist if only selected users should
 send scheduling messages.</p>
+<p>Broad rules can also give two users the same address. With
+<code>{"alice": "a.smith@example.com", "(.+)": "{1}@example.com"}</code>,
+a user <code>a.smith</code> owns Alice's address too, and
+<code>bob</code> and <code>Bob</code> own the same one. Do not use such
+rules if people can choose their usernames.</p>
 <p><strong>Migration:</strong> Plain keys such as <code>alice</code>
 still work. All keys are now regexes: escape metacharacters in existing
 literal usernames, especially dots in email addresses (for example,
@@ -2783,6 +2804,9 @@ event.</p>
 <li>Only <code>METHOD:REPLY</code> messages with exactly one plain
 <code>VEVENT</code> (no <code>RECURRENCE-ID</code> override) are
 accepted; anything else gets <code>400</code> and changes nothing.</li>
+<li>The <code>Content-Type</code> must be <code>text/calendar</code>;
+any other gets <code>400</code>. Otherwise, another website could answer
+in the name of a user whose browser is signed in.</li>
 <li>The <code>POST</code> must be authenticated as the owner of the
 outbox (anonymous gets <code>401</code>, another user's outbox
 <code>403</code>). The poster must own at least one iTIP address through
@@ -2814,6 +2838,8 @@ attendee.</li>
 <li>The <code>ORGANIZER</code> address must belong to a local principal.
 Replies for organizers on other servers are refused (<code>404</code>),
 never relayed, so no SMTP is involved.</li>
+<li>That principal must also organize the stored event. A reply to an
+event they only attend is refused (<code>404</code>).</li>
 <li>The write takes the organizer's storage lock and goes through the
 normal item-upload path, so ETags, sync tokens, webhooks and the
 <code>[storage] hook</code> behave as for a <code>PUT</code>. The email
@@ -2886,9 +2912,9 @@ emails invitations to its own users too, so the program can also record
 their replies.</p>
 <p>Such an account can only change the <code>PARTSTAT</code> of somebody
 who is already on the event, and needs no rights on the organizer's
-calendar. It can do that in the calendars of every local user with an
-iTIP address, though, even for events they only attend, and Radicale
-cannot tell who sent an email. The program must therefore:</p>
+calendar. It can do that for every event organized by a local user with
+an iTIP address, though, and Radicale cannot tell who sent an email. The
+program must therefore:</p>
 <ul>
 <li>only use a <code>METHOD:REPLY</code> with one <code>VEVENT</code>,
 one <code>ATTENDEE</code> line and no <code>RECURRENCE-ID</code>. An
