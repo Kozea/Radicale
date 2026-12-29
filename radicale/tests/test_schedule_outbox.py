@@ -119,6 +119,26 @@ class TestParseScheduleReply:
         for rest in (_reply([(BOB, "DECLINED")]), "Sent from my phone\n"):
             assert parse_schedule_reply(reply + rest) is None
 
+    def test_times_are_not_converted(self, monkeypatch):
+        # vobject would expand these rules up to the time of the event.
+        used = []
+        monkeypatch.setattr(
+            vobject.icalendar.TimezoneComponent, "registerTzinfo",
+            classmethod(lambda cls, tzinfo: used.append(tzinfo)))
+        parts = "".join(
+            "BEGIN:%s\nDTSTART:19700101T000000\nTZOFFSETFROM:+0100\n"
+            "TZOFFSETTO:+0100\nRRULE:FREQ=SECONDLY\nEND:%s\n" % (kind, kind)
+            for kind in ("STANDARD", "DAYLIGHT"))
+        body = _reply([(BOB, "ACCEPTED")]).replace(
+            "BEGIN:VEVENT", "BEGIN:VTIMEZONE\nTZID:X\n%sEND:VTIMEZONE\n"
+            "BEGIN:VEVENT" % parts).replace(
+            "DTSTART:20261113T200000Z", "DTSTART;TZID=X:20261113T200000")
+        assert "DTSTART;TZID=X:" in body
+        reply = parse_schedule_reply(body)
+        assert reply is not None
+        assert reply.attendees == {BOB: "ACCEPTED"}
+        assert not used
+
     def test_missing_organizer_or_uid_is_rejected(self):
         body = _reply([(BOB, "ACCEPTED")]).replace(
             "ORGANIZER:mailto:%s\n" % JEFF, "")
