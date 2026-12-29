@@ -31,6 +31,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import vobject
 
+from radicale.auth import caused_by_timeout
 from radicale.hook import (BaseHook, HookNotificationItem,
                            HookNotificationItemTypes)
 from radicale.hook.email.scheduling import (PlannedMessage, build_itip_message,
@@ -145,6 +146,9 @@ This is an automated message. Please do not reply.""",
         }
     }
 }
+
+# Seconds to wait for the connection, and for each answer of the SMTP server
+SMTP_TIMEOUT: float = 60
 
 MESSAGE_TEMPLATE_VARIABLES = [
     "organizer_name",
@@ -987,24 +991,24 @@ class EmailConfig:
         """Send an already-built MIME message via the configured SMTP server.
 
         Return False if the server does not take this message. Raise
-        OSError if it cannot be reached: the same would happen to the
-        next message.
+        OSError if it cannot be reached or does not answer in time: the
+        same would happen to the next message.
         """
         try:
             if self.security == SMTP_SECURITY_TYPE_ENUM.EMPTY:
                 logger.warning("SMTP security type is empty, raising ValueError.")
                 raise ValueError("SMTP security type cannot be empty. Please specify a valid security type.")
             elif self.security == SMTP_SECURITY_TYPE_ENUM.NONE:
-                server = smtplib.SMTP(host=self.host, port=self.port)
+                server = smtplib.SMTP(host=self.host, port=self.port, timeout=SMTP_TIMEOUT)
             elif self.security == SMTP_SECURITY_TYPE_ENUM.STARTTLS:
                 context = self._build_context()
-                server = smtplib.SMTP(host=self.host, port=self.port)
+                server = smtplib.SMTP(host=self.host, port=self.port, timeout=SMTP_TIMEOUT)
                 server.ehlo()  # Identify self to server
                 server.starttls(context=context)  # Start TLS connection
                 server.ehlo()  # Identify again after starting TLS
             elif self.security == SMTP_SECURITY_TYPE_ENUM.TLS:
                 context = self._build_context()
-                server = smtplib.SMTP_SSL(host=self.host, port=self.port, context=context)
+                server = smtplib.SMTP_SSL(host=self.host, port=self.port, timeout=SMTP_TIMEOUT, context=context)
 
             if self.username and self.password:
                 logger.debug("Logging in to SMTP server with username: %s", self.username)
@@ -1015,6 +1019,8 @@ class EmailConfig:
             logger.debug("Email sent successfully to %s", to_addresses)
             server.quit()
         except (smtplib.SMTPException, UnicodeError) as e:
+            if caused_by_timeout(e):
+                raise
             # UnicodeError: smtplib cannot send to an address with an umlaut
             logger.error("SMTP error occurred: %s", e)
             return False

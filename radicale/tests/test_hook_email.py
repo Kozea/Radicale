@@ -368,9 +368,10 @@ permissions: RrWw""")
             created = []
             messages = []
 
-            def __init__(self, host=None, port=None, context=None, **kwargs):
+            def __init__(self, host=None, port=None, context=None, timeout=None):
                 self.host = host
                 self.port = port
+                self.timeout = timeout
                 self.context = context
                 self.starttls_context = None
                 FakeSMTP.created.append(self)
@@ -553,6 +554,23 @@ permissions: RrWw""")
         # Nothing uses this port any more, so the connection is refused.
         self._put_with_smtp_server(port, caplog)
 
+    def test_smtp_server_that_does_not_answer(self, monkeypatch, caplog) -> None:
+        import smtplib
+
+        timeouts = []
+
+        class SMTP(smtplib.SMTP):
+            def __init__(self, timeout=None, **kwargs):
+                timeouts.append(timeout)
+                # The test does not wait that long.
+                super().__init__(timeout=0.2, **kwargs)
+
+        monkeypatch.setattr(smtplib, "SMTP", SMTP)
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            self._put_with_smtp_server(server.getsockname()[1], caplog)
+        # It only tried once, and not for every attendee and event.
+        assert timeouts == [60]
+
     def test_failure_for_one_attendee_does_not_affect_others(self, monkeypatch) -> None:
         import smtplib
 
@@ -610,6 +628,8 @@ permissions: RrWw""")
                         contexts.append(client.context)
                 assert contexts
                 assert all(context.verify_mode == verify for context in contexts)
+                # Every type of connection has the time limit.
+                assert {client.timeout for client in fake.created} == {60}
 
     def test_storage_is_not_locked_while_sending(self, monkeypatch) -> None:
         fake = self._install_fake_smtp(monkeypatch)

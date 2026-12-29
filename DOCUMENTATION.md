@@ -2528,8 +2528,8 @@ _(>= 3.5.5)_
 
 Address of SMTP server to connect to.
 
-If the server cannot be reached, an error is logged, and no more emails are sent
-for that request.
+If the server cannot be reached or does not answer within 60 seconds, an error
+is logged, and no more emails are sent for that request.
 
 Default: (unset)
 
