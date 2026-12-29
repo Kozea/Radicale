@@ -23,6 +23,7 @@ import json
 import logging
 import os
 import re
+import threading
 from datetime import datetime, timedelta
 from email import message_from_string
 from email.header import decode_header, make_header
@@ -561,6 +562,56 @@ permissions: RrWw""")
                         contexts.append(client.context)
                 assert contexts
                 assert all(context.verify_mode == verify for context in contexts)
+
+    def test_storage_is_not_locked_while_sending(self, monkeypatch) -> None:
+        fake = self._install_fake_smtp(monkeypatch)
+        send = fake.sendmail
+        locks = []
+
+        def sendmail(self_, *args, **kwargs):
+            locks.append(cast(Any, self.application._storage)._lock.locked)
+            return send(self_, *args, **kwargs)
+
+        monkeypatch.setattr(fake, "sendmail", sendmail)
+        self._email_hook()
+        self.mkcalendar("/calendar.ics/")
+        self.put("/calendar.ics/event1.ics", self._future_event())
+        assert locks == ["", ""]
+
+    def test_order_of_emails_for_two_quick_changes(self, monkeypatch) -> None:
+        fake = self._install_fake_smtp(monkeypatch)
+        send = fake.sendmail
+        deletion = threading.Thread(target=self.delete, args=["/jane/calendar.ics/"])
+        other = threading.Thread(target=self.put, args=[
+            "/bob/calendar.ics/event1.ics", self._future_event("Bob")])
+
+        def sendmail(self_, *args, **kwargs):
+            if deletion.ident is None:
+                # While the first email is sent, Jane deletes the calendar
+                # with the event, and Bob adds an event to another calendar.
+                deletion.start()
+                other.start()
+                other.join(10)
+                deletion.join(0.2)
+            return send(self_, *args, **kwargs)
+
+        monkeypatch.setattr(fake, "sendmail", sendmail)
+        self._email_hook()
+        self.configure({"hook": {
+            "new_or_added_to_event_subject": "$event_title added",
+            "deleted_or_removed_from_event_subject": "$event_title deleted"}})
+        for user in ("jane", "bob"):
+            self.mkcol("/%s/" % user)
+            self.mkcalendar("/%s/calendar.ics/" % user)
+        self.put("/jane/calendar.ics/event1.ics", self._future_event("Jane"))
+        deletion.join(10)
+        other.join(10)
+        # Every event has two attendees. The emails of Bob do not wait for
+        # those of Jane, but the deletion of the calendar does.
+        assert [message_from_string(message)["Subject"]
+                for _, _, message in fake.messages] == [
+            "Bob added", "Bob added", "Jane added", "Jane added",
+            "Jane deleted", "Jane deleted"]
 
     def test_event_update_uses_updated_template(self, monkeypatch) -> None:
         fake = self._install_fake_smtp(monkeypatch)

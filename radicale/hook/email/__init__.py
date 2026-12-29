@@ -1039,6 +1039,9 @@ def _read_event(vobject_data: str) -> EmailEvent:
 
 
 class Hook(BaseHook):
+
+    notify_unlocked = True
+
     def __init__(self, configuration):
         super().__init__(configuration)
         smtp_password = self.configuration.get("hook", "smtp_password")

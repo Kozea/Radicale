@@ -297,8 +297,9 @@ class ApplicationPartPost(ApplicationBase):
                            "reply is owned by the poster", user)
             return httputils.NOT_ALLOWED
 
-        with self._storage.acquire_lock(
-                "w", organizer_user, path="/%s/" % organizer_user,
+        organizer_path = "/%s/" % organizer_user
+        with self._hook_notifier(organizer_path) as notify, self._storage.acquire_lock(
+                "w", organizer_user, path=organizer_path,
                 request="POST", actor=user):
             collection, href, old_content = self._find_event_by_uid(
                 organizer_user, reply.uid)
@@ -355,7 +356,7 @@ class ApplicationPartPost(ApplicationBase):
                     new_content=new_item.serialize(),
                     actor=user,
                 )
-                self._hook.notify(hook_notification_item)
+                notify(hook_notification_item)
 
         logger.info("Schedule outbox POST by %r: PARTSTAT of %s applied to "
                     "event %r of %r", user,

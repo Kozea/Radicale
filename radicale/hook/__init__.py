@@ -43,6 +43,14 @@ def load(configuration):
 
 
 class BaseHook:
+
+    # Whether notify() is called after the storage lock was released. Set it
+    # in a hook that can take long, so that other requests do not have to
+    # wait. Only the next change for the same owner (the first part of the
+    # path) still waits, to keep the order. For different owners, several
+    # threads can call notify() at the same time.
+    notify_unlocked: bool = False
+
     def __init__(self, configuration):
         """Initialize BaseHook.
 

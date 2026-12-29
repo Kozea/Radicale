@@ -2484,6 +2484,9 @@ Available types are:
   e.g. with a writable share link. Emails are still sent if somebody who is
   signed in changes or deletes such an event later.
 
+  With several server processes (e.g. Gunicorn with `--workers 8`), the emails
+  for two quick changes of an event can be sent in the wrong order.
+
 Default: `none`
 
 ##### dryrun

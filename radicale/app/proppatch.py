@@ -239,7 +239,7 @@ class ApplicationPartProppatch(ApplicationBase):
             request_info["status"] = client.MULTI_STATUS
             return client.MULTI_STATUS, headers, self._xml_response(xml_answer, request_info), xmlutils.pretty_xml(xml_content)
 
-        with self._storage.acquire_lock("w", user, path=path, request="PROPPATCH", actor=actor):
+        with self._hook_notifier(path) as notify, self._storage.acquire_lock("w", user, path=path, request="PROPPATCH", actor=actor):
             item = next(iter(self._storage.discover(path)), None)
             if not item:
                 return httputils.NOT_FOUND
@@ -280,7 +280,7 @@ class ApplicationPartProppatch(ApplicationBase):
                             new_content=content,
                             actor=actor,
                         )
-                        self._hook.notify(hook_notification_item)
+                        notify(hook_notification_item)
             except ValueError as e:
                 # return better matching HTTP result in case errno is provided and catched
                 errno_match = re.search("\\[Errno ([0-9]+)\\]", str(e))

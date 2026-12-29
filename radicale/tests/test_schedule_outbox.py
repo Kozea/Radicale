@@ -21,6 +21,7 @@ the relay accounts of ``[hook] itip_outbox_relay_users``.
 
 import logging
 import os
+from types import SimpleNamespace
 from typing import Dict, List, Optional
 
 import pytest
@@ -549,6 +550,18 @@ class TestScheduleOutbox(ScheduleOutboxBase):
         # be planned for any recipient.
         assert [m for m in caplog.messages
                 if "DRY-RUN send_scheduling_email / to_addresses" in m] == []
+
+    @pytest.mark.parametrize("unlocked", [False, True])
+    def test_hook_is_notified_like_for_a_put(self, unlocked):
+        self._configure()
+        self._seed_event()
+        lock = self.application._storage._lock
+        notified = []
+        self.application._hook = SimpleNamespace(
+            enabled=True, notify_unlocked=unlocked, notify=lambda item:
+            notified.append((item.type, item.actor, lock.locked)))
+        self._post(_reply([(BOB, "ACCEPTED")]), login="bob:password")
+        assert notified == [("upsert", "bob", "" if unlocked else "w")]
 
     def test_organizer_answered_their_own_event(self):
         # Jeff replies for himself is odd but harmless: he owns an

@@ -22,6 +22,8 @@ import socket
 import wsgiref.util
 from io import BytesIO
 
+import pytest
+
 from radicale.log import logger
 from radicale.tests import BaseTest
 
@@ -235,6 +237,31 @@ class TestCollectionUpload(BaseTest):
     def setup_method(self):
         super().setup_method()
         Hook.events = []
+
+    @pytest.mark.parametrize("unlocked", [None, False, True])
+    def test_storage_is_only_unlocked_for_a_hook_that_wants_it(
+            self, monkeypatch, unlocked):
+        """A hook is notified while the storage is locked, unless it has
+        ``notify_unlocked`` set. In both cases, the request waits for it.
+        """
+        notified = []
+        monkeypatch.setattr(Hook, "notify", lambda _self, item: notified.append(
+            (item.type, self.application._storage._lock.locked)))
+        if unlocked is not None:
+            monkeypatch.setattr(Hook, "notify_unlocked", unlocked, raising=False)
+        lock = "" if unlocked else "w"
+        _grant_level(self, "RrWw")
+        self.put("/team.ics/", _calendar("one", "One"))
+        assert notified == [("upsert", lock)]
+        self.put("/team.ics/two.ics", _calendar("two", "Two"))
+        assert notified[1:] == [("upsert", lock)]
+        self.proppatch("/team.ics/", PROPPATCH_NAME % "Team")
+        assert notified[2:] == [("cpatch", lock)]
+        self.delete("/team.ics/two.ics")
+        assert notified[3:] == [("delete", lock)]
+        self.put("/team.ics/two.ics", _calendar("two", "Two"))
+        self.delete("/team.ics/")
+        assert notified[5:] == [("delete", lock)] * 2
 
     def test_collection_upload_notifies_each_new_event(self):
         """Uploading a calendar tells the hook about each event as new.
