@@ -725,7 +725,9 @@ class MessageTemplate:
             "event_end_time": event.event.datetime_end.time_string() if event.event.datetime_end else "No End Time",
             "event_location": event.event.location or "No Location Specified",
         }
-        return self._populate_template(template=self.subject, context=context)
+        # e.g. the title can contain line breaks, but a subject cannot
+        return " ".join(self._populate_template(
+            template=self.subject, context=context).splitlines())
 
 
 class EmailConfig:

@@ -492,6 +492,19 @@ permissions: RrWw""")
             message_from_string(message)["Subject"])))
         assert subject == "Afegit: Reunió"
 
+    def test_subject_with_line_breaks(self, monkeypatch) -> None:
+        fake = self._install_fake_smtp(monkeypatch)
+        self._email_hook()
+        self.configure({"hook": {"new_or_added_to_event_subject": "Added: $event_title"}})
+        self.mkcalendar("/calendar.ics/")
+        self.put("/calendar.ics/event1.ics",
+                 self._future_event("One\\nTwo\\n\\nBcc: x@example.com"))
+        assert fake.messages
+        for _sender, _recipients, message in fake.messages:
+            parsed = message_from_string(message)
+            assert parsed["Subject"] == "Added: One Two  Bcc: x@example.com"
+            assert "Bcc" not in parsed
+
     def test_smtp_exception_returns_false(self, monkeypatch) -> None:
         self._install_fake_smtp(monkeypatch, boom=True)
         self._email_hook()
