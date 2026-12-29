@@ -27,6 +27,7 @@
 * Fix: login and sync no longer fail with `500` if a client or proxy sends an unknown or malformed charset in the `Content-Type` header. Radicale now ignores that charset and uses the configured one or a fallback
 * Fix: a `REPORT` that asks for an item by a name too long for the file system answers `404` for that item. It failed with `500` for all items
 * Fix: `[hook] itip_enabled`: an event with a component named like a property (e.g. `BEGIN:LOCATION`) no longer fails a `PUT` or `DELETE` with `500`
+* Fix: `[hook] type = email`: the reminders (`VALARM`) of an event are no longer sent to the attendees. The event attached to an email contained them, with their text and the address of an email reminder
 
 ## 3.9.4
 * Add: GitHub Actions dependency audit on pushes to master and a daily schedule

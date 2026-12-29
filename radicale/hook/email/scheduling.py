@@ -58,6 +58,7 @@ __all__ = [
     "owner_addresses",
     "parse_owner_map",
     "parse_schedule_reply",
+    "remove_alarms",
     "resolve_owner_identities",
     "username_email",
     "extract_email",
@@ -449,6 +450,17 @@ def plan_messages(old_ics: Optional[str], new_ics: Optional[str],
     return planned
 
 
+def remove_alarms(calendar) -> bool:
+    """Remove the reminders of the organizer, in place.
+
+    They are not meant for the attendees, and can contain a text and
+    an email address. Returns whether there were any.
+    """
+    alarms = [component.contents.pop("valarm", None)
+              for component in calendar.components()]
+    return any(alarms)
+
+
 def _strip_scheduling_params(line) -> None:
     """Remove CalDAV server directives from a property line, in place."""
     params = getattr(line, "params", None)
@@ -467,7 +479,7 @@ def build_itip_ics(source_ics: str, method: str, recipient_email: str,
     result has METHOD set, the organizer preserved, and exactly
     one ATTENDEE (the recipient). ``SCHEDULE-AGENT`` and
     ``SCHEDULE-FORCE-SEND`` are stripped from ORGANIZER and
-    ATTENDEE lines.
+    ATTENDEE lines, and the organizer's alarms are removed.
 
     A multi-VEVENT source raises ValueError, matching the
     planner's rejection; the builder enforces the restriction
@@ -486,6 +498,7 @@ def build_itip_ics(source_ics: str, method: str, recipient_email: str,
     if _vevent_count(source_ics) > 1:
         raise ValueError("multi-VEVENT calendar objects are rejected")
     calendar = vobject.readOne(source_ics)
+    remove_alarms(calendar)
     # vobject stores METHOD as a top-level property of VCALENDAR.
     if "method" in calendar.contents:
         calendar.contents["method"][0].value = method

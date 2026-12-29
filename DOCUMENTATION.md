@@ -2608,7 +2608,8 @@ Default: `False`
 Enable optional iTIP (RFC 5546) scheduling messages sent by email using iMIP
 (RFC 6047). With this setting enabled, the email hook sends individual
 `REQUEST` and `CANCEL` messages instead of legacy event notifications.
-Each outgoing calendar message contains only the recipient's attendee entry.
+Each outgoing calendar message contains only the recipient's attendee entry,
+and none of the organizer's reminders (`VALARM`).
 
 New events send invitations to eligible attendees. Adding an attendee sends
 an invitation only to the new attendee when other event details are unchanged.

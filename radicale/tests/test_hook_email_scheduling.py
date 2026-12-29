@@ -494,6 +494,37 @@ class TestReplyToEndToEnd(BaseTest):
         self._assert_call(1, reply_to="jeff@example.com", method="CANCEL",
                           recipient="alice@example.com", sequence=2)
 
+    def test_reminders_of_the_organizer_are_not_sent(self, monkeypatch):
+        from email import message_from_string
+
+        alarm = ("BEGIN:VALARM\nACTION:EMAIL\nTRIGGER:-PT1H\n"
+                 "SUMMARY:Buy a present\nDESCRIPTION:For Alice\n"
+                 "ATTENDEE:mailto:jeff@private.example\nEND:VALARM\n")
+        for itip in (True, False):
+            self.calls = []
+            self._configure(itip=itip)
+            self._install_smtp(monkeypatch)
+            self.mkcalendar("/alarm-%s.ics/" % itip, login="jeff:password")
+            path = "/alarm-%s.ics/event.ics" % itip
+            event = self._future_event(
+                [ALICE], datetime.now() + timedelta(days=2)).replace(
+                "END:VEVENT", alarm * 2 + "END:VEVENT")
+            self.put(path, event, login="jeff:password")
+            assert self.get(path, login="jeff:password")[1].count(
+                "BEGIN:VALARM") == 2
+            self.delete(path, login="jeff:password")
+            attachments = [
+                part.get_payload(decode=True).decode()
+                for _, _, raw in self.calls
+                for part in message_from_string(raw).walk()
+                if part.get_filename() == "event.ics"]
+            # The legacy email for a deleted event has no attachment.
+            assert len(attachments) == (2 if itip else 1)
+            for attachment in attachments:
+                assert "SUMMARY:Pizza Party" in attachment
+                assert "VALARM" not in attachment
+                assert "jeff@private.example" not in attachment
+
     def test_sequential_actors_do_not_leak_reply_address(self, monkeypatch):
         self._configure(owner_map='{"jeff": "jeff@example.com", "bob": "bob@example.com", "unmapped": "unused@example.com"}',
                         username=True)

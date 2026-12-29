@@ -40,6 +40,7 @@ from radicale.hook.email.scheduling import (PlannedMessage, build_itip_ics,
                                             check_ownership,
                                             mapped_owner_email, parse_event,
                                             parse_owner_map, plan_messages,
+                                            remove_alarms,
                                             resolve_owner_identities)
 from radicale.log import logger
 
@@ -1034,6 +1035,8 @@ def _read_event(vobject_data: str) -> EmailEvent:
     Read the vobject item from the provided string and create an EmailEvent.
     """
     v_cal: vobject.base.Component = vobject.readOne(vobject_data)
+    if remove_alarms(v_cal):
+        vobject_data = v_cal.serialize()
     cal: Calendar = Calendar(vobject_item=v_cal)
     event: Union[Event, None] = cal.event
 
