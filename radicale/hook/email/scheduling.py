@@ -78,8 +78,9 @@ def extract_email(value: Optional[str]) -> Optional[str]:
 
 
 def _content_lines(component, name: str):
-    lines = component.contents.get(name.lower(), [])
-    return lines if isinstance(lines, (list, tuple)) else [lines]
+    """All lines of a property, without components of the same name."""
+    return [line for line in component.contents.get(name.lower(), [])
+            if isinstance(line, vobject.base.ContentLine)]
 
 
 def _first_value(component, name: str):

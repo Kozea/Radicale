@@ -477,6 +477,23 @@ class TestReplyToEndToEnd(BaseTest):
             assert sender == "calendar@example.com"
             assert recipients == ["alice@example.com"]
 
+    def test_components_named_like_properties_are_ignored(self, monkeypatch):
+        components = "".join("BEGIN:%s\nX-A:1\nEND:%s\n" % (name, name)
+                             for name in ("ATTENDEE", "DESCRIPTION", "STATUS"))
+        self._configure()
+        self._install_smtp(monkeypatch)
+        self.mkcalendar("/calendar.ics/", login="jeff:password")
+        event = self._future_event([ALICE], datetime.now() + timedelta(days=2))
+        self.put("/calendar.ics/event.ics",
+                 event.replace("SUMMARY:", components + "SUMMARY:"),
+                 login="jeff:password")
+        self.delete("/calendar.ics/event.ics", login="jeff:password")
+        assert len(self.calls) == 2
+        self._assert_call(0, reply_to="jeff@example.com", method="REQUEST",
+                          recipient="alice@example.com", sequence=1)
+        self._assert_call(1, reply_to="jeff@example.com", method="CANCEL",
+                          recipient="alice@example.com", sequence=2)
+
     def test_sequential_actors_do_not_leak_reply_address(self, monkeypatch):
         self._configure(owner_map='{"jeff": "jeff@example.com", "bob": "bob@example.com", "unmapped": "unused@example.com"}',
                         username=True)

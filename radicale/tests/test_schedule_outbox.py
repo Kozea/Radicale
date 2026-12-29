@@ -113,6 +113,20 @@ class TestParseScheduleReply:
             "DTSTART:20261114T200000Z\nEND:VEVENT" % UID)
         assert parse_schedule_reply(body) is None
 
+    def test_component_named_like_a_property_is_ignored(self):
+        # It changes nothing next to the property, and is no replacement
+        # for a missing one.
+        body = _reply([(BOB, "ACCEPTED")])
+        for name in ("METHOD", "UID", "ORGANIZER", "ATTENDEE"):
+            component = "BEGIN:%s\nX-A:1\nEND:%s\n" % (name, name)
+            without = "\n".join(line for line in body.split("\n")
+                                if not line.startswith(name))
+            for message, expected in [
+                    (body, parse_schedule_reply(body)), (without, None)]:
+                assert parse_schedule_reply(message.replace(
+                    "BEGIN:VEVENT\n",
+                    component + "BEGIN:VEVENT\n" + component)) == expected
+
     def test_anything_after_the_calendar_is_rejected(self):
         reply = _reply([(BOB, "ACCEPTED")])
         assert parse_schedule_reply(reply + "\n\n") is not None
@@ -412,6 +426,16 @@ class TestScheduleOutbox(ScheduleOutboxBase):
         self._seed_event()
         self._post(_reply([(BOB, "ACCEPTED")], uid="not-in-any-calendar"),
                    login="bob:password", check=404)
+
+    def test_event_with_a_component_named_like_a_property(self):
+        self._configure()
+        self.mkcalendar("/jeff/calendar.ics/", login="jeff:password")
+        self.put("/jeff/calendar.ics/event1.ics",
+                 _organizer_event().replace(
+                     "SUMMARY:", "BEGIN:ATTENDEE\nX-A:1\nEND:ATTENDEE\nSUMMARY:"),
+                 login="jeff:password")
+        self._post(_reply([(BOB, "ACCEPTED")]), login="bob:password")
+        assert "PARTSTAT=ACCEPTED" in self._stored_event()
 
     def test_attendee_not_on_the_event_is_rejected(self):
         self._configure()
