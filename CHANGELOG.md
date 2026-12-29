@@ -39,6 +39,7 @@
 * Fix: `[hook] type = email`: problems with the mail server are logged and no longer fail the request after the change was stored. If the server could not be reached, a `PUT` or `DELETE` got `500`, and an address with e.g. an umlaut failed a `PUT` with `400`
 * Fix: `[hook] type = email`: Radicale waits at most 60 seconds for each answer of the mail server. If it never answered, the request waited forever
 * Change: `[hook] itip_owner_map`: a pattern has to match the username exactly. The case and spaces around the name were ignored, so that a rule for `alice` also gave her address to other users, like `Alice` or `alıce`. If a pattern has another case than the username, correct it or start it with `(?i)`
+* Fix: a `REPORT` with a `comp-filter` on `VALARM` that is empty or has `is-not-defined` checks whether the event or todo has an alarm. The first matches if any recurrence has one, the second if any has none. Before, the first never matched and the second always did
 
 ## 3.9.4
 * Add: GitHub Actions dependency audit on pushes to master and a daily schedule

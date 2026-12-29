@@ -3575,6 +3575,28 @@ END:VCALENDAR
         assert not self._test_filter_valarm(
             4, '<C:prop-filter name="SUMMARY"/>')
 
+    def test_comp_filter_valarm_defined(self) -> None:
+        """Report request with comp-filter on whether there is a VALARM."""
+        for kind, item, component, name, defined, not_defined in (
+                ("valarm", 1, "VEVENT", "VALARM", True, False),
+                # an overwritten recurrence has no alarm
+                ("valarm", 5, "VEVENT", "VALARM", True, True),
+                ("event", 1, "VEVENT", "VALARM", False, True),
+                ("valarm", 6, "VTODO", "VALARM", True, False),
+                ("todo", 1, "VTODO", "VALARM", False, True),
+                # a property, not a component
+                ("valarm", 1, "VEVENT", "SUMMARY", False, True)):
+            for inner, expected in (
+                    ("", defined), ("<C:is-not-defined/>", not_defined)):
+                answer = self._test_filter(["""\
+<C:comp-filter name="VCALENDAR">
+    <C:comp-filter name="%s">
+        <C:comp-filter name="%s">%s</C:comp-filter>
+    </C:comp-filter>
+</C:comp-filter>""" % (component, name, inner)], kind, items=[item])
+                assert ("/calendar.ics/%s%d.ics" % (kind, item) in answer
+                        ) is expected, (kind, item, name, inner)
+
     def test_time_range_filter_todos_completed(self) -> None:
         answer = self._test_filter(["""\
 <C:comp-filter name="VCALENDAR">
