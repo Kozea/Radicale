@@ -2104,6 +2104,21 @@ Notes:
 * conversion is done on access
 * bulk conversion can be done offline using the storage verification option `radicale --verify-storage`
 
+##### cache_sync_token
+
+_(>= 3.9.5)_
+
+Remember the sync token of a collection instead of deriving it on every request (improves speed)
+
+Deriving it walks every item of the collection, with a file operation or two per item, and a client asks for the token on every page load - a webmail that lists the calendars of an account asks four times at once.
+
+Default: `False`
+
+Notes:
+* turn it on only after checking the mtime precision of the used filesystem
+* the remembered token is dropped by every write
+* a change made behind Radicale's back is noticed through the modification time of the collection folder, so the cache is only used when that time is kept apart finely enough; this is measured at startup, and the cache is turned off when it is not
+
 ##### filesystem_fsync
 
 Sync file system after each write

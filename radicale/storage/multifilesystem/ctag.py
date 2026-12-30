@@ -29,6 +29,10 @@ Items added or removed behind Radicale's back are noticed through the
 collection directory's modification time.  The content of an item file
 changed in place is not noticed; write through the server, as its own tools
 do, so that the name is dropped where it has to be.
+
+The cache can be turned off with ``[storage] cache_sync_token``, and is not
+used at all when the collection directory does not keep its mtimes apart
+finitely enough for the check above to mean anything (measured at startup).
 """
 
 import os
@@ -60,6 +64,8 @@ class CollectionPartCtag(CollectionBase):
 
     def _stored_token_name(self) -> Optional[str]:
         """The remembered token name, or None if there is none to trust."""
+        if not self._storage._cache_sync_token:
+            return None
         try:
             with open(self._ctag_path, encoding="ascii") as f:
                 token_name, mtime_ns = f.read().split()
@@ -82,6 +88,8 @@ class CollectionPartCtag(CollectionBase):
 
     def _store_token_name(self, token_name: str) -> None:
         """Remember ``token_name``; failing to is not an error."""
+        if not self._storage._cache_sync_token:
+            return
         try:
             mtime_ns = os.stat(self._filesystem_path).st_mtime_ns
             folder = os.path.dirname(self._ctag_path)

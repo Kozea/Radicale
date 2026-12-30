@@ -649,6 +649,10 @@ DEFAULT_CONFIG_SCHEMA: types.CONFIG_SCHEMA = OrderedDict([
             "value": "False",
             "help": "use mtime and file size instead of SHA256 for 'item' cache (improves speed)",
             "type": bool}),
+        ("cache_sync_token", {
+            "value": "False",
+            "help": "remember the sync token of a collection instead of deriving it on every request (improves speed; only used when the filesystem keeps collection mtimes apart, see the startup check)",
+            "type": bool}),
         ("folder_umask", {
             "value": "",
             "help": "umask for folder creation (empty: system default)",

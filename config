@@ -326,6 +326,10 @@ type = none
 # Note: conversion is done on access, bulk conversion can be done offline using storage verification option: radicale --verify-storage
 #use_mtime_and_size_for_item_cache = False
 
+# Remember the sync token of a collection instead of deriving it on every request (improves speed)
+# Note: only used when the collection folder keeps its mtimes apart finitely enough, which is checked at startup
+#cache_sync_token = False
+
 # Sync file system after each write
 #filesystem_fsync = True
 

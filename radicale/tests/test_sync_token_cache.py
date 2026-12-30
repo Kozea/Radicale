@@ -28,16 +28,20 @@ import threading
 from radicale import config
 from radicale import item as radicale_item
 from radicale import storage
+from radicale.storage import multifilesystem
 
 
-def _storage(folder):
+def _storage(folder, storage_options=None):
+    """A storage with the cache on, since it is off by default."""
     configuration = config.load()
-    configuration.update({
-        "storage": {
-            "filesystem_folder": str(folder),
-            "filesystem_fsync": False,
-        },
-    }, "test", privileged=True)
+    options = {
+        "filesystem_folder": str(folder),
+        "filesystem_fsync": False,
+        "cache_sync_token": True,
+    }
+    if storage_options:
+        options.update(storage_options)
+    configuration.update({"storage": options}, "test", privileged=True)
     return storage.load(configuration)
 
 
@@ -161,4 +165,62 @@ def test_metadata_write_drops_the_remembered_token(tmp_path):
         collection.sync_token()
     with storage_.acquire_lock("w"):
         collection.set_meta({"tag": "VCALENDAR", "D:displayname": "Renamed"})
+    assert not os.path.exists(_ctag_path(collection))
+
+
+def test_the_cache_can_be_turned_off(tmp_path):
+    """The option turns the remembering off; the token is still correct."""
+    storage_ = _storage(tmp_path, {"cache_sync_token": False})
+    assert storage_._cache_sync_token is False
+    collection = _calendar(storage_)
+    with storage_.acquire_lock("w"):
+        token = collection.sync_token()
+        assert collection.sync(token) == (token, ())
+    assert not os.path.exists(_ctag_path(collection))
+
+
+def test_the_cache_is_off_by_default(tmp_path):
+    """Nothing is remembered unless it is asked for."""
+    configuration = config.load()
+    configuration.update({
+        "storage": {
+            "filesystem_folder": str(tmp_path),
+            "filesystem_fsync": False,
+        },
+    }, "test", privileged=True)
+    storage_ = storage.load(configuration)
+    assert storage_._cache_sync_token is False
+    collection = _calendar(storage_)
+    with storage_.acquire_lock("w"):
+        assert collection.sync_token().startswith(
+            "http://radicale.org/ns/sync/")
+    assert not os.path.exists(_ctag_path(collection))
+
+
+def test_the_cache_is_off_when_the_mtime_resolution_is_coarse(tmp_path,
+                                                              monkeypatch):
+    """A coarse mtime makes the check meaningless, so nothing is remembered."""
+    monkeypatch.setattr(multifilesystem.Storage, "_analyse_mtime",
+                        lambda self: (10000000, 10, "ms"))
+    storage_ = _storage(tmp_path)
+    assert storage_._cache_sync_token is False
+    collection = _calendar(storage_)
+    with storage_.acquire_lock("w"):
+        assert collection.sync_token().startswith(
+            "http://radicale.org/ns/sync/")
+    assert not os.path.exists(_ctag_path(collection))
+
+
+def test_the_cache_is_off_when_the_mtime_test_fails(tmp_path, monkeypatch):
+    """Without a mtime resolution there is nothing to trust, so no cache."""
+    def failing(self):
+        raise OSError("no utime here")
+
+    monkeypatch.setattr(multifilesystem.Storage, "_analyse_mtime", failing)
+    storage_ = _storage(tmp_path)
+    assert storage_._cache_sync_token is False
+    collection = _calendar(storage_)
+    with storage_.acquire_lock("w"):
+        assert collection.sync_token().startswith(
+            "http://radicale.org/ns/sync/")
     assert not os.path.exists(_ctag_path(collection))
