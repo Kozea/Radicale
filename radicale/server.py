@@ -381,11 +381,13 @@ def serve_hypercorn(configuration: config.Configuration,
         assert shutdown_socket is not None
         # The socket the caller closes to ask for a shutdown; a blocking recv in a thread keeps the
         # event loop free while it waits
+        logger.info("Radicale server ready (%s)", configuration.get("server", "type"))
         await asyncio.get_running_loop().run_in_executor(None, shutdown_socket.recv, 1)
 
     async def run_forever() -> None:
         # Without a shutdown socket the caller owns the lifecycle. hypercorn would otherwise install
         # its own signal handlers, which only works in the main thread of the main interpreter
+        logger.info("Radicale server ready (%s)", configuration.get("server", "type"))
         await asyncio.Event().wait()
 
     try:
@@ -488,7 +490,7 @@ def serve(configuration: config.Configuration,
             select_timeout = 1.0
         max_connections: int = configuration.get("server", "max_connections")
         logger.info("Maximum parallel connections: %d", max_connections)
-        logger.info("Radicale server ready")
+        logger.info("Radicale server ready (%s)", configuration.get("server", "type"))
         while True:
             rlist: List[socket.socket] = []
             # Wait for finished clients

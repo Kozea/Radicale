@@ -199,7 +199,7 @@ def serve(configuration: config.Configuration,
             raise RuntimeError("No servers started")
 
         logger.info("Maximum parallel connections: %d", max_connections)
-        logger.info("Radicale server ready")
+        logger.info("Radicale server ready (%s)", configuration.get("server", "type"))
 
         for server in servers.values():
             thread = threading.Thread(target=server.serve)
