@@ -342,12 +342,18 @@ def serve_hypercorn(configuration: config.Configuration,
     hypercorn_config = HypercornConfig()
     hypercorn_config.loglevel = configuration.get("logging", "level")
     hypercorn_config.bind = hypercorn_bind(hosts)
+
     # `max_content_length` is a limit of the application, but hypercorn's WSGI wrapper rejects a
     # body past its own limit before the application sees it, so the two have to agree; 0 is no
     # limit here, and the wrapper has no way to express that but a number nothing reaches
+    """
+    # hypercorn 0.18.0 silently discards the request without a log entry and respond with 400 instead of 413 -> use sys.maxsize for now and check later
     max_content_length: int = configuration.get("server", "max_content_length")
     hypercorn_config.wsgi_max_body_size = (
         max_content_length if max_content_length > 0 else sys.maxsize)
+    """
+    hypercorn_config.wsgi_max_body_size = sys.maxsize
+
     # HTTP/2 next to HTTP/1.1 in the ALPN protocols the TLS context advertises; over cleartext,
     # where ALPN does not exist, hypercorn recognises HTTP/2 by the client preface (H2C)
     hypercorn_config.alpn_protocols = ["h2", "http/1.1"]
