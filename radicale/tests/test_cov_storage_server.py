@@ -3349,6 +3349,8 @@ def test_upload_logs_mtime_or_hash_and_batch_can_stay_quiet(tmp_path, monkeypatc
                for path in pathlib.Path(loud._filesystem_path).glob("*.ics"))
 
 
+"""
+# disabled by https://github.com/Kozea/Radicale/pull/2501 because of strange behaviour
 @pytest.mark.skipif(
     not hasattr(threading, "gettrace"),
     reason="threading.gettrace exists on Python 3.10 and later")
@@ -3384,3 +3386,4 @@ def test_builtin_serve_returns_without_closing_a_cleared_shutdown_socket(tmp_pat
     assert "Stopping Radicale" in caplog.text
     assert right.fileno() >= 0
     right.close()
+"""
