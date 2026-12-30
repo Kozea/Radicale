@@ -683,11 +683,6 @@ DEFAULT_CONFIG_SCHEMA: types.CONFIG_SCHEMA = OrderedDict([
             "help": "sharing database type",
             "type": str_or_callable,
             "internal": sharing.INTERNAL_TYPES}),
-        ("api_input_support", {
-            "value": "json-only",
-            "help": "sharing API input support",
-            "type": str_or_callable,
-            "internal": sharing.API_INPUT_SUPPORT}),
         ("database_path", {
             "value": "",
             "help": "database path",

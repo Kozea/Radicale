@@ -13,7 +13,7 @@ With _3.8.0_ sharing-by-* membership was implemented
  * sharing-by-realm
  * precedence: native user collection over (resolved) shared collection in case of same URI
 
-With _3.9.5_ sharing API input content-type is restricted by default to accept only JSON
+With _3.9.5_ sharing API input content-type is restricted to accept only JSON
 
 ## Sharing Implementation
 
@@ -282,7 +282,7 @@ See also test cases in `radicale/tests/test_sharing.py`
 
 Parsing be controlled by `CONTENT_TYPE`
 
- * application/x-www-form-urlencoded (since _3.9.5_ only accepted if `api_input_support=json+form`)
+ * application/x-www-form-urlencoded (dropped since _3.9.5_)
  * application/json
  
 #### Output Data Format
@@ -315,10 +315,10 @@ Shows what is active/supported like ShareTypes(Feature), Conversions or permissi
 
  * Examples
 
-###### form->text
+###### json->text
 
 ```bash
-curl -u user:$userpw -H "accept: text/plain" -d "" http://localhost:5232/.sharing/v1/all/info
+curl -u user:$userpw --silent -H "Content-Type: application/json" -H "Accept: text/plain" -d "{}" http://localhost:5232/.sharing/v1/all/info
 ApiVersion=1
 Status='success'
 FeatureEnabledCollectionByMap=True
@@ -336,7 +336,7 @@ SupportedActions='{'config': {'conversion_bday_summary_template': 'str', 'conver
 
 ```
 bash
-curl -u user:$userpw --silent -H "accept: application/json" -d "" http://localhost:5232/.sharing/v1/all/info | jq
+curl -u user:$userpw --silent -H "Content-Type: application/json" -H "Accept: application/json" -d "{}" http://localhost:5232/.sharing/v1/all/info | jq
 {
   "ApiVersion": 1,
   "Status": "success",
@@ -407,10 +407,10 @@ Create a share by mapping a collection of an `Owner` to a token.
 
  * Examples:
 
-###### form->text
+###### json->text
 
 ```bash
-curl -u user:$userpw -d "PathMapped=/user/testcalendar1/" -d "Enabled=True" -d "Hidden=False" http://localhost:5232/.sharing/v1/token/create
+curl -u user:$userpw -H "Content-Type: application/json" -H "Accept: text/plain" -d '{ "PathMapped": "/user/testcalendar1/", "Enabled": true, "Hidden": false}' http://localhost:5232/.sharing/v1/token/create
 ApiVersion=1
 Status='success'
 PathOrToken='/.token/v1/VQR7AmsVRi2ZlFj_JwGpFx-ES5Goyku-gP_YkLh1zUw0/'
@@ -456,10 +456,10 @@ Create a share by mapping a collection of an `Owner` to an `User`.
 
  * Examples:
 
-###### form->text
+###### json->text
 
 ```bash
-curl -u owner:$ownerpw -d "PathOrToken=/user/cal1-from-owner/" -d "PathMapped=/owner/testcalendar1/" -d "User=user" -d "Enabled=True" -d "Hidden=False" http://localhost:5232/.sharing/v1/map/create
+curl -u owner:$ownerpw -H "Content-Type: application/json" -H "Accept: text/plain" -d '{ "PathOrToken": "/user/cal1-from-owner/", "PathMapped": "/owner/testcalendar1/", "User" : "user", "Enabled": true, "Hidden": false}' http://localhost:5232/.sharing/v1/map/create
 ApiVersion=1
 Status='success'
 ```
@@ -495,10 +495,10 @@ List shares (optional with filter) either owned or assigned as user.
 
  * Examples
 
-###### form->text ("all")
+###### json->text ("all")
 
 ```bash
-curl -u user:$userpw -d "" http://localhost:5232/.sharing/v1/all/list
+curl -u user:$userpw -H "Content-Type: application/json" -H "Accept: text/plain" -d "{}" http://localhost:5232/.sharing/v1/all/list
 ApiVersion=1
 Lines=1
 Status='success'
@@ -506,10 +506,10 @@ Fields="ShareType;PathOrToken;PathMapped;Owner;User;Permissions;EnabledByOwner;E
 Content[0]="map;/user/cal1-from-owner/;/owner/testcalendar1/;owner;user;r;True;True;False;False;1772748001;1772748163;
 ```
 
-###### form->csv ("map" only)
+###### json->csv ("map" only)
  
 ```bash
-curl -H "accept: text/csv" -u user:$userpw -d "" http://localhost:5232/.sharing/v1/map/list
+curl -u user:$userpw -H "Content-Type: application/json" -H "Accept: text/csv" -d "{}" http://localhost:5232/.sharing/v1/map/list
 ShareType;PathOrToken;PathMapped;Owner;User;Permissions;EnabledByOwner;EnabledByUser;HiddenByOwner;HiddenByUser;TimestampCreated;TimestampUpdated;Properties
 map;/user/cal1-from-owner/;/owner/testcalendar1/;owner;user;r;True;False;False;True;1772747277;1772747277;
 ```
@@ -576,10 +576,10 @@ Delete a share selected by `PathOrToken`.
 
  * Examples:
 
-###### form->text
+###### json->text
 
 ```bash
-curl -u owner:$ownerpw -d "PathOrToken=/user/cal1-from-owner/" http://localhost:5232/.sharing/v1/map/delete
+curl -u owner:$ownerpw -H "Content-Type: application/json" -H "Accept: text/plain" -d '{"PathOrToken": "/user/cal1-from-owner/"}' http://localhost:5232/.sharing/v1/map/delete
 ApiVersion=1
 Status='success'
 ```
@@ -587,7 +587,7 @@ Status='success'
 ###### json->json
 
 ```bash
-curl -u user:$userpw -H "Content-Type: application/json" -d '{ "PathOrToken": "v1/DUSl_J5rRlWx3fy8YRXpH22FFllplkOTpcSwfGtpvkc="}' http://localhost:5232/.sharing/v1/token/delete
+curl -u user:$userpw -H "Content-Type: application/json" -d '{"PathOrToken": "v1/DUSl_J5rRlWx3fy8YRXpH22FFllplkOTpcSwfGtpvkc="}' http://localhost:5232/.sharing/v1/token/delete
 {"ApiVersion": 1, "Status": "success"}
 ```
 
@@ -623,14 +623,6 @@ Execute delete+create in case `PathOrToken` needs to be changed.
 
  * Examples:
 
-###### form->text
-
-```bash
-curl -u user:$userpw -d "PathOrToken=/user/cal1-from-owner/" -d "Enabled=True" -d "Hidden=False" http://localhost:5232/.sharing/v1/map/update
-ApiVersion=1
-Status='success'
-```
-
 ###### json->json
 
 ```bash
@@ -653,14 +645,6 @@ Toggle enable|disable|hide|unhide of `Owner` or `User` of a share selected by `P
 | PathOrToken | selection | mandatory | mandatory |
 
  * Output: text/plain|application/json
-
-###### form->text
-
-```bash
-curl -u user:$userpw -d "PathOrToken=/user/cal1-from-owner/" http://localhost:5232/.sharing/v1/map/enable
-ApiVersion=1
-Status='success'
-```
 
 ###### json->json
 
@@ -743,22 +727,22 @@ xml_ppc='<?xml version="1.0"?>
 curl -u owner:$ownerpw -d "$xml_pfc" -X PROPFIND http://localhost:5232/owner/testcalendar1/
 
 ## Create read-only share for user
-curl -u owner:$ownerpw -d "PathOrToken=/user/cal1-from-owner/" -d "PathMapped=/owner/testcalendar1/" -d "User=user" -d "Enabled=True" -d "Hidden=False" http://localhost:5232/.sharing/v1/map/create
+curl -u owner:$ownerpw -H "Content-Type: application/json" -d '{"PathOrToken": "/user/cal1-from-owner/", "PathMapped": "/owner/testcalendar1/", "User": "user", "Enabled": True, "Hidden": False}' http://localhost:5232/.sharing/v1/map/create
 
 ## Accept (enable+unhide) share by user
-curl -u user:$userpw -d "PathOrToken=/user/cal1-from-owner/" -d "Enabled=True" -d "Hidden=False" http://localhost:5232/.sharing/v1/map/update
+curl -u user:$userpw -H "Content-Type: application/json" -d '{"PathOrToken": "/user/cal1-from-owner/", "Enabled": True, "Hidden": False}' http://localhost:5232/.sharing/v1/map/update
 
 ## Retrieve collection color of share by user (no color set)
 curl -u user:$userpw -d "$xml_pfc" -X PROPFIND http://localhost:5232/user/cal1-from-owner/
 
 ## Set property overlay by user
-curl -u user:$userpw -d "PathOrToken=/user/cal1-from-owner/" -d 'Properties="ICAL:calendar-color"="#CCCCCC"' http://localhost:5232/.sharing/v1/map/update
+curl -u user:$userpw -H "Content-Type: application/json" -d '{"PathOrToken": "/user/cal1-from-owner/", "Properties": {"ICAL:calendar-color": "#CCCCCC"}}' http://localhost:5232/.sharing/v1/map/update
 
 ## Retrieve collection color of share by user (color set)
 curl -u user:$userpw -d "$xml_pfc" -X PROPFIND http://localhost:5232/user/cal1-from-owner/
 
 ## Delete property overlay by user
-curl -u user:$userpw -d "PathOrToken=/user/cal1-from-owner/" -d 'Properties=' http://localhost:5232/.sharing/v1/map/update
+curl -u user:$userpw -H "Content-Type: application/json" -d '{"PathOrToken": "/user/cal1-from-owner/", "Properties": {}}' http://localhost:5232/.sharing/v1/map/update
 
 ## Retrieve collection color of share by user (no color set)
 url -u user:$userpw -d "$xml_pfc" -X PROPFIND http://localhost:5232/user/cal1-from-owner/
@@ -791,13 +775,13 @@ Preconditions:
 
 ```bash
 ## Create sharing of type *map* with conversion *bday*
-curl -u owner:$ownerpw -d "PathOrToken=/owner/bday-of-addressbook/" -d "PathMapped=/owner/addressbook/" -d "User=owner" -d "Conversion=bday" http://localhost:5232/.sharing/v1/map/create
+curl -u owner:$ownerpw -H "Content-Type: application/json" -d '{"PathOrToken": "/owner/bday-of-addressbook/", "PathMapped": "/owner/addressbook/", "User": "owner", "Conversion": "bday"}' http://localhost:5232/.sharing/v1/map/create
 
 ## Enable
-curl -u owner:$ownerpw -d "PathOrToken=/owner/bday-of-addressbook/" http://localhost:5232/.sharing/v1/map/enable
+curl -u owner:$ownerpw -H "Content-Type: application/json" -d '{"PathOrToken": "/owner/bday-of-addressbook/"}' http://localhost:5232/.sharing/v1/map/enable
 
 ## Unhide
-curl -u owner:$ownerpw -d "PathOrToken=/owner/bday-of-addressbook/" http://localhost:5232/.sharing/v1/map/unhide
+curl -u owner:$ownerpw -H "Content-Type: application/json" -d '{"PathOrToken": "/owner/bday-of-addressbook/"}' http://localhost:5232/.sharing/v1/map/unhide
 ```
 
   * Fetch *map*

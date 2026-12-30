@@ -32,7 +32,7 @@ import sys
 import tempfile
 import urllib
 from time import sleep
-from typing import Dict, Sequence, Tuple, Union, cast
+from typing import Dict, Tuple, Union, cast
 
 import pytest
 import vobject
@@ -96,14 +96,6 @@ class TestSharingApiSanity(BaseTest):
         path_base = "/.sharing/v1/" + sharing_type + "/"
         _, headers, answer = self.request("POST", path_base + action, check=check, login=login, data=data, content_type=content_type, accept=accept, x_forwarded_for=x_forwarded_for)
         logging.info("received answer:\n%s", "\n".join(answer.splitlines()))
-        return _, headers, answer
-
-    def _sharing_api_form(self, sharing_type: str, action: str, check: int, login: Union[str, None], form_array: Sequence[str], accept: Union[str, None] = None, x_forwarded_for: Union[str, None] = None) -> Tuple[int, Dict[str, str], str]:
-        data = "&".join(form_array)
-        content_type = "application/x-www-form-urlencoded"
-        if accept is None:
-            accept = "text/plain"
-        _, headers, answer = self._sharing_api(sharing_type, action, check, login, data, content_type, accept, x_forwarded_for=x_forwarded_for)
         return _, headers, answer
 
     def _sharing_api_json(self, sharing_type: str, action: str, check: int, login: Union[str, None], json_dict: dict, accept: Union[str, None] = None, x_forwarded_for: Union[str, None] = None) -> Tuple[int, Dict[str, str], str]:
@@ -241,12 +233,10 @@ class TestSharingApiSanity(BaseTest):
                                  "htpasswd_filename": self.htpasswd_file_path,
                                  "htpasswd_encryption": "plain"},
                         "sharing": {
-                                    "api_input_support": "json+form",
                                     "collection_by_map": "True",
                                     "collection_by_token": "True"},
                         "rights": {"type": "owner_only"}})
 
-        form_array: Sequence[str]
         json_dict: dict
 
         for db_type in list(filter(lambda item: item != "none", sharing.INTERNAL_TYPES)):
@@ -288,8 +278,8 @@ class TestSharingApiSanity(BaseTest):
 
             # check info hook
             logging.info("\n*** check API hook: info/all (text)")
-            form_array = []
-            _, headers, answer = self._sharing_api_form("all", "info", check=200, login="owner:ownerpw", form_array=form_array)
+            json_dict = {}
+            _, headers, answer = self._sharing_api_json("all", "info", check=200, login="owner:ownerpw", json_dict=json_dict, accept="text/plain")
             assert "Status='success'" in answer
             assert "PermittedCreateCollectionByMap=False" in answer
             assert "PermittedCreateCollectionByToken=False" in answer
@@ -373,7 +363,6 @@ class TestSharingApiSanity(BaseTest):
                                  "htpasswd_filename": self.htpasswd_file_path,
                                  "htpasswd_encryption": "plain"},
                         "sharing": {
-                                    "api_input_support": "json+form",
                                     "type": "csv",
                                     "permit_create_map": True,
                                     "permit_create_token": True,
@@ -383,7 +372,6 @@ class TestSharingApiSanity(BaseTest):
                                     "request_content_on_debug": "True"},
                         "rights": {"type": "owner_only"}})
 
-        form_array: Sequence[str]
         json_dict: dict
 
         self.mkcalendar("/owner/collectionL1/", login="owner:ownerpw")
@@ -395,15 +383,15 @@ class TestSharingApiSanity(BaseTest):
 
             action = "list"
             for sharing_type in sharing.SHARE_TYPES:
-                logging.info("\n*** list (without form) -> should fail")
+                logging.info("\n*** list (without json) -> should fail")
                 path = "/.sharing/v1/" + sharing_type + "/" + action
                 _, headers, _ = self.request("POST", path, check=400, login="owner:ownerpw")
 
-                logging.info("\n*** list (form->csv)")
-                form_array = []
-                _, headers, answer = self._sharing_api_form(sharing_type, "list", check=200, login="owner:ownerpw", form_array=form_array)
-                assert "Status='not-found'" in answer
-                assert "Lines=0" in answer
+                logging.info("\n*** list (json->csv)")
+                json_dict = {}
+                _, headers, answer = self._sharing_api_json(sharing_type, "list", check=200, login="owner:ownerpw", json_dict=json_dict, accept="text/csv")
+                assert "Status='not-found'" not in answer
+                assert "Lines=0" not in answer
 
                 logging.info("\n*** list (json->text)")
                 json_dict = {}
@@ -419,8 +407,9 @@ class TestSharingApiSanity(BaseTest):
                 assert answer_dict['Lines'] == 0
 
             logging.info("\n*** create a token -> 200")
-            form_array = ["PathMapped=/owner/collectionL1/"]
-            _, headers, answer = self._sharing_api_form("token", "create", check=200, login="owner:ownerpw", form_array=form_array)
+            json_dict = {}
+            json_dict['PathMapped'] = "/owner/collectionL1/"
+            _, headers, answer = self._sharing_api_json("token", "create", check=200, login="owner:ownerpw", json_dict=json_dict, accept="text/plain")
             assert "Status='success'" in answer
             assert "PathOrToken='" in answer
             # extract token
@@ -440,18 +429,18 @@ class TestSharingApiSanity(BaseTest):
             answer_dict = json.loads(answer)
             assert answer_dict['Status'] == "success"
 
-            logging.info("\n*** list/all (form->csv)")
-            form_array = []
-            _, headers, answer = self._sharing_api_form("all", "list", check=200, login="owner:ownerpw", form_array=form_array, accept="text/csv")
+            logging.info("\n*** list/all (json->csv)")
+            json_dict = {}
+            _, headers, answer = self._sharing_api_json("all", "list", check=200, login="owner:ownerpw", json_dict=json_dict, accept="text/csv")
             assert "Status=" not in answer
             assert "Line=" not in answer
             assert "ShareType" in answer
             assert "token" in answer
             assert "map" in answer
 
-            logging.info("\n*** list/all (form->text)")
-            form_array = []
-            _, headers, answer = self._sharing_api_form("all", "list", check=200, login="owner:ownerpw", form_array=form_array)
+            logging.info("\n*** list/all (json->text)")
+            json_dict = {}
+            _, headers, answer = self._sharing_api_json("all", "list", check=200, login="owner:ownerpw", json_dict=json_dict, accept="text/plain")
             assert "Status='success'" in answer
             assert "Lines=2" in answer
             assert "Fields=" in answer
@@ -459,15 +448,16 @@ class TestSharingApiSanity(BaseTest):
             assert "Content[1]=" in answer
 
             logging.info("\n*** delete token -> 200")
-            form_array = ["PathOrToken=" + token]
-            _, headers, answer = self._sharing_api_form("token", "delete", check=200, login="owner:ownerpw", form_array=form_array)
+            json_dict = {}
+            json_dict['PathOrToken'] = token
+            _, headers, answer = self._sharing_api_json("token", "delete", check=200, login="owner:ownerpw", json_dict=json_dict, accept="text/plain")
             assert "Status='success'" in answer
 
             logging.info("\n*** delete share -> 200")
-            form_array = []
-            form_array.append("PathOrToken=/user/collectionL2-shared-by-owner/")
-            form_array.append("PathMapped=/owner/collectionL2/")
-            _, headers, answer = self._sharing_api_form("map", "delete", check=200, login="owner:ownerpw", form_array=form_array)
+            json_dict = {}
+            json_dict['PathOrToken'] = "/user/collectionL2-shared-by-owner/"
+            json_dict['PathMapped'] = "/owner/collectionL2/"
+            _, headers, answer = self._sharing_api_json("map", "delete", check=200, login="owner:ownerpw", json_dict=json_dict, accept="text/plain")
             assert "Status='success'" in answer
 
     def test_sharing_api_token_basic(self) -> None:
@@ -476,7 +466,6 @@ class TestSharingApiSanity(BaseTest):
                                  "htpasswd_filename": self.htpasswd_file_path,
                                  "htpasswd_encryption": "plain"},
                         "sharing": {
-                                    "api_input_support": "json+form",
                                     "type": "csv",
                                     "permit_create_map": True,
                                     "permit_create_token": True,
@@ -487,7 +476,6 @@ class TestSharingApiSanity(BaseTest):
                                     "request_content_on_debug": "True"},
                         "rights": {"type": "owner_only"}})
 
-        form_array: Sequence[str]
         json_dict: dict
 
         path_base1 = "/owner/collection1.ics/"
@@ -497,29 +485,28 @@ class TestSharingApiSanity(BaseTest):
             logging.info("\n*** test: %s", db_type)
             self.configure({"sharing": {"type": db_type}})
 
-            logging.info("\n*** create token without PathMapped (form) -> 400")
-            form_array = []
-            _, headers, answer = self._sharing_api_form("token", "create", 400, login="owner:ownerpw", form_array=form_array)
-
             logging.info("\n*** create token without PathMapped (json) -> 400")
             json_dict = {}
             _, headers, answer = self._sharing_api_json("token", "create", 400, login="owner:ownerpw", json_dict=json_dict)
 
-            logging.info("\n*** create token#1 without existing collection (form->text) -> 404")
-            form_array = ["PathMapped=" + path_base1]
-            _, headers, answer = self._sharing_api_form("token", "create", check=404, login="owner:ownerpw", form_array=form_array)
+            logging.info("\n*** create token#1 without existing collection (json->text) -> 404")
+            json_dict = {}
+            json_dict['PathMapped'] = path_base1
+            _, headers, answer = self._sharing_api_json("token", "create", check=404, login="owner:ownerpw", json_dict=json_dict, accept="text/plain")
 
             logging.info("\n*** create collection*")
             self.mkcalendar(path_base1, login="owner:ownerpw")
             self.mkcalendar(path_base2, login="owner:ownerpw")
 
-            logging.info("\n*** create token#1 with existing collection (form->text) but no trailing / -> 400")
-            form_array = ["PathMapped=" + path_base1.rstrip('/')]
-            _, headers, answer = self._sharing_api_form("token", "create", check=400, login="owner:ownerpw", form_array=form_array)
+            logging.info("\n*** create token#1 with existing collection (json->text) but no trailing / -> 400")
+            json_dict = {}
+            json_dict['PathMapped'] = path_base1.rstrip('/')
+            _, headers, answer = self._sharing_api_json("token", "create", check=400, login="owner:ownerpw", json_dict=json_dict, accept="text/plain")
 
-            logging.info("\n*** create token#1 with existing collection (form->text) -> 200")
-            form_array = ["PathMapped=" + path_base1]
-            _, headers, answer = self._sharing_api_form("token", "create", check=200, login="owner:ownerpw", form_array=form_array)
+            logging.info("\n*** create token#1 with existing collection (json->text) -> 200")
+            json_dict = {}
+            json_dict['PathMapped'] = path_base1
+            _, headers, answer = self._sharing_api_json("token", "create", check=200, login="owner:ownerpw", json_dict=json_dict, accept="text/plain")
             assert "Status='success'" in answer
             assert "PathOrToken='" in answer
             # extract token
@@ -543,9 +530,10 @@ class TestSharingApiSanity(BaseTest):
             else:
                 assert False
 
-            logging.info("\n*** lookup token#1 (form->text)")
-            form_array = ["PathOrToken=" + token1]
-            _, headers, answer = self._sharing_api_form("token", "list", check=200, login="owner:ownerpw", form_array=form_array)
+            logging.info("\n*** lookup token#1 (json->text)")
+            json_dict = {}
+            json_dict["PathOrToken"] = token1
+            _, headers, answer = self._sharing_api_json("token", "list", check=200, login="owner:ownerpw", json_dict=json_dict, accept="text/plain")
             assert "Status='success'" in answer
             assert "Lines=1" in answer
             assert path_base1 in answer
@@ -565,17 +553,17 @@ class TestSharingApiSanity(BaseTest):
             assert answer_dict['Lines'] == 1
             assert answer_dict['Content'][0]['PathMapped'] == path_base2
 
-            logging.info("\n*** lookup tokens (form->text)")
-            form_array = []
-            _, headers, answer = self._sharing_api_form("token", "list", check=200, login="owner:ownerpw", form_array=form_array)
+            logging.info("\n*** lookup tokens (json->text)")
+            json_dict = {}
+            _, headers, answer = self._sharing_api_json("token", "list", check=200, login="owner:ownerpw", json_dict=json_dict, accept="text/plain")
             assert "Status='success'" in answer
             assert "Lines=2" in answer
             assert path_base1 in answer
             assert path_base2 in answer
 
-            logging.info("\n*** lookup tokens (form->csv)")
-            form_array = []
-            _, headers, answer = self._sharing_api_form("token", "list", check=200, login="owner:ownerpw", form_array=form_array, accept="text/csv")
+            logging.info("\n*** lookup tokens (json->csv)")
+            json_dict = {}
+            _, headers, answer = self._sharing_api_json("token", "list", check=200, login="owner:ownerpw", json_dict=json_dict, accept="text/csv")
             assert "Status='success'" not in answer
             assert "Lines=2" not in answer
             assert ";".join(sharing.DB_FIELDS_V1) in answer
@@ -585,26 +573,29 @@ class TestSharingApiSanity(BaseTest):
             logging.info("\n*** delete collection of #1 (fail, still in use)")
             self.delete(path_base1, login="owner:ownerpw", check=409)
 
-            logging.info("\n*** delete token#1 (form->text)")
-            form_array = ["PathOrToken=" + token1]
-            _, headers, answer = self._sharing_api_form("token", "delete", check=200, login="owner:ownerpw", form_array=form_array)
+            logging.info("\n*** delete token#1 (json->text)")
+            json_dict = {}
+            json_dict["PathOrToken"] = token1
+            _, headers, answer = self._sharing_api_json("token", "delete", check=200, login="owner:ownerpw", json_dict=json_dict, accept="text/plain")
             assert "Status='success'" in answer
 
-            logging.info("\n*** lookup token#1 (form->text) -> should not be there anymore")
-            form_array = ["PathOrToken=" + token1]
-            _, headers, answer = self._sharing_api_form("token", "list", check=200, login="owner:ownerpw", form_array=form_array)
+            logging.info("\n*** lookup token#1 (json->text) -> should not be there anymore")
+            json_dict = {}
+            json_dict["PathOrToken"] = token1
+            _, headers, answer = self._sharing_api_json("token", "list", check=200, login="owner:ownerpw", json_dict=json_dict, accept="text/plain")
             assert "Status='not-found'" in answer
             assert "Lines=0" in answer
 
-            logging.info("\n*** lookup tokens (form->text) -> still one should be there")
-            form_array = []
-            _, headers, answer = self._sharing_api_form("token", "list", check=200, login="owner:ownerpw", form_array=form_array)
+            logging.info("\n*** lookup tokens (json->text) -> still one should be there")
+            json_dict = {}
+            _, headers, answer = self._sharing_api_json("token", "list", check=200, login="owner:ownerpw", json_dict=json_dict, accept="text/plain")
             assert "Status='success'" in answer
             assert "Lines=1" in answer
 
-            logging.info("\n*** disable token#2 as owner (form->text)")
-            form_array = ["PathOrToken=" + token2]
-            _, headers, answer = self._sharing_api_form("token", "disable", check=200, login="owner:ownerpw", form_array=form_array)
+            logging.info("\n*** disable token#2 as owner (json->text)")
+            json_dict = {}
+            json_dict["PathOrToken"] = token2
+            _, headers, answer = self._sharing_api_json("token", "disable", check=200, login="owner:ownerpw", json_dict=json_dict, accept="text/plain")
             assert "Status='success'" in answer
 
             logging.info("\n*** lookup token#2 (json->json) -> check for not enabled")
@@ -622,24 +613,24 @@ class TestSharingApiSanity(BaseTest):
             answer_dict = json.loads(answer)
             assert answer_dict['Status'] == "success"
 
-            logging.info("\n*** lookup token#2 (form->text) -> check for enabled")
-            form_array = []
-            form_array.append("PathOrToken=" + token2)
-            _, headers, answer = self._sharing_api_form("token", "list", check=200, login="owner:ownerpw", form_array=form_array)
+            logging.info("\n*** lookup token#2 (json->text) -> check for enabled")
+            json_dict = {}
+            json_dict['PathOrToken'] = token2
+            _, headers, answer = self._sharing_api_json("token", "list", check=200, login="owner:ownerpw", json_dict=json_dict, accept="text/plain")
             assert "Status='success'" in answer
             assert "Lines=1" in answer
             assert "True;True;True;True" in answer
 
-            logging.info("\n*** hide token#2 (form->text)")
-            form_array = []
-            form_array.append("PathOrToken=" + token2)
-            _, headers, answer = self._sharing_api_form("token", "hide", check=200, login="owner:ownerpw", form_array=form_array)
+            logging.info("\n*** hide token#2 (json->text)")
+            json_dict = {}
+            json_dict['PathOrToken'] = token2
+            _, headers, answer = self._sharing_api_json("token", "hide", check=200, login="owner:ownerpw", json_dict=json_dict, accept="text/plain")
             assert "Status='success'" in answer
 
-            logging.info("\n*** lookup token#2 (form->text) -> check for hidden")
-            form_array = []
-            form_array.append("PathOrToken=" + token2)
-            _, headers, answer = self._sharing_api_form("token", "list", check=200, login="owner:ownerpw", form_array=form_array)
+            logging.info("\n*** lookup token#2 (json->text) -> check for hidden")
+            json_dict = {}
+            json_dict['PathOrToken'] = token2
+            _, headers, answer = self._sharing_api_json("token", "list", check=200, login="owner:ownerpw", json_dict=json_dict, accept="text/plain")
             assert "Status='success'" in answer
             assert "Lines=1" in answer
             assert "True;True;True;True" in answer
@@ -759,7 +750,6 @@ class TestSharingApiSanity(BaseTest):
                                  "htpasswd_filename": self.htpasswd_file_path,
                                  "htpasswd_encryption": "plain"},
                         "sharing": {
-                                    "api_input_support": "json+form",
                                     "type": "csv",
                                     "permit_create_map": True,
                                     "permit_create_token": True,
@@ -770,7 +760,6 @@ class TestSharingApiSanity(BaseTest):
                                     "request_content_on_debug": "True"},
                         "rights": {"type": "owner_only"}})
 
-        form_array: Sequence[str]
         json_dict: dict
 
         path_base = "/owner/calendar.ics/"
@@ -796,10 +785,10 @@ class TestSharingApiSanity(BaseTest):
             _, headers, answer = self.request("GET", path, check=200, login="owner:ownerpw")
             assert "UID:event" in answer
 
-            logging.info("\n*** create token")
-            form_array = []
-            form_array.append("PathMapped=" + path_base)
-            _, headers, answer = self._sharing_api_form("token", "create", check=200, login="owner:ownerpw", form_array=form_array)
+            logging.info("\n*** create token (json->text)")
+            json_dict = {}
+            json_dict["PathMapped"] = path_base
+            _, headers, answer = self._sharing_api_json("token", "create", check=200, login="owner:ownerpw", json_dict=json_dict, accept="text/plain")
             assert "Status='success'" in answer
             assert "PathOrToken=" in answer
             # extract token
@@ -810,10 +799,10 @@ class TestSharingApiSanity(BaseTest):
             else:
                 assert False
 
-            logging.info("\n*** create token#2")
-            form_array = []
-            form_array.append("PathMapped=" + path_base2)
-            _, headers, answer = self._sharing_api_form("token", "create", check=200, login="owner:ownerpw", form_array=form_array)
+            logging.info("\n*** create token#2 (json->text)")
+            json_dict = {}
+            json_dict["PathMapped"] = path_base2
+            _, headers, answer = self._sharing_api_json("token", "create", check=200, login="owner:ownerpw", json_dict=json_dict, accept="text/plain")
             assert "Status='success'" in answer
             assert "PathOrToken=" in answer
             # extract token
@@ -824,9 +813,10 @@ class TestSharingApiSanity(BaseTest):
             else:
                 assert False
 
-            logging.info("\n*** enable token (form->text)")
-            form_array = ["PathOrToken=" + token]
-            _, headers, answer = self._sharing_api_form("token", "enable", check=200, login="owner:ownerpw", form_array=form_array)
+            logging.info("\n*** enable token (json->text)")
+            json_dict = {}
+            json_dict["PathOrToken"] = token
+            _, headers, answer = self._sharing_api_json("token", "enable", check=200, login="owner:ownerpw", json_dict=json_dict, accept="text/plain")
             assert "Status='success'" in answer
 
             logging.info("\n*** GET item using token")
@@ -876,17 +866,19 @@ class TestSharingApiSanity(BaseTest):
             logging.info("\n*** DELETE item using token -> 200")
             self.delete(token + "event2.ics", check=200)
 
-            logging.info("\n*** disable token (form->text)")
-            form_array = ["PathOrToken=" + token]
-            _, headers, answer = self._sharing_api_form("token", "disable", check=200, login="owner:ownerpw", form_array=form_array)
+            logging.info("\n*** disable token (json->text)")
+            json_dict = {}
+            json_dict["PathOrToken"] = token
+            _, headers, answer = self._sharing_api_json("token", "disable", check=200, login="owner:ownerpw", json_dict=json_dict, accept="text/plain")
             assert "Status='success'" in answer
 
             logging.info("\n*** fetch collection using disabled token")
             _, headers, answer = self.request("GET", token, check=403)
 
-            logging.info("\n*** enable token (form->text)")
-            form_array = ["PathOrToken=" + token]
-            _, headers, answer = self._sharing_api_form("token", "enable", check=200, login="owner:ownerpw", form_array=form_array)
+            logging.info("\n*** enable token (json->text)")
+            json_dict = {}
+            json_dict["PathOrToken"] = token
+            _, headers, answer = self._sharing_api_json("token", "enable", check=200, login="owner:ownerpw", json_dict=json_dict, accept="text/plain")
             assert "Status='success'" in answer
 
             logging.info("\n*** fetch collection using token")
@@ -908,9 +900,10 @@ class TestSharingApiSanity(BaseTest):
             assert answer_dict['ApiVersion'] == 1
             assert answer_dict['Status'] == "success"
 
-            logging.info("\n*** delete token (form->text) -> no longer available")
-            form_array = ["PathOrToken=" + token]
-            _, headers, answer = self._sharing_api_form("token", "delete", check=404, login="owner:ownerpw", form_array=form_array)
+            logging.info("\n*** delete token (json->text) -> no longer available")
+            json_dict = {}
+            json_dict["PathOrToken"] = token
+            _, headers, answer = self._sharing_api_json("token", "delete", check=404, login="owner:ownerpw", json_dict=json_dict, accept="text/plain")
 
             logging.info("\n*** fetch collection using deleted token")
             _, headers, answer = self.request("GET", token, check=403)
@@ -928,7 +921,6 @@ class TestSharingApiSanity(BaseTest):
                                  "htpasswd_filename": self.htpasswd_file_path,
                                  "htpasswd_encryption": "plain"},
                         "sharing": {
-                                    "api_input_support": "json+form",
                                     "type": "csv",
                                     "permit_create_map": True,
                                     "permit_create_token": True,
@@ -939,7 +931,6 @@ class TestSharingApiSanity(BaseTest):
                                     "request_content_on_debug": "True"},
                         "rights": {"type": "owner_only"}})
 
-        form_array: Sequence[str]
         json_dict: dict
 
         path_base = "/owner/calendar.ics/"
@@ -955,10 +946,10 @@ class TestSharingApiSanity(BaseTest):
             self.configure({"sharing": {"type": db_type}})
 
             logging.info("\n*** create token")
-            form_array = []
-            form_array.append("PathMapped=" + path_base)
-            form_array.append("Enabled=True")
-            _, headers, answer = self._sharing_api_form("token", "create", check=200, login="owner:ownerpw", form_array=form_array)
+            json_dict = {}
+            json_dict["PathMapped"] = path_base
+            json_dict["Enabled"] = True
+            _, headers, answer = self._sharing_api_json("token", "create", check=200, login="owner:ownerpw", json_dict=json_dict, accept="text/plain")
             assert "Status='success'" in answer
             assert "PathOrToken=" in answer
             # extract token
@@ -985,9 +976,10 @@ class TestSharingApiSanity(BaseTest):
             assert time_delta < delay_min  # no delay
             assert "UID:event" in answer
 
-            logging.info("\n*** disable token (form->text)")
-            form_array = ["PathOrToken=" + token]
-            _, headers, answer = self._sharing_api_form("token", "disable", check=200, login="owner:ownerpw", form_array=form_array)
+            logging.info("\n*** disable token (json->text)")
+            json_dict = {}
+            json_dict["PathOrToken"] = token
+            _, headers, answer = self._sharing_api_json("token", "disable", check=200, login="owner:ownerpw", json_dict=json_dict, accept="text/plain")
             assert "Status='success'" in answer
 
             logging.info("\n*** fetch collection using disabled token")
@@ -3363,7 +3355,6 @@ END:VCARD
                                  "htpasswd_filename": self.htpasswd_file_path,
                                  "htpasswd_encryption": "plain"},
                         "sharing": {
-                                    "api_input_support": "json+form",
                                     "type": "csv",
                                     "permit_create_map": True,
                                     "permit_create_token": True,
@@ -3373,7 +3364,7 @@ END:VCARD
                                     "response_content_on_debug": "False",
                                     "request_content_on_debug": "True"},
                         "rights": {"type": "owner_only"}})
-        form_array: Sequence[str]
+
         json_dict: dict
 
         for db_type in list(filter(lambda item: item != "none", sharing.INTERNAL_TYPES)):
@@ -3419,11 +3410,17 @@ END:VCARD
             json_dict['PathOrToken'] = path_shared1
             _, headers, answer = self._sharing_api_json("map", "enable", check=200, login="user:userpw", json_dict=json_dict)
 
-            logging.info("\n*** list/all (form->csv)")
-            form_array = []
-            _, headers, answer = self._sharing_api_form("map", "list", check=200, login="owner:ownerpw", form_array=form_array)
+            logging.info("\n*** list/all (json->text)")
+            json_dict = {}
+            _, headers, answer = self._sharing_api_json("map", "list", check=200, login="owner:ownerpw", json_dict=json_dict, accept="text/plain")
             assert "Status='success'" in answer
             assert "Lines=1" in answer
+
+            logging.info("\n*** list/all (json->csv)")
+            json_dict = {}
+            _, headers, answer = self._sharing_api_json("map", "list", check=200, login="owner:ownerpw", json_dict=json_dict, accept="text/csv")
+            assert "Status='success'" not in answer
+            assert "Lines=1" not in answer
 
             # read collection
             logging.info("\n*** GET shared1 as user (no read permissions set by owner) -> 403")
@@ -3439,11 +3436,11 @@ END:VCARD
             answer_dict = json.loads(answer)
             assert answer_dict['Status'] == "success"
 
-            logging.info("\n*** list/all (form->csv)")
-            form_array = []
-            _, headers, answer = self._sharing_api_form("map", "list", check=200, login="owner:ownerpw", form_array=form_array)
-            assert "Status='success'" in answer
-            assert "Lines=1" in answer
+            logging.info("\n*** list/all (json->csv)")
+            json_dict = {}
+            _, headers, answer = self._sharing_api_json("map", "list", check=200, login="owner:ownerpw", json_dict=json_dict, accept="text/csv")
+            assert "Status='success'" not in answer
+            assert "Lines=1" not in answer
 
             # read collection
             logging.info("\n*** GET shared1 as user (read permissions set by owner) -> 200")
@@ -4811,7 +4808,6 @@ permissions: RrWw""")
                                  "htpasswd_filename": self.htpasswd_file_path,
                                  "htpasswd_encryption": "plain"},
                         "sharing": {
-                                    "api_input_support": "json+form",
                                     "type": "csv",
                                     "permit_create_map": True,
                                     "permit_create_token": True,
@@ -4823,7 +4819,6 @@ permissions: RrWw""")
                                     "request_content_on_debug": "True"},
                         "rights": {"type": "owner_only"}})
 
-        form_array: Sequence[str]
         json_dict: dict
 
         path_mapped = "/owner/calendarPFO.ics/"
@@ -4979,12 +4974,11 @@ permissions: RrWw""")
             assert status == 200 and prop.text == "#AAAAAA"
 
             # update map by user
-            logging.info("\n*** update map by user (form)")
-            form_array = []
-            form_array.append("PathOrToken=" + path_shared_r)
-            form_array.append("Properties='C:calendar-description'='ICAL-USER-NEW'")
-            form_array.append("Properties='ICAL:calendar-color'='#CCCCCC'")
-            _, headers, answer = self._sharing_api_form("map", "update", check=200, login="user:userpw", form_array=form_array)
+            logging.info("\n*** update map by user (json)")
+            json_dict = {}
+            json_dict["PathOrToken"] = path_shared_r
+            json_dict["Properties"] = {'C:calendar-description': 'ICAL-USER-NEW', 'ICAL:calendar-color': '#CCCCCC'}
+            _, headers, answer = self._sharing_api_json("map", "update", check=200, login="user:userpw", json_dict=json_dict, accept="text/plain")
             assert "Status='success'" in answer
 
             # verify overlay as user
@@ -5002,11 +4996,12 @@ permissions: RrWw""")
             assert status == 200 and prop.text == "#CCCCCC"
 
             # update map by user
-            logging.info("\n*** update properties with buggy ones by user (form)")
-            form_array = ["User=" + "user"]
-            form_array.append("PathOrToken=" + path_shared_r)
-            form_array.append("Properties=BUGGYENTRY=BUGGYVALUE")
-            _, headers, answer = self._sharing_api_form("map", "update", check=400, login="user:userpw", form_array=form_array)
+            logging.info("\n*** update properties with buggy ones by user (json)")
+            json_dict = {}
+            json_dict["User"] = "user"
+            json_dict["PathOrToken"] = path_shared_r
+            json_dict["Properties"] = {'BUGGYENTRY': 'BUGGYVALUE'}
+            _, headers, answer = self._sharing_api_json("map", "update", check=400, login="user:userpw", json_dict=json_dict, accept="text/plain")
 
             # execute PROPPATCH as user
             logging.info("\n*** PROPPATCH collection as user with risky char 'single quote' for CSV -> ok")
@@ -5230,7 +5225,6 @@ permissions: RrWw""")
                                  "htpasswd_filename": self.htpasswd_file_path,
                                  "htpasswd_encryption": "plain"},
                         "sharing": {
-                                    "api_input_support": "json+form",
                                     "type": "csv",
                                     "permit_create_map": True,
                                     "permit_create_token": True,
@@ -5242,7 +5236,6 @@ permissions: RrWw""")
                                     "request_content_on_debug": "True"},
                         "rights": {"type": "owner_only"}})
 
-        form_array: Sequence[str]
         json_dict: dict
 
         path_mapped = "/owner/calendarPFD.ics/"
@@ -5294,11 +5287,11 @@ permissions: RrWw""")
             _, headers, answer = self._sharing_api_json("map", "enable", check=200, login="user:userpw", json_dict=json_dict)
 
             # set properties by user
-            logging.info("\n*** set properties by user (form)")
-            form_array = []
-            form_array.append("PathOrToken=" + path_shared_r)
-            form_array.append("Properties='ICAL:calendar-color'='#CCCCCC'")
-            _, headers, answer = self._sharing_api_form("map", "update", check=200, login="user:userpw", form_array=form_array)
+            logging.info("\n*** set properties by user (json)")
+            json_dict = {}
+            json_dict["PathOrToken"] = path_shared_r
+            json_dict["Properties"] = {'ICAL:calendar-color': '#CCCCCC'}
+            _, headers, answer = self._sharing_api_json("map", "update", check=200, login="user:userpw", json_dict=json_dict)
 
             # check that properties are existing in map
             logging.info("\n*** list and check for properties (json->json)")
@@ -5320,11 +5313,11 @@ permissions: RrWw""")
             assert status == 200 and prop.text == "#CCCCCC"
 
             # clear properties by user
-            logging.info("\n*** clear properties by user (form)")
-            form_array = []
-            form_array.append("PathOrToken=" + path_shared_r)
-            form_array.append("Properties=")
-            _, headers, answer = self._sharing_api_form("map", "update", check=200, login="user:userpw", form_array=form_array)
+            logging.info("\n*** clear properties by user (json)")
+            json_dict = {}
+            json_dict["PathOrToken"] = path_shared_r
+            json_dict["Properties"] = {}
+            _, headers, answer = self._sharing_api_json("map", "update", check=200, login="user:userpw", json_dict=json_dict)
 
             # check that properties are cleared
             logging.info("\n*** list and check for cleared properties (json->json)")
@@ -5793,7 +5786,6 @@ permissions: RrWw""")
                                  "htpasswd_filename": self.htpasswd_file_path,
                                  "htpasswd_encryption": "plain"},
                         "sharing": {
-                                    "api_input_support": "json+form",
                                     "type": "csv",
                                     "permit_create_map": True,
                                     "permit_create_token": True,
@@ -5937,14 +5929,15 @@ permissions: RrWw""")
             assert answer_dict['Content'][0]['Properties']['ICAL:calendar-color'] == "#BBBBBB"
 
             # set properties by user using API
-            logging.info("\n*** set properties by user color overwrite (form)")
-            form_array = []
-            form_array.append("PathOrToken=" + path_shared_r)
-            form_array.append("Properties='ICAL:calendar-color'='#CCCCCC'")
-            _, headers, answer = self._sharing_api_form("map", "update", check=200, login="user:userpw", form_array=form_array)
+            logging.info("\n*** set properties by user color overwrite (json)")
+            json_dict = {}
+            json_dict["PathOrToken"] = path_shared_r
+            json_dict["Properties"] = {'ICAL:calendar-color': '#CCCCCC'}
+            _, headers, answer = self._sharing_api_json("map", "update", check=200, login="user:userpw", json_dict=json_dict)
 
             # one property has to survive
             logging.info("\n*** list check for still one property (json->json)")
+            json_dict = {}
             json_dict['PathOrToken'] = path_shared_r
             _, headers, answer = self._sharing_api_json("map", "list", check=200, login="owner:ownerpw", json_dict=json_dict)
             answer_dict = json.loads(answer)
@@ -5955,14 +5948,15 @@ permissions: RrWw""")
             assert 'C:calendar-description' not in answer_dict['Content'][0]['Properties']
 
             # set property by user using API
-            logging.info("\n*** set properties by user description extension (form)")
-            form_array = []
-            form_array.append("PathOrToken=" + path_shared_r)
-            form_array.append("Properties='C:calendar-description'='USER-OWNER'")
-            _, headers, answer = self._sharing_api_form("map", "update", check=200, login="user:userpw", form_array=form_array)
+            logging.info("\n*** set properties by user description extension (json)")
+            json_dict = {}
+            json_dict["PathOrToken"] = path_shared_r
+            json_dict["Properties"] = {'C:calendar-description': 'USER-OWNER'}
+            _, headers, answer = self._sharing_api_json("map", "update", check=200, login="user:userpw", json_dict=json_dict)
 
             # both properties have to be visible
             logging.info("\n*** list check for both properties (json->json)")
+            json_dict = {}
             json_dict['PathOrToken'] = path_shared_r
             _, headers, answer = self._sharing_api_json("map", "list", check=200, login="owner:ownerpw", json_dict=json_dict)
             answer_dict = json.loads(answer)
@@ -5974,11 +5968,11 @@ permissions: RrWw""")
             assert answer_dict['Content'][0]['Properties']['C:calendar-description'] == "USER-OWNER"
 
             # delete property by user using API
-            logging.info("\n*** delete property by user color (form)")
-            form_array = []
-            form_array.append("PathOrToken=" + path_shared_r)
-            form_array.append("Properties='ICAL:calendar-color'=''")
-            _, headers, answer = self._sharing_api_form("map", "update", check=200, login="user:userpw", form_array=form_array)
+            logging.info("\n*** delete property by user color (json)")
+            json_dict = {}
+            json_dict["PathOrToken"] = path_shared_r
+            json_dict["Properties"] = {'ICAL:calendar-color': ''}
+            _, headers, answer = self._sharing_api_json("map", "update", check=200, login="user:userpw", json_dict=json_dict)
 
             # only one property has to be visible
             logging.info("\n*** list check for single properties (json->json)")
@@ -5992,11 +5986,11 @@ permissions: RrWw""")
             assert answer_dict['Content'][0]['Properties']['C:calendar-description'] == "USER-OWNER"
 
             # clear all propertie by user using API
-            logging.info("\n*** delete property by user color (form)")
-            form_array = []
-            form_array.append("PathOrToken=" + path_shared_r)
-            form_array.append("Properties=")
-            _, headers, answer = self._sharing_api_form("map", "update", check=200, login="user:userpw", form_array=form_array)
+            logging.info("\n*** delete property by user color (json)")
+            json_dict = {}
+            json_dict["PathOrToken"] = path_shared_r
+            json_dict["Properties"] = {}
+            _, headers, answer = self._sharing_api_json("map", "update", check=200, login="user:userpw", json_dict=json_dict)
 
             # no property has to be visible
             logging.info("\n*** list check empty properties (json->json)")
