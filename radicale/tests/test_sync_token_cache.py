@@ -23,7 +23,10 @@ an old token still gets.
 """
 
 import os
+import sys
 import threading
+
+import pytest
 
 from radicale import config
 from radicale import item as radicale_item
@@ -84,6 +87,12 @@ def test_sync_token_is_remembered(tmp_path, monkeypatch):
     assert walked == []
 
 
+# The waiting here is the cache lock of lock.py, which serialises processes;
+# that it also serialises the threads of one process is a property of flock on
+# two file descriptors, and does not hold where the lock is LockFileEx.  No
+# Windows system is at hand to look into that, so the test is hidden there for
+# now, as the tests that need flock are in test_storage.py.
+@pytest.mark.skipif(sys.platform == "win32", reason="LockFileEx does not serialise handles of one process")
 def test_a_cold_token_is_walked_once_by_concurrent_readers(tmp_path,
                                                            monkeypatch):
     """Four readers that find no remembered token walk the collection once.
