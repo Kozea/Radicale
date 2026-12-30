@@ -26,7 +26,6 @@ from csv import DictWriter
 from datetime import datetime
 from http import client
 from typing import Any, Sequence, Union
-from urllib.parse import parse_qs
 
 from radicale import (config, group, httputils, item, pathutils, rights,
                       storage, types, utils)
@@ -290,9 +289,7 @@ class BaseSharing:
         self.conversion_bday_alarm_trigger_template = configuration.get("sharing", "conversion_bday_alarm_trigger_template")
         self.conversion_bday_categories = configuration.get("sharing", "conversion_bday_categories")
         self.conversion_bday_age_max = configuration.get("sharing", "conversion_bday_age_max")
-        self.api_input_support = configuration.get("sharing", "api_input_support")
 
-        logger.info("sharing.api_input_support: %s", self.api_input_support)
         logger.info("sharing.collection_by_map  : %s", self.sharing_collection_by_map)
         logger.info("sharing.collection_by_token: %s", self.sharing_collection_by_token)
         logger.info("sharing.permit_create_token: %s", self.permit_create_token)
@@ -788,7 +785,7 @@ class BaseSharing:
 
         ``user`` is empty for anonymous users.
 
-        Request:
+        Request (JSON):
             action: (token|map)/list
                 PathOrToken: <path|token> (optional for filter)
 
@@ -911,47 +908,6 @@ class BaseSharing:
                         return httputils.bad_request("Invalid non-boolean value for " + key + ": " + request_data[key])
             if logger.isEnabledFor(logging.DEBUG):
                 logger.trace("%s (json): %r", api_info, str(request_data))
-        elif media_type == 'application/x-www-form-urlencoded':
-            if self.api_input_support != "json+form":
-                logger.warning("Content-type %r not permitted by option 'api_input_support=%s'", content_type, self.api_input_support)
-                return httputils.bad_request("Content-type not supported")
-
-            input_format = "form"
-            output_format = "plain"  # default
-            request_parsed = parse_qs(request_body, keep_blank_values=True)
-            # convert arrays into single value
-            request_data = {}
-            for key in request_parsed:
-                if key == "Properties":
-                    # Properties key value parser
-                    properties_dict: dict = {}
-                    for entry in request_parsed[key]:
-                        if logger.isEnabledFor(logging.DEBUG):
-                            logger.trace("sharing/API: parse property %r", entry)
-                        if entry == "":
-                            continue
-                        m = re.search('^([^=]+)=([^=]+)$', entry)
-                        if not m:
-                            return httputils.bad_request("Invalid properties format in form")
-                        token = m.group(1).lstrip('"\'').rstrip('"\'')
-                        value = m.group(2).lstrip('"\'').rstrip('"\'')
-                        properties_dict[token] = value
-                    if logger.isEnabledFor(logging.DEBUG):
-                        logger.trace("sharing/API: converted Properties from form into dict: %r", properties_dict)
-                    request_data[key] = properties_dict
-                    if len(request_data[key]) == 0:
-                        # empty
-                        request_data[key] = {}
-                elif key in ["Enabled", "Hidden"]:
-                    try:
-                        request_data[key] = config._convert_to_bool(request_parsed[key][0])
-                    except ValueError:
-                        logger.warning("%s: unsupported (non-boolean) %s: %s", api_info, key, request_parsed[key][0])
-                        return httputils.bad_request("Invalid non-boolean value for " + key + ": " + request_parsed[key][0])
-                else:
-                    request_data[key] = request_parsed[key][0]
-            if logger.isEnabledFor(logging.DEBUG):
-                logger.trace("%s (form): %r", api_info, str(request_data))
         else:
             if logger.isEnabledFor(logging.DEBUG):
                 logger.trace("%s: no supported content-type: %r", api_info, content_type)

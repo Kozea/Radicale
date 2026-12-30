@@ -928,26 +928,6 @@ class TestSharingCoverage(BaseTest):
         _, _, answer = self._api(
             "map", "list", "", content_type="application/x-www-form-urlencoded", check=400)
         assert "Content-type not supported" in answer
-        self.configure({"sharing": {"api_input_support": "json+form"}})
-        _, _, answer = self._api(
-            "map", "list", "",
-            content_type="application/x-www-form-urlencoded; charset=UTF-8", check=200)
-        _, _, answer = self._api(
-            "map", "create",
-            "Properties=nocolon&PathMapped=%s" % collection,
-            content_type="application/x-www-form-urlencoded",
-            accept="text/plain", check=400)
-        assert "Invalid properties format" in answer
-        _, _, answer = self._api(
-            "map", "create", "Enabled=maybe",
-            content_type="application/x-www-form-urlencoded",
-            accept="text/plain", check=400)
-        assert "Invalid non-boolean" in answer
-        _, _, answer = self._api(
-            "map", "create", "Enabled=yes",
-            content_type="application/x-www-form-urlencoded",
-            accept="text/plain", check=400)
-        assert "Missing PathMapped" in answer
 
         status, _, answer = self._wsgi(
             "/.sharing/v1/map/list", b"{}", content_type="application/json",
@@ -995,7 +975,6 @@ class TestSharingCoverage(BaseTest):
 
     def test_api_create_boundaries(self, caplog):
         self._enable("csv")
-        self.configure({"sharing": {"api_input_support": "json+form"}})
         collection = "/owner/covcal.ics/"
         plain = "/owner/plain.ics/"
         self.mkcalendar(collection, login="owner:ownerpw")
@@ -1045,17 +1024,6 @@ class TestSharingCoverage(BaseTest):
         self._api("all", "update", {"PathOrToken": "/user/plain.ics/"}, check=400)
         self._api("all", "delete", {"PathOrToken": "/user/plain.ics/"}, check=400)
         self._api("all", "hide", {"PathOrToken": "/user/plain.ics/"}, check=400)
-
-        payload = "PathMapped=%s&PathOrToken=/user/form.ics/&User=user&Permissions=r&Enabled=true&Hidden=false&Properties=&Properties=D:displayname=FormName" % collection
-        _, _, answer = self._api(
-            "map", "create", payload,
-            content_type="application/x-www-form-urlencoded",
-            accept="text/plain")
-        assert "Status='success'" in answer
-        listed = self._listed()
-        form_rows = [row for row in listed["Content"]
-                     if row["PathOrToken"] == "/user/form.ics/"]
-        assert form_rows[0]["Properties"]["D:displayname"] == "FormName"
 
         fixed = _FixedUUID(b"\x22" * 16)
         original = sharing_pkg.uuid.uuid4
@@ -1497,7 +1465,6 @@ class TestSharingCoverage(BaseTest):
 
     def test_quiet_arcs_null_user_and_files_fallback(self, caplog):
         self._enable("csv", group=True)
-        self.configure({"sharing": {"api_input_support": "json+form"}})
         collection = "/owner/covcal.ics/"
         plain = "/owner/plain.ics/"
         self.mkcalendar(collection, login="owner:ownerpw")
@@ -1530,32 +1497,6 @@ class TestSharingCoverage(BaseTest):
             status, _, _answer = self._api(
                 "map", "update", payload, check=None)
             assert status == 404
-
-        with caplog.at_level(logging.INFO, logger="radicale"):
-            payload = (
-                "PathMapped=%s&PathOrToken=/user/forminfo.ics/&User=user"
-                "&Permissions=r&Enabled=true&Hidden=false"
-                "&Properties=&Properties=D:displayname=QuietForm" % collection)
-            _, _, answer = self._api(
-                "map", "create", payload,
-                content_type="application/x-www-form-urlencoded",
-                accept="text/plain")
-            assert "Status='success'" in answer
-            assert "parse property" not in caplog.text
-            _, _, answer = self._api(
-                "map", "list", "", content_type="text/plain", check=400)
-            assert "Content-type not supported" in answer
-            assert "no supported content data" not in caplog.text
-            self._api("map", "update", {
-                "PathOrToken": "/user1/does-not-exist.ics/", "Hidden": True,
-            }, login="user1:user1pw", check=404)
-            self._api("map", "hide", {
-                "PathOrToken": "/user1/does-not-exist.ics/",
-            }, login="user1:user1pw", check=404)
-            assert "retry with user" not in caplog.text
-        form_rows = [row for row in self._listed()["Content"]
-                     if row["PathOrToken"] == "/user/forminfo.ics/"]
-        assert form_rows[0]["Properties"]["D:displayname"] == "QuietForm"
 
         plain_path = "/user/plaininfo.ics/"
         self._api("map", "create", {
