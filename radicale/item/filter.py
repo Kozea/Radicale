@@ -1023,3 +1023,54 @@ def simplify_prefilters(filters: Iterable[ET.Element], collection_tag: str
                 return tag, start, end, simple
             return tag, TIMESTAMP_MIN, TIMESTAMP_MAX, simple
     return None, TIMESTAMP_MIN, TIMESTAMP_MAX, simple
+
+
+def uid_prefilter(filters: Iterable[ET.Element], collection_tag: str
+                  ) -> Optional[str]:
+    """The text a look-up by UID in ``filters`` searches for, if that is all.
+
+    Asking for the items with one UID is common - a client that looks for the
+    copy of an invitation it holds, or for the object it is about to write -
+    and answering it by parsing every item is what makes such a query cost as
+    much as the whole collection.  The item cache knows the UID of an item
+    already, so a caller can use this to drop the items that cannot match
+    without parsing any of them.
+
+    Returns the text of the ``text-match``, or None when ``filters`` do not
+    name a single UID to look for.  The text is one the UID has to contain,
+    with the case ignored: that is the loosest reading of the text-match, so
+    an item that fails it cannot match ``filters`` under any collation, match
+    type or negation that CalDAV allows.  Callers must therefore still test
+    the items they keep against ``filters`` themselves.
+
+    """
+    if collection_tag != "VCALENDAR":
+        return None
+    flat_filters = list(chain.from_iterable(filters))
+    if len(flat_filters) != 1:
+        return None
+    col_filter = flat_filters[0]
+    if (col_filter.tag != xmlutils.make_clark("C:comp-filter") or
+            col_filter.get("name", "").upper() != "VCALENDAR" or
+            len(col_filter) != 1):
+        return None
+    comp_filter = col_filter[0]
+    if (comp_filter.tag != xmlutils.make_clark("C:comp-filter") or
+            comp_filter.get("name", "").upper()
+            not in ("VTODO", "VEVENT", "VJOURNAL") or
+            len(comp_filter) != 1):
+        return None
+    prop_filter = comp_filter[0]
+    if (prop_filter.tag != xmlutils.make_clark("C:prop-filter") or
+            prop_filter.get("name", "").lower() != "uid" or
+            len(prop_filter) != 1):
+        return None
+    text_filter = prop_filter[0]
+    if text_filter.tag != xmlutils.make_clark("C:text-match"):
+        return None
+    if text_filter.get("negate-condition", "no").lower() == "yes":
+        return None
+    text = text_filter.text
+    if not text:
+        return None
+    return text

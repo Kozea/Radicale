@@ -50,6 +50,10 @@ from radicale.storage.multifilesystem.verify import StoragePartVerify
 
 # 999 second, 999 ms, 999 us, 999 ns
 MTIME_NS_TEST: int = 999999999999
+# The remembered sync token is trusted while the collection directory keeps
+# its mtime, so two changes must not be able to carry the same one.  This is
+# the resolution below which that is assumed to hold (ns).  See ctag.py.
+MTIME_NS_MAX_FOR_SYNC_TOKEN_CACHE: int = 10000000  # 10 ms
 
 
 class Collection(
@@ -219,8 +223,10 @@ class Storage(
         logger.info("Storage cache subfolder usage for 'sync-token': %s", self._use_cache_subfolder_for_synctoken)
         logger.info("Storage cache use mtime and size for 'item': %s", self._use_mtime_and_size_for_item_cache)
         logger.info("Storage fsync after write: %s", self._filesystem_fsync)
+        mtime_ns_precision = None
         try:
             (precision, precision_unit, unit) = self._analyse_mtime()
+            mtime_ns_precision = precision
             if precision >= 100000000:
                 # >= 100 ms
                 logger.warning(
@@ -251,6 +257,16 @@ class Storage(
             raise e
         except Exception:
             logger.warning("Storage item mtime resolution test result not successful")
+        if self._cache_sync_token and (
+                mtime_ns_precision is None or
+                mtime_ns_precision >= MTIME_NS_MAX_FOR_SYNC_TOKEN_CACHE):
+            logger.info(
+                "Storage cache for the sync token disabled: %s",
+                "the item mtime resolution test was not successful"
+                if mtime_ns_precision is None else
+                "the item mtime resolution is %d ns" % mtime_ns_precision)
+            self._cache_sync_token = False
+        logger.info("Storage cache for the sync token: %s", self._cache_sync_token)
         logger.debug("Storage cache action logging: %s", self._debug_cache_actions)
         if self._use_cache_subfolder_for_item is True or self._use_cache_subfolder_for_history is True or self._use_cache_subfolder_for_synctoken is True:
             logger.info("Storage cache subfolder: %r", self._get_collection_cache_folder())

@@ -24,9 +24,10 @@ from typing import Mapping, Optional, TextIO, Union, cast, overload
 import radicale.item as radicale_item
 from radicale.storage import multifilesystem
 from radicale.storage.multifilesystem.base import CollectionBase
+from radicale.storage.multifilesystem.ctag import CollectionPartCtag
 
 
-class CollectionPartMeta(CollectionBase):
+class CollectionPartMeta(CollectionPartCtag, CollectionBase):
 
     _meta_cache: Optional[Mapping[str, str]]
     _props_path: str
@@ -71,3 +72,4 @@ class CollectionPartMeta(CollectionBase):
                 json.dump(props, f, sort_keys=True)
         except OSError as e:
             raise ValueError("Failed to write meta data %r %s" % (self._props_path, e)) from e
+        self._invalidate_token_name()

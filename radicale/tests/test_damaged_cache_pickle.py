@@ -55,6 +55,15 @@ def _calendar(storage_):
             "/user/cal/", items=[_event()], props={"tag": "VCALENDAR"})[0]
 
 
+def _event2():
+    text = (
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n"
+        "BEGIN:VEVENT\r\nUID:event2\r\nSUMMARY:Second event\r\n"
+        "DTSTART:20130902T160000Z\r\nDTEND:20130902T170000Z\r\n"
+        "END:VEVENT\r\nEND:VCALENDAR\r\n")
+    return radicale_item.Item(collection_path="", text=text)
+
+
 def _raise_keyerror(_file):
     raise KeyError(110)
 
@@ -128,6 +137,11 @@ def test_sync_token_keyerror_is_a_missing_token(tmp_path, monkeypatch, caplog):
     collection = _calendar(storage_)
     with storage_.acquire_lock("w"):
         token, _changes = collection.sync()
+    # Move the collection on, so that a client presenting this token is
+    # answered with a diff of it, instead of being told that it is the
+    # current one: only the diff reads the stored state that is damaged here.
+    with storage_.acquire_lock("w"):
+        collection.upload("event2.ics", _event2())
     token_folder = storage_._get_collection_cache_subfolder(
         collection._filesystem_path, ".Radicale.cache", "sync-token")
     token_path = os.path.join(token_folder, token.rsplit("/", 1)[-1])

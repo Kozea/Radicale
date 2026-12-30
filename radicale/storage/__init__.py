@@ -105,6 +105,16 @@ class BaseCollection:
         """The tag of the collection."""
         return self.get_meta("tag") or ""
 
+    def sync_token(self) -> str:
+        """The current sync token of the collection.
+
+        The default implementation derives it together with the changes,
+        which a PROPFIND asking only for the token does not need.  A storage
+        that remembers the token overrides this: see
+        ``multifilesystem/sync.py``.
+        """
+        return self.sync()[0]
+
     def sync(self, old_token: str = "") -> Tuple[str, Iterable[str]]:
         """Get the current sync token and changed items for synchronization.
 
@@ -160,8 +170,10 @@ class BaseCollection:
         """
         if not self.tag:
             return
+        filters = list(filters)
         tag, start, end, simple = radicale_filter.simplify_prefilters(
             filters, self.tag)
+        uid_text = radicale_filter.uid_prefilter(filters, self.tag)
         if logger.isEnabledFor(logging.DEBUG):
             logger.trace("storage/get_filtered: prefilter tag=%s start=%s end=%s simple=%s", tag, format_ut(start), format_ut(end), simple)
         for item in self.get_all():
@@ -175,6 +187,12 @@ class BaseCollection:
             if istart >= end or iend <= start:
                 if logger.isEnabledFor(logging.DEBUG):
                     logger.trace("storage/get_filtered: skip iuid=%s", item.uid)
+                continue
+            if uid_text is not None and uid_text.casefold() not in (item.uid or "").casefold():
+                # The filters look for one UID and this is another one. The
+                # UID comes from the item cache, so nothing has to be parsed
+                # to see that, and an item that fails this cannot match the
+                # filters however they read the text.
                 continue
             if logger.isEnabledFor(logging.DEBUG):
                 logger.trace("storage/get_filtered: add iuid=%s", item.uid)

@@ -21,39 +21,38 @@ import itertools
 import logging
 import os
 import pickle
-import re
 from hashlib import sha256
 from typing import BinaryIO, Iterable, Tuple, cast
 
 from radicale.log import logger
 from radicale.storage.multifilesystem.base import CollectionBase
 from radicale.storage.multifilesystem.cache import CollectionPartCache
+from radicale.storage.multifilesystem.ctag import (TOKEN_NAME_RE,
+                                                   CollectionPartCtag)
 from radicale.storage.multifilesystem.history import CollectionPartHistory
+from radicale.storage.multifilesystem.lock import CollectionPartLock
 
 
-class CollectionPartSync(CollectionPartCache, CollectionPartHistory,
+class CollectionPartSync(CollectionPartCtag, CollectionPartCache,
+                         CollectionPartLock, CollectionPartHistory,
                          CollectionBase):
 
-    def sync(self, old_token: str = "") -> Tuple[str, Iterable[str]]:
-        # The sync token has the form http://radicale.org/ns/sync/TOKEN_NAME
-        # where TOKEN_NAME is the sha256 hash of all history etags of present
-        # and past items of the collection.
-        def check_token_name(token_name: str) -> bool:
-            if len(token_name) != 64:
-                return False
-            if not re.search("^[0-9a-f]{64}$", token_name):
-                return False
-            return True
+    def _parse_token_name(self, token: str) -> str:
+        """The name carried by ``token``, or "" when there is none.
 
-        old_token_name = ""
-        if old_token:
-            # Extract the token name from the sync token
-            if not old_token.startswith("http://radicale.org/ns/sync/"):
-                raise ValueError("Malformed token: %r" % old_token)
-            old_token_name = old_token[len("http://radicale.org/ns/sync/"):]
-            if not check_token_name(old_token_name):
-                raise ValueError("Malformed token: %r" % old_token)
-        # Get the current state and sync-token of the collection.
+        ValueError is raised for anything that is not one of our tokens.
+        """
+        if not token:
+            return ""
+        if not token.startswith("http://radicale.org/ns/sync/"):
+            raise ValueError("Malformed token: %r" % token)
+        token_name = token[len("http://radicale.org/ns/sync/"):]
+        if not TOKEN_NAME_RE.match(token_name):
+            raise ValueError("Malformed token: %r" % token)
+        return token_name
+
+    def _state_and_token_name(self) -> Tuple[str, dict]:
+        """Walk the collection for its state and the name of that state."""
         state = {}
         token_name_hash = sha256()
         # Find the history of all existing and deleted items
@@ -65,7 +64,50 @@ class CollectionPartSync(CollectionPartCache, CollectionPartHistory,
             history_etag = self._update_history_etag(href, item)
             state[href] = history_etag
             token_name_hash.update((href + "/" + history_etag).encode())
-        token_name = token_name_hash.hexdigest()
+        return token_name_hash.hexdigest(), state
+
+    def sync_token(self) -> str:
+        """The current sync token, without walking the collection.
+
+        A client asks for this on every page load, and four of those arrive
+        at once when a webmail lists the calendars of an account.  The name
+        is remembered next to the other caches: see ctag.py.
+        """
+        token_name = self._stored_token_name()
+        if token_name is None:
+            # A write dropped the name, and the four requests of a webmail
+            # all arrive before the first of them has stored it again.
+            # Deriving the name is what walking the collection costs, and
+            # four concurrent walks cost far more than one walk and three
+            # readers, so only the first walks and the others wait here.
+            with self._acquire_cache_lock("ctag"):
+                token_name = self._stored_token_name()
+                if token_name is None:
+                    # That walk is also the one that stores the state the
+                    # client needs for its next diff, so let sync() do it.
+                    return self.sync()[0]
+        return "http://radicale.org/ns/sync/%s" % token_name
+
+    def sync(self, old_token: str = "") -> Tuple[str, Iterable[str]]:
+        # The sync token has the form http://radicale.org/ns/sync/TOKEN_NAME
+        # where TOKEN_NAME is the sha256 hash of all history etags of present
+        # and past items of the collection.
+        #
+        # Deriving that name walks the whole collection, so it is remembered
+        # next to the other caches and read back instead: see ctag.py.  A
+        # client that brings an old token needs the diff, which means the walk
+        # either way.
+        old_token_name = self._parse_token_name(old_token)
+        token_name = self._stored_token_name()
+        if (token_name is not None and old_token_name
+                and token_name == old_token_name):
+            # Nothing changed, and the remembered name says so without
+            # reading a single item of the collection.
+            return "http://radicale.org/ns/sync/%s" % token_name, ()
+        derived_name, state = self._state_and_token_name()
+        if derived_name != token_name:
+            self._store_token_name(derived_name)
+        token_name = derived_name
         token = "http://radicale.org/ns/sync/%s" % token_name
         if token_name == old_token_name:
             # Nothing changed
