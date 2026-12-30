@@ -42,6 +42,7 @@
 * Improve: a `PROPFIND` that asks for the sync token (`D:sync-token`, `CS:getctag`) reads it from a cache instead of deriving it again. Deriving it walks every item of the collection with a file operation or two per item, and a client asks for the token on every page load; a webmail that lists the calendars of an account asks four times at once. For a collection of 1400 items that walk was 9 seconds on a small server. Only the first reader now walks and the others read what it stored. Off by default; turn it on with `[storage] cache_sync_token`, and it is not used at all when the collection folder does not keep its mtimes apart finely enough, which is measured at startup
 * Improve: a look-up by `UID` (a `calendar-query` with a `prop-filter` on `UID`) drops the items that cannot match from the `UID` in the item cache, before the caller parses them. Such a filter cannot be simplified, so a collection of 1400 items was parsed with vobject to answer with a single object - 1.4 seconds on a fast machine and 4.7 seconds on a small one
 * Adjustment: server/hypercorn: do not set wsgi_max_body_size to max_content_length as return code is 400 instead of 413 and no log entry occurs
+* Improve: server/startup-message: add server type to log
 
 ## 3.9.4
 * Add: GitHub Actions dependency audit on pushes to master and a daily schedule
