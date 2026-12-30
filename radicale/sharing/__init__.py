@@ -891,9 +891,12 @@ class BaseSharing:
             logger.debug("Client timed out", exc_info=True)
             return httputils.REQUEST_TIMEOUT
 
-        # parse body according to content-type
+        # parse body by content type, ignoring its parameters: a browser
+        # lets another website send "text/plain; application/json" without
+        # asking the server first, but not "application/json"
         content_type = environ.get("CONTENT_TYPE", "")
-        if 'application/json' in content_type:
+        media_type = content_type.split(";")[0].strip().lower()
+        if media_type == 'application/json':
             input_format = "json"
             output_format = "json" # default
             try:
@@ -908,7 +911,7 @@ class BaseSharing:
                         return httputils.bad_request("Invalid non-boolean value for " + key + ": " + request_data[key])
             if logger.isEnabledFor(logging.DEBUG):
                 logger.trace("%s (json): %r", api_info, str(request_data))
-        elif 'application/x-www-form-urlencoded' in content_type:
+        elif media_type == 'application/x-www-form-urlencoded':
             if self.api_input_support != "json+form":
                 logger.warning("Content-type %r not permitted by option 'api_input_support=%s'", content_type, self.api_input_support)
                 return httputils.bad_request("Content-type not supported")

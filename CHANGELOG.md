@@ -2,6 +2,7 @@
 
 ## 3.9.5.dev
 * Add: `[sharing]` `api_input_support` option with default `json-only` to prevent CSRF in default configuration
+* Fix: `[sharing] api_input_support` only looks at the type in the `Content-Type` header, not at its parameters. With `text/plain; application/json`, another website could still use the login of the browser
 * Fix: keep timezone serialization scoped to its calendar during whole-calendar PUTs
 * Fix: preserve supplied, unambiguous `VTIMEZONE` definitions when splitting a whole-calendar `PUT` into resources, where the native resources and size limits allow it
 * Add: `[hook]` `new_or_added_to_event_subject`, `deleted_or_removed_from_event_subject` and `updated_event_subject` make the subject of the event notification emails configurable with the same `$placeholders` as the body templates. The defaults are the previous fixed subject lines
