@@ -33,8 +33,6 @@ from radicale.log import logger
 
 INTERNAL_TYPES: Sequence[str] = ("csv", "files", "none")
 
-API_INPUT_SUPPORT: Sequence[str] = ("json-only", "json+form")
-
 DB_FIELDS_V1: Sequence[str] = ('ShareType', 'PathOrToken', 'PathMapped', 'Conversion', 'Owner', 'User', 'Permissions', 'EnabledByOwner', 'EnabledByUser', 'HiddenByOwner', 'HiddenByUser', 'TimestampCreated', 'TimestampUpdated', 'Properties', 'Actions')
 # ShareType:        <token|map>
 # PathOrToken:      <path|token> [PrimaryKey]
@@ -1035,7 +1033,7 @@ class BaseSharing:
                         if level2 in ACTIONS_WHITELIST[level1]:
                             if callable(ACTIONS_WHITELIST[level1][level2]) and request_data['Actions'][level1][level2] != SHARING_ACTIONS_DELETE_VALUE:
                                 try:
-                                    value = ACTIONS_WHITELIST[level1][level2](request_data['Actions'][level1][level2])
+                                    value = ACTIONS_WHITELIST[level1][level2](request_data['Actions'][level1][level2])  # noqa: F841 (assigned but never used)
                                 except ValueError:
                                     hint = "'" + level1 + "': {'" + level2 + "'} is not supported"
                                     valid = False
