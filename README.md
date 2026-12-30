@@ -25,6 +25,8 @@ Don't want to run it yourself? [CoreHost](https://corehost.io/p/radicale?utm_sou
 
 <a href="https://corehost.io/p/radicale?utm_source=github&utm_medium=readme"><picture><source media="(prefers-color-scheme: dark)" srcset="https://api.corehost.io/public/v1/apps/radicale/badge/price?theme=dark"><img alt="Radicale on CoreHost: from US$1.50/mo" src="https://api.corehost.io/public/v1/apps/radicale/badge/price?theme=light"></picture></a>
 
+Prefer a server of your own? [This guide](https://www.simafri.com/en/guides/self-host-radicale/) installs Radicale on a Simafri managed VPS with Docker Compose, cheroot, HTTPS and backups.
+
 Additional hints can be found
 * [Radicale Wiki](https://github.com/Kozea/Radicale/wiki)
 * [Radicale Issues](https://github.com/Kozea/Radicale/issues)
