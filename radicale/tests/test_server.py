@@ -735,7 +735,7 @@ class TestHypercornConfiguration:
 
         server.serve_hypercorn(self._configuration(
             hosts="127.0.0.1:5233,[::1]:5234", ssl="True",
-            max_content_length="2000000",
+            # max_content_length="2000000",  # disabled as now, hypercorn 0.18.0 silently discards the request without a log entry and respond with 400 instead of 413
             certificate=get_file_path("cert.pem"), key=get_file_path("key.pem"),
             certificate_authority=get_file_path("cert.pem"),
             ciphersuite="ECDHE+AESGCM"), None)
@@ -746,7 +746,7 @@ class TestHypercornConfiguration:
         # the reason to run hypercorn at all: HTTP/2 over cleartext (H2C) and HTTP/1.1 on one socket
         assert hypercorn_config.alpn_protocols == ["h2", "http/1.1"]
         # hypercorn's own WSGI body limit is 16 Mbyte, so the application's has to be handed over
-        assert hypercorn_config.wsgi_max_body_size == 2000000
+        # assert hypercorn_config.wsgi_max_body_size == 2000000  # disabled as now, hypercorn 0.18.0 silently discards the request without a log entry and respond with 400 instead of 413
         assert hypercorn_config.certfile == get_file_path("cert.pem")
         assert hypercorn_config.keyfile == get_file_path("key.pem")
         assert hypercorn_config.ca_certs == get_file_path("cert.pem")

@@ -342,12 +342,18 @@ def serve_hypercorn(configuration: config.Configuration,
     hypercorn_config = HypercornConfig()
     hypercorn_config.loglevel = configuration.get("logging", "level")
     hypercorn_config.bind = hypercorn_bind(hosts)
+
     # `max_content_length` is a limit of the application, but hypercorn's WSGI wrapper rejects a
     # body past its own limit before the application sees it, so the two have to agree; 0 is no
     # limit here, and the wrapper has no way to express that but a number nothing reaches
+    """
+    # hypercorn 0.18.0 silently discards the request without a log entry and respond with 400 instead of 413 -> use sys.maxsize for now and check later
     max_content_length: int = configuration.get("server", "max_content_length")
     hypercorn_config.wsgi_max_body_size = (
         max_content_length if max_content_length > 0 else sys.maxsize)
+    """
+    hypercorn_config.wsgi_max_body_size = sys.maxsize
+
     # HTTP/2 next to HTTP/1.1 in the ALPN protocols the TLS context advertises; over cleartext,
     # where ALPN does not exist, hypercorn recognises HTTP/2 by the client preface (H2C)
     hypercorn_config.alpn_protocols = ["h2", "http/1.1"]
@@ -375,11 +381,13 @@ def serve_hypercorn(configuration: config.Configuration,
         assert shutdown_socket is not None
         # The socket the caller closes to ask for a shutdown; a blocking recv in a thread keeps the
         # event loop free while it waits
+        logger.info("Radicale server ready (%s)", configuration.get("server", "type"))
         await asyncio.get_running_loop().run_in_executor(None, shutdown_socket.recv, 1)
 
     async def run_forever() -> None:
         # Without a shutdown socket the caller owns the lifecycle. hypercorn would otherwise install
         # its own signal handlers, which only works in the main thread of the main interpreter
+        logger.info("Radicale server ready (%s)", configuration.get("server", "type"))
         await asyncio.Event().wait()
 
     try:
@@ -482,7 +490,7 @@ def serve(configuration: config.Configuration,
             select_timeout = 1.0
         max_connections: int = configuration.get("server", "max_connections")
         logger.info("Maximum parallel connections: %d", max_connections)
-        logger.info("Radicale server ready")
+        logger.info("Radicale server ready (%s)", configuration.get("server", "type"))
         while True:
             rlist: List[socket.socket] = []
             # Wait for finished clients
