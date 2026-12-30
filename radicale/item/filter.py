@@ -348,13 +348,18 @@ def comp_match(item: "item.Item", filter_: ET.Element, level: int = 0,
         return True
     if not tag:
         return False
+    defined = [name == tag]
+    if level == 2:
+        # The filter is about the components within each event or todo
+        defined = [any(child.name == name for child in comp.components())
+                   for comp in getattr(item.vobject_item, "%s_list" % tag.lower())]
     if len(filter_) == 0:
         # Point #1 of rfc4791-9.7.1
-        return name == tag
+        return any(defined)
     if len(filter_) == 1:
         if filter_[0].tag == xmlutils.make_clark("C:is-not-defined"):
             # Point #2 of rfc4791-9.7.1
-            return name != tag
+            return not all(defined)
     if (level < 2) and (name != tag):
         return False
     if ((level == 0 and name != "VCALENDAR") or
