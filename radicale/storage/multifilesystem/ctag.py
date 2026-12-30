@@ -1,7 +1,4 @@
 # This file is part of Radicale - CalDAV and CardDAV server
-# Copyright © 2014 Jean-Marc Martins
-# Copyright © 2012-2017 Guillaume Ayoub
-# Copyright © 2017-2019 Unrud <unrud@outlook.com>
 # Copyright © 2026 Christoph Haas <email@christoph-haas.de>
 #
 # This library is free software: you can redistribute it and/or modify
