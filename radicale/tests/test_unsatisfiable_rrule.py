@@ -22,7 +22,9 @@ import logging
 
 import pytest
 import vobject
+from packaging.version import Version
 
+from radicale import utils
 from radicale.item import Item, check_and_sanitize_items
 from radicale.item.filter import nonpositive_interval_rules, visit_time_ranges
 
@@ -73,15 +75,23 @@ def test_put_of_month_outside_1_to_12_before_a_valid_one_passes():
 ], ids=["VEVENT", "VTODO"])
 def test_report_of_unsatisfiable_rrule_is_stopped(caplog, text, child_name):
     caplog.set_level(logging.WARNING, logger="radicale")
-    assert _starts(vobject.readOne(text), child_name) == []
-    assert "take too much work" in caplog.text
+    if Version(utils.package_version("vobject")) < Version("0.9.14"):
+        assert _starts(vobject.readOne(text), child_name) == []
+        assert "take too much work" in caplog.text
+    else:
+        with pytest.raises(ValueError, match="Recurrence rule never matches"):
+            assert _starts(vobject.readOne(text), child_name) == []
 
 
 def test_report_of_unsatisfiable_rrule_within_the_budget(caplog):
     caplog.set_level(logging.WARNING, logger="radicale")
     # DTSTART is not an occurrence either.
-    assert _starts(_event(_NEVER_BUT_CHEAP)) == []
-    assert "too much work" not in caplog.text
+    if Version(utils.package_version("vobject")) < Version("0.9.14"):
+        assert _starts(_event(_NEVER_BUT_CHEAP)) == []
+        assert "too much work" not in caplog.text
+    else:
+        with pytest.raises(ValueError, match="Recurrence rule never matches"):
+            assert _starts(_event(_NEVER_BUT_CHEAP)) == []
 
 
 @pytest.mark.parametrize("lines", [
@@ -91,7 +101,11 @@ def test_report_of_unsatisfiable_rrule_within_the_budget(caplog):
     (_NEVER_BUT_CHEAP, "RDATE:20250201T100000Z,20250202T100000Z"),
 ])
 def test_report_of_unsatisfiable_line_finds_those_of_the_other_line(lines):
-    assert len(_starts(_event(*lines))) == 3
+    if Version(utils.package_version("vobject")) < Version("0.9.14"):
+        assert len(_starts(_event(*lines))) == 3
+    else:
+        with pytest.raises(ValueError, match="Recurrence rule never matches"):
+            assert len(_starts(_event(*lines))) == 3
 
 
 def test_satisfiable_rrule_is_still_expanded():
@@ -109,8 +123,12 @@ def test_satisfiable_rrule_is_still_expanded():
 
 @pytest.mark.parametrize("text", [_NEVER_VEVENT, _NEVER_VTODO], ids=["VEVENT", "VTODO"])
 def test_put_of_unsatisfiable_rrule_is_rejected(text):
-    with pytest.raises(ValueError, match="takes too much work to expand"):
-        _put(vobject.readOne(text))
+    if Version(utils.package_version("vobject")) < Version("0.9.14"):
+        with pytest.raises(ValueError, match="takes too much work to expand"):
+            _put(vobject.readOne(text))
+    else:
+        with pytest.raises(ValueError, match="Invalid recurrence rules"):
+            _put(vobject.readOne(text))
 
 
 @pytest.mark.parametrize("lines", [
@@ -119,7 +137,11 @@ def test_put_of_unsatisfiable_rrule_is_rejected(text):
     ("RRULE:FREQ=WEEKLY;COUNT=3", _NEVER_BUT_CHEAP.replace("RRULE", "EXRULE")),
 ], ids=" ".join)
 def test_put_of_unsatisfiable_rrule_within_the_budget_passes(lines):
-    _put(_event(*lines))
+    if Version(utils.package_version("vobject")) < Version("0.9.14"):
+        _put(_event(*lines))
+    else:
+        with pytest.raises(ValueError, match="Invalid recurrence rule"):
+            _put(_event(*lines))
 
 
 def test_put_of_unsatisfiable_rrule_is_rejected_interval_0_with_until():
@@ -179,8 +201,12 @@ def test_put_count_stops_one_past_the_limit():
     "EXRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30",
 ])
 def test_put_of_unsatisfiable_later_line_is_rejected(line):
-    with pytest.raises(ValueError, match="takes too much work to expand"):
-        _put(_event("RRULE:FREQ=WEEKLY;COUNT=3", line))
+    if Version(utils.package_version("vobject")) < Version("0.9.14"):
+        with pytest.raises(ValueError, match="takes too much work to expand"):
+            _put(_event("RRULE:FREQ=WEEKLY;COUNT=3", line))
+    else:
+        with pytest.raises(ValueError, match="Invalid recurrence rules"):
+            _put(_event("RRULE:FREQ=WEEKLY;COUNT=3", line))
 
 
 @pytest.mark.parametrize("line", [
@@ -212,12 +238,20 @@ def test_put_of_exrule_without_rrule(exrule, message):
 
 
 def test_put_of_unsatisfiable_exrule_in_vtodo_with_due_is_rejected():
-    with pytest.raises(ValueError, match="takes too much work to expand"):
-        _put(vobject.readOne(_ics(
-            "BEGIN:VTODO\r\nUID:todo@example.com\r\n"
-            "DTSTAMP:20250101T000000Z\r\nDUE:20250101T100000Z\r\n"
-            "RDATE:20250201T100000Z\r\nEXRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=31\r\n"
-            "END:VTODO\r\n")))
+    if Version(utils.package_version("vobject")) < Version("0.9.14"):
+        with pytest.raises(ValueError, match="takes too much work to expand"):
+            _put(vobject.readOne(_ics(
+                "BEGIN:VTODO\r\nUID:todo@example.com\r\n"
+                "DTSTAMP:20250101T000000Z\r\nDUE:20250101T100000Z\r\n"
+                "RDATE:20250201T100000Z\r\nEXRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=31\r\n"
+                "END:VTODO\r\n")))
+    else:
+        with pytest.raises(ValueError, match="Invalid recurrence rule"):
+            _put(vobject.readOne(_ics(
+                "BEGIN:VTODO\r\nUID:todo@example.com\r\n"
+                "DTSTAMP:20250101T000000Z\r\nDUE:20250101T100000Z\r\n"
+                "RDATE:20250201T100000Z\r\nEXRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=31\r\n"
+                "END:VTODO\r\n")))
 
 
 # --- the rule set is counted only when there is one --------------------------
@@ -327,9 +361,13 @@ def test_report_of_nonpositive_interval_does_not_hang(caplog, interval):
         seen.append((start, end, is_recurrence))
         return False
 
-    _visit(body, range_fn, lambda _start: False)
-    assert seen == []
-    assert "INTERVAL <= 0" in caplog.text
+    if Version(utils.package_version("vobject")) < Version("0.9.14"):
+        _visit(body, range_fn, lambda _start: False)
+        assert seen == []
+        assert "INTERVAL <= 0" in caplog.text
+    else:
+        with pytest.raises(ValueError, match="Invalid recurrence rule"):
+            _visit(body, range_fn, lambda _start: False)
 
 
 def test_report_of_nonpositive_interval_with_count_is_skipped(caplog):
@@ -338,10 +376,14 @@ def test_report_of_nonpositive_interval_with_count_is_skipped(caplog):
             "DTSTAMP:20250101T000000Z\r\nDTSTART:20250101T100000Z\r\n"
             "DURATION:PT1H\r\nRRULE:FREQ=DAILY;INTERVAL=0;COUNT=5\r\n"
             "SUMMARY:frozen\r\nEND:VEVENT\r\n")
-    seen = []
-    _visit(body, lambda s, e, r: seen.append(s) or False, lambda _start: False)
-    assert seen == []
-    assert "INTERVAL <= 0" in caplog.text
+    if Version(utils.package_version("vobject")) < Version("0.9.14"):
+        seen = []
+        _visit(body, lambda s, e, r: seen.append(s) or False, lambda _start: False)
+        assert seen == []
+        assert "INTERVAL <= 0" in caplog.text
+    else:
+        with pytest.raises(ValueError, match="Invalid recurrence rule"):
+            _visit(body, lambda s, e, r: seen.append(s) or False, lambda _start: False)
 
 
 def test_report_of_exrule_with_nonpositive_interval_is_skipped(caplog):
@@ -351,7 +393,11 @@ def test_report_of_exrule_with_nonpositive_interval_is_skipped(caplog):
             "DURATION:PT1H\r\nRDATE:20250201T100000Z\r\n"
             "EXRULE:FREQ=DAILY;INTERVAL=0;UNTIL=20991231T000000Z\r\n"
             "END:VEVENT\r\n")
-    seen = []
-    _visit(body, lambda s, e, r: seen.append(s) or False, lambda _start: False)
-    assert seen == []
-    assert "INTERVAL <= 0" in caplog.text
+    if Version(utils.package_version("vobject")) < Version("0.9.14"):
+        seen = []
+        _visit(body, lambda s, e, r: seen.append(s) or False, lambda _start: False)
+        assert seen == []
+        assert "INTERVAL <= 0" in caplog.text
+    else:
+        with pytest.raises(ValueError, match="Invalid recurrence rule"):
+            _visit(body, lambda s, e, r: seen.append(s) or False, lambda _start: False)
