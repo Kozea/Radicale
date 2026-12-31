@@ -99,6 +99,10 @@ def package_version(name):
         # the distribution name is not always "passlib" (libpass on Python < 3.11), so read the version from the module
         import passlib
         return passlib.__version__
+    elif name == "vobject":
+        # fetch version of "vobject" direct from module
+        import vobject
+        return vobject.VERSION
     return metadata.version(name)
 
 
