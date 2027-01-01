@@ -3189,6 +3189,12 @@ _(>= 3.9.4)_
 `py_vapid` modules are found. `true` does the same, but logs an error
 if they are missing. `false` turns push off.
 
+Creating and rotating the VAPID key need hard links in `[storage]
+filesystem_folder`, which VFAT and exFAT do not support. Without them and without
+an existing key, push stays off and an error is logged at startup; set
+`enabled` to `false` to avoid the error. With an existing key push runs, but
+`--push-rotate-key` fails and changes nothing.
+
 Default: auto
 
 ##### max_lifetime
