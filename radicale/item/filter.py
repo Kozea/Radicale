@@ -143,6 +143,7 @@ RRULE_SCAN_WORK: int = 400 * 366
 RRULE_SCAN_WORK_PER_OCCURRENCE: int = 64
 # work of one period, indexed by dateutil's FREQ from YEARLY to SECONDLY
 _RRULE_PERIOD_WORK: Tuple[int, ...] = (24, 4, 2, 1, 1, 1, 1)
+# vobject >= 0.9.14 catches this earlier as "Invalid recurrence rules"
 
 
 class RruleScanLimitError(ValueError):
@@ -591,6 +592,9 @@ def visit_time_ranges(vobject_item: vobject.base.Component, child_name: str,
         # expansion either hangs (with UNTIL) or enumerates the same
         # occurrence without end. vobject merges every RRULE and EXRULE
         # line into one set, and dateutil scans each of them.
+        # vobject >= 0.9.14 catches this earlier as
+        #  "Invalid recurrence rule"
+        #  "Recurrence rule never matches"
         nonpositive_interval = next(nonpositive_interval_rules(
             [rrule.value for rrule in child.contents.get("rrule", [])] +
             [exrule.value for exrule in child.contents.get("exrule", [])]), None)

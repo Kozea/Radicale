@@ -153,6 +153,7 @@ def _check_timezones(vobject_item: vobject.base.Component) -> None:
     vobject already does that when it transforms the VTIMEZONE, so this has
     to be checked before.
 
+    vobject >= 0.9.14 catches this earlier as "Unsupported RRULE in a VTIMEZONE"
     """
     for vtimezone in vobject_item.contents.get("vtimezone", []):
         try:

@@ -1,5 +1,6 @@
 # This file is part of Radicale - CalDAV and CardDAV server
 # Copyright © 2026 Jesse Bedard <jesse@bedards.net>
+# Copyright © 2026 Peter Bieringer <pb@bieringer.de>
 #
 # This library is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
@@ -25,7 +26,9 @@ import xml.etree.ElementTree as ET
 import dateutil.rrule
 import pytest
 import vobject
+from packaging.version import Version
 
+from radicale import utils
 from radicale.app import report as radicale_report
 from radicale.item import Item, check_and_sanitize_items
 from radicale.item import filter as radicale_filter
@@ -404,12 +407,19 @@ def test_expand_of_interval_zero_ends(caplog):
     # PUT refuses INTERVAL=0, but such an item can be stored already.
     item = Item(collection_path="calendar", href="zero.ics",
                 vobject_item=_event("RRULE:FREQ=DAILY;INTERVAL=0"))
-    _, n_vevents = radicale_report._expand(
-        ET.Element("calendar-data"), item,
-        start=datetime.datetime(2025, 1, 1, tzinfo=UTC),
-        end=datetime.datetime(2026, 1, 1, tzinfo=UTC))
-    assert n_vevents == 0
-    assert STOPPED in caplog.text
+    if Version(utils.package_version("vobject")) < Version("0.9.14"):
+        _, n_vevents = radicale_report._expand(
+            ET.Element("calendar-data"), item,
+            start=datetime.datetime(2025, 1, 1, tzinfo=UTC),
+            end=datetime.datetime(2026, 1, 1, tzinfo=UTC))
+        assert n_vevents == 0
+        assert STOPPED in caplog.text
+    else:
+        with pytest.raises(ValueError, match="Invalid recurrence rule"):
+            _, n_vevents = radicale_report._expand(
+                ET.Element("calendar-data"), item,
+                start=datetime.datetime(2025, 1, 1, tzinfo=UTC),
+                end=datetime.datetime(2026, 1, 1, tzinfo=UTC))
 
 
 class TestTimezone(BaseTest):
@@ -439,8 +449,12 @@ class TestTimezone(BaseTest):
                       [(dtstart, rule), ("20200101T020000", SPRING)]):
             caplog.clear()
             self.put("/calendar.ics/event.ics", _zone_calendar(*parts), check=400)
-            assert [text for text in caplog.messages
-                    if "Invalid VTIMEZONE 'zone': " in text and message in text]
+            if Version(utils.package_version("vobject")) < Version("0.9.14"):
+                assert [text for text in caplog.messages
+                       if "Invalid VTIMEZONE 'zone': " in text and message in text]
+            else:
+                assert [text for text in caplog.messages
+                       if "Invalid VTIMEZONE 'zone': " in text and "Unsupported RRULE in a VTIMEZONE" in text]
         assert not used
 
     @pytest.mark.parametrize("parts", [
@@ -450,18 +464,26 @@ class TestTimezone(BaseTest):
         [("19700101T030000", AUTUMN + ";UNTIL=19700101T000000Z"),
          ("20100502T000000", "RDATE:" + ",".join(
              "%d%s01T000000" % (year, month) for year in range(2010, 2020) for month in ("05", "08")))],
-        # many in one year, but none after it
-        [("20200101T020000", "RRULE:FREQ=MONTHLY;COUNT=12"), ("20200101T020000", SPRING)],
         # a real one: dateutil takes this for each day of January
         [("19700101T000000", "RRULE:FREQ=YEARLY;BYMONTH=1;BYMONTHDAY=0"), ("19810101T000000", SPRING)],
+    ])
+    def test_put_accept_zone(self, parts):
+        self.put("/calendar.ics/event.ics", _zone_calendar(*parts))
+
+    @pytest.mark.parametrize("parts", [
+        # many in one year, but none after it
+        [("20200101T020000", "RRULE:FREQ=MONTHLY;COUNT=12"), ("20200101T020000", SPRING)],
+        # dateutil does not use the rule of a zone with one part
+        [("20200101T000000", "RRULE:FREQ=DAILY")],
         # the second Sunday of March, found from its days
         [("20200101T030000", AUTUMN),
          ("20200101T020000", "RRULE:FREQ=DAILY;BYMONTH=3;BYMONTHDAY=8,9,10,11,12,13,14;BYDAY=SU")],
-        # dateutil does not use the rule of a zone with one part
-        [("20200101T000000", "RRULE:FREQ=DAILY")],
     ])
-    def test_put_accepts_zone(self, parts):
-        self.put("/calendar.ics/event.ics", _zone_calendar(*parts))
+    def test_put_reject_zone(self, parts):
+        if Version(utils.package_version("vobject")) < Version("0.9.14"):
+            self.put("/calendar.ics/event.ics", _zone_calendar(*parts))
+        else:
+            self.put("/calendar.ics/event.ics", _zone_calendar(*parts), check=400)
 
     @pytest.mark.parametrize("name", ["time_range", "expand", "free_busy"])
     def test_offsets_of_occurrences_long_before_the_range_are_not_looked_up(self, monkeypatch, name):
