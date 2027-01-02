@@ -107,7 +107,8 @@ class Rights(rights.BaseRights):
         # Prevent "regex injection"
         escaped_user = re.escape(user)
         if not self._log_rights_rule_doesnt_match_on_debug:
-            logger.debug("logging of rules which doesn't match suppressed by config/option [logging] rights_rule_doesnt_match_on_debug")
+            if logger.isEnabledFor(logging.DEBUG):
+                logger.debug("logging of rules which doesn't match suppressed by config/option [logging] rights_rule_doesnt_match_on_debug")
         for section, rules in self._rights_config.items():
             group_match = None
             user_match = None
@@ -115,8 +116,6 @@ class Rights(rights.BaseRights):
                 user_pattern = rules["user_pattern"]
                 collection_pattern = rules["collection_pattern"]
                 allowed_groups = rules["allowed_groups"]
-                if logger.isEnabledFor(logging.DEBUG):
-                    logger.trace("user_groups=%r allowed_groups=%r", user_groups, allowed_groups)
                 try:
                     group_match = len(user_groups.intersection(allowed_groups)) > 0
                 except Exception:
@@ -135,19 +134,23 @@ class Rights(rights.BaseRights):
                                    "%s" % (section, self._filename, e)) from e
             if user_match and user_collection_match:
                 permission = rules["permission"]
-                logger.debug("Rule %r:%r matches %r:%r from section %r permission %r",
-                             user, sane_path, user_pattern,
-                             collection_pattern, section, permission)
+                if logger.isEnabledFor(logging.DEBUG):
+                    logger.debug("Check %r:%r matches rule %r:%r from section %r permission %r",
+                                 user, sane_path, user_pattern,
+                                 collection_pattern, section, permission)
                 return permission
             if group_match and group_collection_match:
                 permission = rules["permission"]
-                logger.debug("Rule %r:%r matches %r:%r from section %r permission %r by group membership",
-                             user, sane_path, user_pattern,
-                             collection_pattern, section, permission)
+                if logger.isEnabledFor(logging.DEBUG):
+                    logger.debug("Check %r:%r matches rule %r:%r from section %r permission %r by group membership (user_groups=%r allowed_groups=%r)",
+                                 user, sane_path, user_pattern,
+                                 collection_pattern, section, permission, user_groups, allowed_groups)
                 return permission
             if self._log_rights_rule_doesnt_match_on_debug:
-                logger.debug("Rule %r:%r doesn't match %r:%r from section %r",
-                             user, sane_path, user_pattern, collection_pattern,
-                             section)
-        logger.debug("Rights: %r:%r doesn't match any section", user, sane_path)
+                if logger.isEnabledFor(logging.DEBUG):
+                    logger.debug("Check %r:%r doesn't match rule %r:%r from section %r (user_groups=%r allowed_groups=%r)",
+                                 user, sane_path, user_pattern, collection_pattern,
+                                 section, user_groups, allowed_groups)
+        if logger.isEnabledFor(logging.DEBUG):
+            logger.debug("Rights: %r:%r doesn't match any section", user, sane_path)
         return ""
