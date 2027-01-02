@@ -967,12 +967,16 @@ class BaseSharing:
                         return httputils.bad_request("Invalid value for PathOrToken")
                     if not request_data[key].endswith("/"):
                         return httputils.bad_request("PathOrToken not ending with /")
+                    elif not request_data[key].startswith("/"):
+                        return httputils.bad_request("PathOrToken not starting with /")
             elif key == "PathMapped":
                 if not app_base._check_path_format(self._storage, request_data[key], self._validate_path_value):
                     logger.warning("%s: invalid %r: %r (not compliant to %r)", api_info, key, request_data[key], self._validate_path_value)
                     return httputils.bad_request("Invalid value for PathMapped")
                 elif not request_data[key].endswith("/"):
                     return httputils.bad_request("PathMapped not ending with /")
+                elif not request_data[key].startswith("/"):
+                    return httputils.bad_request("PathMapped not starting with /")
             elif key == "User":
                 if not app_base._check_user_format(self._storage, request_data[key], self._validate_user_value, enforceUser=False, urldecode_username=False):
                     logger.warning("%s: invalid %r: %r (not compliant to %r)", api_info, key, request_data[key], self._validate_user_value)
