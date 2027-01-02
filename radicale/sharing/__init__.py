@@ -1,5 +1,5 @@
 # This file is part of Radicale Server - Calendar Server
-# Copyright © 2026-2026 Peter Bieringer <pb@bieringer.de>
+# Copyright © 2026-2027 Peter Bieringer <pb@bieringer.de>
 # Copyright © 2026-2026 Max Berger <max@berger.name>
 #
 # This library is free software: you can redistribute it and/or modify
@@ -171,6 +171,16 @@ def check_template_not_empty(data: Any) -> str:
     if result == "":
         raise ValueError("template not allowed to be empty")
     return data
+
+
+def permission_check(required: str, permitted) -> bool:
+    for permission in required:
+        if permission not in "RWrw":
+            # skip
+            continue
+        if (permission not in permitted):
+            return False
+    return True
 
 
 FREEBUSY_VIEW_FORMATS: Sequence[str] = ("vfreebusy", "vevent")
@@ -967,12 +977,16 @@ class BaseSharing:
                         return httputils.bad_request("Invalid value for PathOrToken")
                     if not request_data[key].endswith("/"):
                         return httputils.bad_request("PathOrToken not ending with /")
+                    elif not request_data[key].startswith("/"):
+                        return httputils.bad_request("PathOrToken not starting with /")
             elif key == "PathMapped":
                 if not app_base._check_path_format(self._storage, request_data[key], self._validate_path_value):
                     logger.warning("%s: invalid %r: %r (not compliant to %r)", api_info, key, request_data[key], self._validate_path_value)
                     return httputils.bad_request("Invalid value for PathMapped")
                 elif not request_data[key].endswith("/"):
                     return httputils.bad_request("PathMapped not ending with /")
+                elif not request_data[key].startswith("/"):
+                    return httputils.bad_request("PathMapped not starting with /")
             elif key == "User":
                 if not app_base._check_user_format(self._storage, request_data[key], self._validate_user_value, enforceUser=False, urldecode_username=False):
                     logger.warning("%s: invalid %r: %r (not compliant to %r)", api_info, key, request_data[key], self._validate_user_value)
@@ -1131,10 +1145,29 @@ class BaseSharing:
                 logger.warning("%s: missing PathMapped", api_info)
                 return httputils.bad_request("Missing PathMapped")
 
-            # check access Permissions
+            if Permissions is None:
+                if ShareType == "token":
+                    Permissions = self.default_permissions_create_token
+                elif ShareType == "map":
+                    Permissions = self.default_permissions_create_map
+                else:
+                    # default
+                    Permissions = "r"
+            else:
+                Permissions = str(Permissions)
+                if Conversion == "bday":
+                    # bday is read-only and not supporting "Ee"
+                    if rights.intersect(Permissions, "Eew"):
+                        logger.warning("%s: PathMapped=%r Permissions=%r not supported for Conversion=%r", api_info, PathMapped, Permissions, Conversion)
+                        return httputils.bad_request("Permissions are not supported for conversion: %r" % Permissions)
+
+            # check access permissions against requested ones
             access = Access(self._rights, user, user_groups, PathMapped, None)
-            if not access.check("r"):
-                logger.warning("%s: access to PathMapped=%r not allowed for owner %r", api_info, PathMapped, user)
+            if access is None:
+                logger.warning("%s: access to PathMapped=%r not allowed for owner %r (no permissions found)", api_info, PathMapped, user)
+                return httputils.NOT_ALLOWED
+            elif not permission_check(Permissions, access.permissions):
+                logger.warning("%s: access to PathMapped=%r having permission %r with requested Permission=%r not allowed for owner %r", api_info, PathMapped, access.permissions, Permissions, user)
                 return httputils.NOT_ALLOWED
 
             if Conversion is None:
@@ -1165,22 +1198,6 @@ class BaseSharing:
                 for entry in Properties:
                     if entry not in OVERLAY_PROPERTIES_WHITELIST[property_whitelist]:
                         return httputils.bad_request("Property not supported to overlay for %r: %r" % (property_whitelist, entry))
-
-            if Permissions is None:
-                if ShareType == "token":
-                    Permissions = self.default_permissions_create_token
-                elif ShareType == "map":
-                    Permissions = self.default_permissions_create_map
-                else:
-                    # default
-                    Permissions = "r"
-            else:
-                Permissions = str(Permissions)
-                if Conversion == "bday":
-                    # bday is read-only and not supporting "Ee"
-                    if rights.intersect(Permissions, "Eew"):
-                        logger.warning("%s: PathMapped=%r Permissions=%r not supported for Conversion=%r", api_info, PathMapped, Permissions, Conversion)
-                        return httputils.bad_request("Permissions are not supported for conversion: %r" % Permissions)
 
             if Enabled is None:
                 Enabled = False # security by default
@@ -1488,6 +1505,15 @@ class BaseSharing:
                 if PathMapped is not None and PathMapped != share['PathMapped']:
                     # changing the target collection is not permitted
                     logger.error("%s: change PathMapped=%r->%r PathOrToken=%r User=%r not permitted on 'update'", api_info, share['PathMapped'], PathMapped, share['PathOrToken'], User)
+                    return httputils.NOT_ALLOWED
+
+                # check access permissions against requested ones
+                access = Access(self._rights, user, user_groups, share['PathMapped'], None)
+                if access is None:
+                    logger.warning("%s: access to PathMapped=%r not allowed for owner %r (no permissions found)", api_info, share['PathMapped'], user)
+                    return httputils.NOT_ALLOWED
+                elif (Permissions is not None) and (not permission_check(Permissions, access.permissions)):
+                    logger.warning("%s: access to PathMapped=%r having permission %r with requested Permission=%r not allowed for owner %r", api_info, share['PathMapped'], access.permissions, Permissions, user)
                     return httputils.NOT_ALLOWED
 
                 if ShareType == "map":

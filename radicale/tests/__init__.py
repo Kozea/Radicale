@@ -1,7 +1,7 @@
 # This file is part of Radicale - CalDAV and CardDAV server
 # Copyright © 2012-2017 Guillaume Ayoub
 # Copyright © 2017-2023 Unrud <unrud@outlook.com>
-# Copyright © 2024-2026 Peter Bieringer <pb@bieringer.de>
+# Copyright © 2024-2027 Peter Bieringer <pb@bieringer.de>
 #
 # This library is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
@@ -301,8 +301,10 @@ class BaseTest:
         assert not isinstance(response, int)
         return response
 
-    def _propfind_privileges(self, path: str, login) -> list[str]:
-        response = self._propfind_allprop(path, login)
+    def _propfind_privileges(self, path: str, login, check=207) -> list[str]:
+        response = self._propfind_allprop(path, login, check)
+        if not response:
+            return []
         status, prop = response["D:current-user-privilege-set"]
         logging.debug("prop: %r", prop)
         privileges = prop.findall(xmlutils.make_clark("D:privilege"))

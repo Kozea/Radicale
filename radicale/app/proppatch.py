@@ -4,7 +4,7 @@
 # Copyright © 2008-2017 Guillaume Ayoub
 # Copyright © 2017-2020 Unrud <unrud@outlook.com>
 # Copyright © 2020-2020 Tuna Celik <tuna@jakpark.com>
-# Copyright © 2025-2026 Peter Bieringer <pb@bieringer.de>
+# Copyright © 2025-2027 Peter Bieringer <pb@bieringer.de>
 #
 # This library is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
@@ -107,7 +107,7 @@ def xml_proppatch(base_prefix: str, path: str,
 class ApplicationPartProppatch(ApplicationBase):
 
     def do_PROPPATCH(self, environ: types.WSGIEnviron, base_prefix: str,
-                     path: str, user: str, user_groups: set, request_info: dict) -> types.WSGIResponse:
+                     path: str, user: str, user_groups: set[str], request_info: dict) -> types.WSGIResponse:
         """Manage PROPPATCH request."""
         actor = user
         permissions_filter = None
@@ -122,6 +122,7 @@ class ApplicationPartProppatch(ApplicationBase):
                     # overwrite and run through extended permission check
                     path = share['PathMapped']
                     user = share['Owner']
+                    user_groups = set([])
                     permissions_filter = share['Permissions']
                 else:
                     if logger.isEnabledFor(logging.DEBUG):

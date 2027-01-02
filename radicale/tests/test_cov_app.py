@@ -1,5 +1,6 @@
 # This file is part of Radicale - CalDAV and CardDAV server
 # Copyright © 2026-2026 oliviasculley <olivia@sculley.dev>
+# Copyright © 2027-2027 Peter Bieringer <pb@bieringer.de>
 #
 # This library is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
@@ -2308,7 +2309,7 @@ class TestCovAppSharing(BaseTest):
 
     def _map(self, mapped, token, user="user", permissions="r",
              owner_login="owner:ownerpw", user_login="user:userpw",
-             properties=None, conversion=None):
+             properties=None, conversion=None, check=200):
         payload = {
             "User": user,
             "PathMapped": mapped,
@@ -2321,7 +2322,9 @@ class TestCovAppSharing(BaseTest):
             payload["Properties"] = properties
         if conversion:
             payload["Conversion"] = conversion
-        body = self._api("map", "create", payload, owner_login)
+        body = self._api("map", "create", payload, owner_login, check)
+        if check != 200:
+            return
         assert "success" in body
         self._api("map", "enable", {"PathOrToken": token}, owner_login)
         self._api("map", "enable", {"PathOrToken": token}, user_login)
@@ -2424,7 +2427,8 @@ class TestCovAppSharing(BaseTest):
             HTTP_DEPTH="1", login="user:userpw", check=None)
         assert status == 207 and "/user/shared/" in body
 
-        self._map("/owner/", "/user/owner-home/", permissions="Rr")
+        self._map("/owner/", "/user/owner-home/", permissions="Rr", check=403)
+        self._map("/owner/", "/user/owner-home/", permissions="R")
         status, _, body = self.request(
             "PROPFIND", "/user/owner-home/",
             PROPFIND_ONE.format("<D:principal-URL/>"),
@@ -2796,7 +2800,8 @@ class TestCovAppSharing(BaseTest):
         self._enable_sharing(rights_text=(
             "[ro]\nuser: owner\ncollection: owner/ro\\.ics\npermissions: r\n"
             "[all]\nuser: .*\ncollection: .*\npermissions: RrWw\n"))
-        self._map("/owner/ro.ics/", "/user/ro/", permissions="rw")
+        self._map("/owner/ro.ics/", "/user/ro/", permissions="rw", check=403)
+        self._map("/owner/ro.ics/", "/user/ro/", permissions="r")
         self._map("/owner/rw.ics/", "/user/rw/", permissions="rw",
                   properties={"C:calendar-description": "SharedDesc",
                               "D:displayname": "SharedName"})
@@ -2861,7 +2866,8 @@ class TestCovAppSharing(BaseTest):
         assert status == 207 and "read" in body
         assert "write-content" not in body
 
-        self._map("/owner/", "/user/principal/", permissions="Rr")
+        self._map("/owner/", "/user/principal/", permissions="Rr", check=403)
+        self._map("/owner/", "/user/principal/", permissions="R")
         status, responses = self.propfind(
             "/user/",
             PROPFIND_ONE.format("<D:principal-URL/>"),

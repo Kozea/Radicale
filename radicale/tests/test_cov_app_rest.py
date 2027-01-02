@@ -1,5 +1,6 @@
 # This file is part of Radicale - CalDAV and CardDAV server
 # Copyright © 2026-2026 oliviasculley <olivia@sculley.dev>
+# Copyright © 2027-2027 Peter Bieringer <pb@bieringer.de>
 #
 # This library is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
@@ -728,7 +729,7 @@ class TestCovAppRestSharing(BaseTest):
                   conversion="bday")
         self._map("/owner/empty/", "/user/empty-bday/", permissions="r",
                   conversion="bday")
-        self._map("/owner/", "/user/home/", permissions="Rr")
+        self._map("/owner/", "/user/home/", permissions="R")
         caplog.set_level(logging.DEBUG)
         previous = logger.level
         logger.setLevel(logging.WARNING)

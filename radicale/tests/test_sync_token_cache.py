@@ -1,5 +1,6 @@
 # This file is part of Radicale - CalDAV and CardDAV server
-# Copyright © 2026 Christoph Haas <email@christoph-haas.de>
+# Copyright © 2026-2026 Christoph Haas <email@christoph-haas.de>
+# Copyright © 2027-2027 Peter Bieringer <pb@bieringer.de>
 #
 # This library is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
@@ -30,7 +31,7 @@ import pytest
 
 from radicale import config
 from radicale import item as radicale_item
-from radicale import storage
+from radicale import pathutils, storage
 from radicale.storage import multifilesystem
 
 
@@ -71,6 +72,8 @@ def _ctag_path(collection):
 
 def test_sync_token_is_remembered(tmp_path, monkeypatch):
     """Reading the token back does not walk the collection."""
+    if not pathutils.path_is_collision_free_case_sensitive(tmp_path):
+        pytest.skip("TEMP is not case-sensitive (catch problem with hfsplus): %r" % tmp_path)
     storage_ = _storage(tmp_path)
     collection = _calendar(storage_)
     with storage_.acquire_lock("w"):
@@ -101,6 +104,8 @@ def test_a_cold_token_is_walked_once_by_concurrent_readers(tmp_path,
     before the first of them has stored it again.  Walking is what the
     collection costs, so exactly one of them may do it.
     """
+    if not pathutils.path_is_collision_free_case_sensitive(tmp_path):
+        pytest.skip("TEMP is not case-sensitive (catch problem with hfsplus): %r" % tmp_path)
     storage_ = _storage(tmp_path)
     collection = _calendar(storage_)
     with storage_.acquire_lock("w"):

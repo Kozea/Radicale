@@ -1,5 +1,6 @@
 # This file is part of Radicale - CalDAV and CardDAV server
 # Copyright © 2026-2026 oliviasculley <olivia@sculley.dev>
+# Copyright © 2027-2027 Peter Bieringer <pb@bieringer.de>
 #
 # This library is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
@@ -998,8 +999,7 @@ class TestSharingCoverage(BaseTest):
         _, _, answer = self._api("map", "create", {
             "User": "user", "PathMapped": collection + "event1.ics/",
             "PathOrToken": "/user/item.ics/", "Permissions": "r",
-        }, check=400)
-        assert "not a collection" in answer
+        }, check=403)
         _, _, answer = self._api("map", "create", {
             "User": "user", "PathMapped": collection,
             "PathOrToken": "/user/badprop.ics/", "Permissions": "r",

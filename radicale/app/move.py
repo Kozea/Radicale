@@ -3,7 +3,7 @@
 # Copyright © 2008 Pascal Halter
 # Copyright © 2008-2017 Guillaume Ayoub
 # Copyright © 2017-2023 Unrud <unrud@outlook.com>
-# Copyright © 2023-2026 Peter Bieringer <pb@bieringer.de>
+# Copyright © 2023-2027 Peter Bieringer <pb@bieringer.de>
 #
 # This library is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
@@ -34,7 +34,7 @@ from radicale.log import logger
 class ApplicationPartMove(ApplicationBase):
 
     def do_MOVE(self, environ: types.WSGIEnviron, base_prefix: str,
-                path: str, user: str, user_groups: set, request_info: dict) -> types.WSGIResponse:
+                path: str, user: str, user_groups: set[str], request_info: dict) -> types.WSGIResponse:
         """Manage MOVE request."""
         actor = user
         raw_dest = environ.get("HTTP_DESTINATION", "")
@@ -55,6 +55,7 @@ class ApplicationPartMove(ApplicationBase):
                 return httputils.REMOTE_DESTINATION
 
         to_user = user
+        to_user_groups = user_groups
         to_permissions_filter = None
         permissions_filter = None
         shared = False
@@ -67,6 +68,7 @@ class ApplicationPartMove(ApplicationBase):
                     # overwrite and run through extended permission check
                     path = share['PathMapped']
                     user = share['Owner']
+                    user_groups = set([])
                     permissions_filter = share['Permissions']
                 else:
                     if logger.isEnabledFor(logging.DEBUG):
@@ -91,14 +93,15 @@ class ApplicationPartMove(ApplicationBase):
         to_path = to_path[len(base_prefix):]
         if self._sharing._enabled:
             # Sharing by token or map (if enabled)
-            share = self._sharing.sharing_collection_resolver(to_path, to_user, user_groups)
+            share = self._sharing.sharing_collection_resolver(to_path, to_user, to_user_groups)
             if share:
                 shared = True
                 # overwrite and run through extended permission check
                 to_path = share['PathMapped']
                 to_user = share['Owner']
+                to_user_groups = set([])
                 to_permissions_filter = share['Permissions']
-        to_access = Access(self._rights, to_user, set([]), to_path, to_permissions_filter)
+        to_access = Access(self._rights, to_user, to_user_groups, to_path, to_permissions_filter)
         if not to_access.check("w"):
             logger.notice("MOVE request %r -> %r: missing write permission", path, to_path)
             return httputils.NOT_ALLOWED

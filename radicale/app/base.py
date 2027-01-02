@@ -1,6 +1,6 @@
 # This file is part of Radicale - CalDAV and CardDAV server
 # Copyright © 2020 Unrud <unrud@outlook.com>
-# Copyright © 2024-2026 Peter Bieringer <pb@bieringer.de>
+# Copyright © 2024-2027 Peter Bieringer <pb@bieringer.de>
 #
 # This library is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
@@ -326,7 +326,7 @@ class Access:
     _parent_permissions: Optional[str]
     _permissions_filter: Union[str, None] = None
 
-    def __init__(self, rights: rights.BaseRights, user: str, user_groups: set, path: str, permissions_filter: Union[str, None] = None
+    def __init__(self, rights: rights.BaseRights, user: str, user_groups: set[str], path: str, permissions_filter: Union[str, None] = None
                  ) -> None:
         self._rights = rights
         self.user = user
@@ -355,6 +355,8 @@ class Access:
 
     def check(self, permission: str,
               item: Optional[types.CollectionOrItem] = None) -> bool:
+        if logger.isEnabledFor(logging.DEBUG):
+            logger.trace("Access/check: permission=%r item=%r self.permissions=%r self.parent_permissions=%r self.path=%r self.parent_path=%r", permission, item, self.permissions, self.parent_permissions, self.path, self.parent_path)
         if permission not in rights.INTERNAL_PERMISSIONS_ITEM:
             raise ValueError("Invalid permission argument: %r" % permission)
         if not item:

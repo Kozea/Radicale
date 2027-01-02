@@ -6,7 +6,7 @@
 # Copyright © 2024-2024 Pieter Hijma <pieterhijma@users.noreply.github.com>
 # Copyright © 2024-2024 Ray <ray@react0r.com>
 # Copyright © 2024-2025 Georgiy <metallerok@gmail.com>
-# Copyright © 2024-2026 Peter Bieringer <pb@bieringer.de>
+# Copyright © 2024-2027 Peter Bieringer <pb@bieringer.de>
 # Copyright © 2025-2025 David Greaves <david@dgreaves.com>
 #
 # This library is free software: you can redistribute it and/or modify
@@ -1162,7 +1162,7 @@ def test_filter(collection_tag: str, item: radicale_item.Item,
 class ApplicationPartReport(ApplicationBase):
 
     def do_REPORT(self, environ: types.WSGIEnviron, base_prefix: str,
-                  path: str, user: str, user_groups: set, request_info: dict) -> types.WSGIResponse:
+                  path: str, user: str, user_groups: set[str], request_info: dict) -> types.WSGIResponse:
         """Manage REPORT request."""
         permissions_filter = None
         share = None
@@ -1174,6 +1174,7 @@ class ApplicationPartReport(ApplicationBase):
                     # overwrite and run through extended permission check
                     path = share['PathMapped']
                     user = share['Owner']
+                    user_groups = set([])
                     permissions_filter = share['Permissions']
                 else:
                     if logger.isEnabledFor(logging.DEBUG):

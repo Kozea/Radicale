@@ -3,7 +3,7 @@
 # Copyright © 2008 Pascal Halter
 # Copyright © 2008-2017 Guillaume Ayoub
 # Copyright © 2017-2021 Unrud <unrud@outlook.com>
-# Copyright © 2025-2026 Peter Bieringer <pb@bieringer.de>
+# Copyright © 2025-2027 Peter Bieringer <pb@bieringer.de>
 #
 # This library is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
@@ -698,7 +698,7 @@ class ApplicationPartPropfind(ApplicationBase):
                 yield item, permission, raw_permissions
 
     def do_PROPFIND(self, environ: types.WSGIEnviron, base_prefix: str,
-                    path: str, user: str, user_groups: set, request_info: dict) -> types.WSGIResponse:
+                    path: str, user: str, user_groups: set[str], request_info: dict) -> types.WSGIResponse:
         """Manage PROPFIND request."""
         actor = user
         http_depth = environ.get("HTTP_DEPTH", "0")
@@ -714,6 +714,7 @@ class ApplicationPartPropfind(ApplicationBase):
                     # overwrite and run through extended permission check
                     path = share['PathMapped']
                     user = share['Owner']
+                    user_groups = set([])
                     permissions_filter = share['Permissions']
                     shares[share['PathOrToken']] = share
                     if logger.isEnabledFor(logging.DEBUG):
@@ -827,10 +828,11 @@ class ApplicationPartPropfind(ApplicationBase):
                             continue
                         c_path = share['PathMapped']
                         c_user = share['Owner']
+                        c_user_groups: set[str] = set([])
                         c_permissions_filter = share['Permissions']
                         if logger.isEnabledFor(logging.DEBUG):
                             logger.trace("PROPFIND: test shared collection: PathOrToken=%r PathMapped=%r Owner=%r Permissions=%r", c_share, c_path, c_user, c_permissions_filter)
-                        c_access = Access(self._rights, c_user, set([]), c_path, c_permissions_filter)
+                        c_access = Access(self._rights, c_user, c_user_groups, c_path, c_permissions_filter)
                         share_freebusy_only = (
                             "f" in c_access.permissions and not c_access.check("r"))
                         if not c_access.check("r") and not c_access.allows_freebusy():
