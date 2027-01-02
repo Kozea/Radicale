@@ -25,10 +25,11 @@ from radicale import pathutils, storage
 from radicale.storage.multifilesystem.base import CollectionBase
 from radicale.storage.multifilesystem.ctag import CollectionPartCtag
 from radicale.storage.multifilesystem.history import CollectionPartHistory
+from radicale.storage.multifilesystem.uid import CollectionPartUid
 
 
 class CollectionPartDelete(CollectionPartCtag, CollectionPartHistory,
-                           CollectionBase):
+                           CollectionPartUid, CollectionBase):
 
     def delete(self, href: Optional[str] = None) -> None:
         if href is None:
@@ -51,6 +52,7 @@ class CollectionPartDelete(CollectionPartCtag, CollectionPartHistory,
             path = pathutils.path_to_filesystem(self._filesystem_path, href, self._is_collision_free)
             if not os.path.isfile(path):
                 raise storage.ComponentNotFoundError(href)
+            uids = self._take_uids()
             os.remove(path)
             self._storage._sync_directory(os.path.dirname(path))
             # Track the change
@@ -63,3 +65,4 @@ class CollectionPartDelete(CollectionPartCtag, CollectionPartHistory,
             if os.path.isfile(cache_file):
                 os.remove(cache_file)
                 self._storage._sync_directory(cache_folder)
+            self._put_uids(uids, {href: None})

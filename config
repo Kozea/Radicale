@@ -330,6 +330,10 @@ type = none
 # Note: only used when the collection folder keeps its mtimes apart finitely enough, which is checked at startup
 #cache_sync_token = False
 
+# Remember the UIDs of the items of a collection instead of reading all items to store a new one (improves speed)
+# Note: only used when the collection folder keeps its mtimes apart finely enough, which is checked at startup
+#cache_uid = False
+
 # Sync file system after each write
 #filesystem_fsync = True
 

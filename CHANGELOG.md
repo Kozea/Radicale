@@ -47,6 +47,7 @@
 * Fix: sharing: deny paths not starting with / (anyhow not supported and causing exception)
 * Fix: sharing: clear user_groups for mapped shares (avoid sharing collections permitted by group access with rights/from_file as not resolvable in case group/from_auth)
 * Adjust: sharing: deny requested share permissions out of RrWw if not permitted for owner (early block on create/update, upfront of access check on request)
+* Improve: storing a new event or contact no longer reads all items of the collection to check that its UID is not in use yet, if `[storage] cache_uid` is turned on. Off by default, and not used when the collection folder does not keep its mtimes apart finely enough, which is measured at startup
 
 ## 3.9.4
 * Add: GitHub Actions dependency audit on pushes to master and a daily schedule
