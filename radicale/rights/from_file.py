@@ -101,7 +101,7 @@ class Rights(rights.BaseRights):
                 raise RuntimeError("Error in section %r of rights file %r: "
                                    "%s" % (section, self._filename, e)) from e
 
-    def authorization(self, user: str, user_groups: set, path: str) -> str:
+    def authorization(self, user: str, user_groups: set[str], path: str) -> str:
         user = user or ""
         sane_path = pathutils.strip_path(path)
         # Prevent "regex injection"

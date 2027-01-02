@@ -207,7 +207,7 @@ class ApplicationPartGet(ApplicationBase):
         return client.OK, headers, answer, None
 
     def do_GET(self, environ: types.WSGIEnviron, base_prefix: str, path: str,
-               user: str, user_groups: set, request_info: dict) -> types.WSGIResponse:
+               user: str, user_groups: set[str], request_info: dict) -> types.WSGIResponse:
         """Manage GET request."""
         # Redirect to /.web if the root path is requested
         if not pathutils.strip_path(path):

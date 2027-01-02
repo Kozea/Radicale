@@ -296,7 +296,7 @@ def prepare(vobject_items: List[vobject.base.Component], path: str,
 class ApplicationPartPut(ApplicationBase):
 
     def do_PUT(self, environ: types.WSGIEnviron, base_prefix: str,
-               path: str, user: str, user_groups: set, request_info: dict) -> types.WSGIResponse:
+               path: str, user: str, user_groups: set[str], request_info: dict) -> types.WSGIResponse:
         """Manage PUT request."""
         actor = user
         permissions_filter = None

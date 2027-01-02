@@ -1162,7 +1162,7 @@ def test_filter(collection_tag: str, item: radicale_item.Item,
 class ApplicationPartReport(ApplicationBase):
 
     def do_REPORT(self, environ: types.WSGIEnviron, base_prefix: str,
-                  path: str, user: str, user_groups: set, request_info: dict) -> types.WSGIResponse:
+                  path: str, user: str, user_groups: set[str], request_info: dict) -> types.WSGIResponse:
         """Manage REPORT request."""
         permissions_filter = None
         share = None

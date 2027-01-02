@@ -34,7 +34,7 @@ from radicale.log import logger
 class ApplicationPartMove(ApplicationBase):
 
     def do_MOVE(self, environ: types.WSGIEnviron, base_prefix: str,
-                path: str, user: str, user_groups: set, request_info: dict) -> types.WSGIResponse:
+                path: str, user: str, user_groups: set[str], request_info: dict) -> types.WSGIResponse:
         """Manage MOVE request."""
         actor = user
         raw_dest = environ.get("HTTP_DESTINATION", "")

@@ -698,7 +698,7 @@ class ApplicationPartPropfind(ApplicationBase):
                 yield item, permission, raw_permissions
 
     def do_PROPFIND(self, environ: types.WSGIEnviron, base_prefix: str,
-                    path: str, user: str, user_groups: set, request_info: dict) -> types.WSGIResponse:
+                    path: str, user: str, user_groups: set[str], request_info: dict) -> types.WSGIResponse:
         """Manage PROPFIND request."""
         actor = user
         http_depth = environ.get("HTTP_DEPTH", "0")

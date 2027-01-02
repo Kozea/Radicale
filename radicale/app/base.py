@@ -326,7 +326,7 @@ class Access:
     _parent_permissions: Optional[str]
     _permissions_filter: Union[str, None] = None
 
-    def __init__(self, rights: rights.BaseRights, user: str, user_groups: set, path: str, permissions_filter: Union[str, None] = None
+    def __init__(self, rights: rights.BaseRights, user: str, user_groups: set[str], path: str, permissions_filter: Union[str, None] = None
                  ) -> None:
         self._rights = rights
         self.user = user
