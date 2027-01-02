@@ -1200,6 +1200,14 @@ class TestSharingApiSanity(BaseTest):
             _, headers, answer = self.request("GET", path_mapped_item1, check=200, login="owner:ownerpw")
             assert "UID:event1" in answer
 
+            logging.info("\n*** create map with PathMapped and User and invalid PathOrToken (json)")
+            json_dict = {}
+            json_dict['User'] = "user"
+            json_dict['PathMapped'] = path_mapped
+            json_dict['PathOrToken'] = "-" + path_shared
+            json_dict['Properties'] = {"D:displayname": "Test"}
+            _, headers, answer = self._sharing_api_json("map", "create", check=400, login="owner:ownerpw", json_dict=json_dict)
+
             logging.info("\n*** create map with PathMapped and User and PathOrToken (json)")
             json_dict = {}
             json_dict['User'] = "user"
