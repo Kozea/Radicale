@@ -44,6 +44,9 @@
 * Adjustment: server/hypercorn: do not set wsgi_max_body_size to max_content_length as return code is 400 instead of 413 and no log entry occurs
 * Improve: server/startup-message: add server type to log
 * Improve: adjust tests to cover improved behavoir of vobject >= 0.9.14 related to invalid content
+* Fix: sharing: deny paths not starting with / (anyhow not supported and causing exception)
+* Fix: sharing: clear user_groups for mapped shares (avoid sharing collections permitted by group access with rights/from_file as not resolvable in case group/from_auth)
+* Adjust: sharing: deny requested share permissions out of RrWw if not permitted for owner (early block on create/update, upfront of access check on request)
 
 ## 3.9.4
 * Add: GitHub Actions dependency audit on pushes to master and a daily schedule
