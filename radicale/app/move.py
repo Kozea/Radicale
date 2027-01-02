@@ -55,6 +55,7 @@ class ApplicationPartMove(ApplicationBase):
                 return httputils.REMOTE_DESTINATION
 
         to_user = user
+        to_user_groups = user_groups
         to_permissions_filter = None
         permissions_filter = None
         shared = False
@@ -67,6 +68,7 @@ class ApplicationPartMove(ApplicationBase):
                     # overwrite and run through extended permission check
                     path = share['PathMapped']
                     user = share['Owner']
+                    user_groups = set([])
                     permissions_filter = share['Permissions']
                 else:
                     if logger.isEnabledFor(logging.DEBUG):
@@ -91,14 +93,15 @@ class ApplicationPartMove(ApplicationBase):
         to_path = to_path[len(base_prefix):]
         if self._sharing._enabled:
             # Sharing by token or map (if enabled)
-            share = self._sharing.sharing_collection_resolver(to_path, to_user, user_groups)
+            share = self._sharing.sharing_collection_resolver(to_path, to_user, to_user_groups)
             if share:
                 shared = True
                 # overwrite and run through extended permission check
                 to_path = share['PathMapped']
                 to_user = share['Owner']
+                to_user_groups = set([])
                 to_permissions_filter = share['Permissions']
-        to_access = Access(self._rights, to_user, set([]), to_path, to_permissions_filter)
+        to_access = Access(self._rights, to_user, to_user_groups, to_path, to_permissions_filter)
         if not to_access.check("w"):
             logger.notice("MOVE request %r -> %r: missing write permission", path, to_path)
             return httputils.NOT_ALLOWED

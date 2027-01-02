@@ -122,6 +122,7 @@ class ApplicationPartProppatch(ApplicationBase):
                     # overwrite and run through extended permission check
                     path = share['PathMapped']
                     user = share['Owner']
+                    user_groups = set([])
                     permissions_filter = share['Permissions']
                 else:
                     if logger.isEnabledFor(logging.DEBUG):

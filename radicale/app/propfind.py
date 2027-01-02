@@ -714,6 +714,7 @@ class ApplicationPartPropfind(ApplicationBase):
                     # overwrite and run through extended permission check
                     path = share['PathMapped']
                     user = share['Owner']
+                    user_groups = set([])
                     permissions_filter = share['Permissions']
                     shares[share['PathOrToken']] = share
                     if logger.isEnabledFor(logging.DEBUG):
@@ -827,10 +828,11 @@ class ApplicationPartPropfind(ApplicationBase):
                             continue
                         c_path = share['PathMapped']
                         c_user = share['Owner']
+                        c_user_groups: set[str] = set([])
                         c_permissions_filter = share['Permissions']
                         if logger.isEnabledFor(logging.DEBUG):
                             logger.trace("PROPFIND: test shared collection: PathOrToken=%r PathMapped=%r Owner=%r Permissions=%r", c_share, c_path, c_user, c_permissions_filter)
-                        c_access = Access(self._rights, c_user, set([]), c_path, c_permissions_filter)
+                        c_access = Access(self._rights, c_user, c_user_groups, c_path, c_permissions_filter)
                         share_freebusy_only = (
                             "f" in c_access.permissions and not c_access.check("r"))
                         if not c_access.check("r") and not c_access.allows_freebusy():

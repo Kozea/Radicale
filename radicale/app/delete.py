@@ -84,6 +84,7 @@ class ApplicationPartDelete(ApplicationBase):
                 # overwrite and run through extended permission check
                 path = share['PathMapped']
                 user = share['Owner']
+                user_groups = set([])
                 permissions_filter = share['Permissions']
         access = Access(self._rights, user, user_groups, path, permissions_filter)
         if not access.check("w"):
