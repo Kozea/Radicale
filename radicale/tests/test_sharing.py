@@ -5206,7 +5206,10 @@ permissions: RrWw""")
                         "logging": {"request_header_on_debug": "False",
                                     "response_content_on_debug": "True",
                                     "request_content_on_debug": "True"},
-                        "rights": {"type": "owner_only"}})
+                        "rights": {"type": "owner_only"},
+                        # The key file cannot be created on every filesystem, and the
+                        # test checks that reloading logs no error.
+                        "push": {"enabled": "false"}})
 
         json_dict: dict
 

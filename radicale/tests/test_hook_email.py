@@ -403,6 +403,8 @@ permissions: RrWw""")
 
     def _email_hook(self, security="none", verify_mode="REQUIRED", dryrun="False"):
         self.configure({
+            # Push logs errors without hard links (VFAT); some tests count them.
+            "push": {"enabled": "false"},
             "hook": {
                 "type": "email",
                 "dryrun": dryrun,

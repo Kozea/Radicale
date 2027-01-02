@@ -418,6 +418,7 @@ class _FakeIMAP:
         self.login_calls: list = []
         self.starttls_called = False
         self.logout_called = False
+        self.shutdown_called = False
         self.secure = ssl_context is not None
         box.connections.append(self)
 
@@ -450,6 +451,9 @@ class _FakeIMAP:
         self.logout_called = True
         if box.logout_error is not None:
             raise box.logout_error
+
+    def shutdown(self) -> None:
+        self.shutdown_called = True
 
 
 class _ScriptedServer:
@@ -1196,6 +1200,7 @@ class TestAuthServers(BaseTest):
                 patch("radicale.auth.imap.imaplib.IMAP4", _FakeIMAP):
             assert _principal(self, "owner:secret", check=401) == ""
         assert caplog.messages.count("IMAP authentication failed for user 'owner': no") == 1
+        assert box.connections[-1].shutdown_called
 
         box = _ImapBox()
         box.connect_error = OSError("down")
@@ -1658,6 +1663,8 @@ class TestAuthServers(BaseTest):
             self._backend_timeout(caplog, monkeypatch, "imap", step)
             setattr(box, fails, None)
             assert _principal(self, "owner:secret") == "/owner/"
+        # the failed login closes its connection as well
+        assert all(connection.shutdown_called for connection in box.connections)
 
     def test_imap_timeout_without_server_timeout(self, caplog, monkeypatch) -> None:
         """With ``server_timeout = 0`` the operating system can still end a

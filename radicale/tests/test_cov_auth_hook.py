@@ -486,6 +486,9 @@ class TestImapOauthPamGaps(BaseTest):
             def logout(self):
                 pass
 
+            def shutdown(self):
+                pass
+
         monkeypatch.setattr("radicale.auth.imap.imaplib.IMAP4", OkIMAP)
         assert backend._login("a", "b") == "a"
 
