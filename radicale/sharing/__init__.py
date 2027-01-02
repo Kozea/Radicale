@@ -173,6 +173,16 @@ def check_template_not_empty(data: Any) -> str:
     return data
 
 
+def permission_check(required: str, permitted) -> bool:
+    for permission in required:
+        if permission not in "RWrw":
+            # skip
+            continue
+        if (permission not in permitted):
+            return False
+    return True
+
+
 FREEBUSY_VIEW_FORMATS: Sequence[str] = ("vfreebusy", "vevent")
 
 
@@ -1151,10 +1161,13 @@ class BaseSharing:
                         logger.warning("%s: PathMapped=%r Permissions=%r not supported for Conversion=%r", api_info, PathMapped, Permissions, Conversion)
                         return httputils.bad_request("Permissions are not supported for conversion: %r" % Permissions)
 
-            # check access Permissions
+            # check access permissions against requested ones
             access = Access(self._rights, user, user_groups, PathMapped, None)
-            if not access.check("r"):
-                logger.warning("%s: access to PathMapped=%r not allowed for owner %r", api_info, PathMapped, user)
+            if access is None:
+                logger.warning("%s: access to PathMapped=%r not allowed for owner %r (no permissions found)", api_info, PathMapped, user)
+                return httputils.NOT_ALLOWED
+            elif not permission_check(Permissions, access.permissions):
+                logger.warning("%s: access to PathMapped=%r having permission %r with requested Permission=%r not allowed for owner %r", api_info, PathMapped, access.permissions, Permissions, user)
                 return httputils.NOT_ALLOWED
 
             if Conversion is None:
@@ -1492,6 +1505,15 @@ class BaseSharing:
                 if PathMapped is not None and PathMapped != share['PathMapped']:
                     # changing the target collection is not permitted
                     logger.error("%s: change PathMapped=%r->%r PathOrToken=%r User=%r not permitted on 'update'", api_info, share['PathMapped'], PathMapped, share['PathOrToken'], User)
+                    return httputils.NOT_ALLOWED
+
+                # check access permissions against requested ones
+                access = Access(self._rights, user, user_groups, share['PathMapped'], None)
+                if access is None:
+                    logger.warning("%s: access to PathMapped=%r not allowed for owner %r (no permissions found)", api_info, share['PathMapped'], user)
+                    return httputils.NOT_ALLOWED
+                elif (Permissions is not None) and (not permission_check(Permissions, access.permissions)):
+                    logger.warning("%s: access to PathMapped=%r having permission %r with requested Permission=%r not allowed for owner %r", api_info, share['PathMapped'], access.permissions, Permissions, user)
                     return httputils.NOT_ALLOWED
 
                 if ShareType == "map":

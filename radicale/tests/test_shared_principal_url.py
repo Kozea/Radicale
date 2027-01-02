@@ -54,7 +54,7 @@ class TestSharedPrincipalUrl(BaseTest):
                 "User": "user",
                 "PathMapped": "/owner/",
                 "PathOrToken": "/user/principal/",
-                "Permissions": "Rr",
+                "Permissions": "R",
                 "Enabled": True,
                 "Hidden": False,
             }),

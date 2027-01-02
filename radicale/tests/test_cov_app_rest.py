@@ -728,7 +728,7 @@ class TestCovAppRestSharing(BaseTest):
                   conversion="bday")
         self._map("/owner/empty/", "/user/empty-bday/", permissions="r",
                   conversion="bday")
-        self._map("/owner/", "/user/home/", permissions="Rr")
+        self._map("/owner/", "/user/home/", permissions="R")
         caplog.set_level(logging.DEBUG)
         previous = logger.level
         logger.setLevel(logging.WARNING)

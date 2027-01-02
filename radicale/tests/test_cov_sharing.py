@@ -998,8 +998,7 @@ class TestSharingCoverage(BaseTest):
         _, _, answer = self._api("map", "create", {
             "User": "user", "PathMapped": collection + "event1.ics/",
             "PathOrToken": "/user/item.ics/", "Permissions": "r",
-        }, check=400)
-        assert "not a collection" in answer
+        }, check=403)
         _, _, answer = self._api("map", "create", {
             "User": "user", "PathMapped": collection,
             "PathOrToken": "/user/badprop.ics/", "Permissions": "r",

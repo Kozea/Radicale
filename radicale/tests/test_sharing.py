@@ -5053,20 +5053,13 @@ permissions: RrWw""")
             assert "D:write" in privileges_list
             assert "D:all" not in privileges_list
 
-            logging.info("\n*** create map user1/owner1 with adjusted default permissions -> 200")
+            logging.info("\n*** create map user1/owner1 with adjusted default permissions which aren't permitted -> 403")
             self.configure({"sharing": {"default_permissions_create_map": "RrWw"}})
             json_dict = {}
             json_dict['User'] = "user1"
             json_dict['PathMapped'] = path_owner1_RrWw
             json_dict['PathOrToken'] = path_user1_RrWw
-            _, headers, answer = self._sharing_api_json("map", "create", check=200, login="owner1:owner1pw", json_dict=json_dict)
-
-            logging.info("\n*** list (json->json)")
-            _, headers, answer = self._sharing_api_json("map", "list", check=200, login="owner1:owner1pw", json_dict=json_dict)
-            answer_dict = json.loads(answer)
-            assert answer_dict['Status'] == "success"
-            assert answer_dict['Lines'] == 1
-            assert answer_dict['Content'][0]['Permissions'] == "RrWw"
+            _, headers, answer = self._sharing_api_json("map", "create", check=403, login="owner1:owner1pw", json_dict=json_dict)
 
             # create token
             self.configure({"sharing": {"default_permissions_create_token": "r"}})
@@ -5103,20 +5096,10 @@ permissions: RrWw""")
             assert answer_dict['Lines'] == 1
             assert answer_dict['Content'][0]['Permissions'] == "rw"
 
-            logging.info("\n*** create token user1/owner1 with adjusted default permissions -> 200")
+            logging.info("\n*** create token user1/owner1 with adjusted default permissions which aren't permitted -> 403")
             self.configure({"sharing": {"default_permissions_create_token": "RrWw"}})
             del json_dict['PathOrToken']
-            _, headers, answer = self._sharing_api_json("token", "create", check=200, login="owner1:owner1pw", json_dict=json_dict)
-            answer_dict = json.loads(answer)
-            Token = answer_dict['PathOrToken']
-
-            logging.info("\n*** list (json->json)")
-            json_dict['PathOrToken'] = Token
-            _, headers, answer = self._sharing_api_json("token", "list", check=200, login="owner1:owner1pw", json_dict=json_dict)
-            answer_dict = json.loads(answer)
-            assert answer_dict['Status'] == "success"
-            assert answer_dict['Lines'] == 1
-            assert answer_dict['Content'][0]['Permissions'] == "RrWw"
+            _, headers, answer = self._sharing_api_json("token", "create", check=403, login="owner1:owner1pw", json_dict=json_dict)
 
     def test_sharing_api_map_report_base(self) -> None:
         """share-by-map API usage tests related to report."""
