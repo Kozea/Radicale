@@ -8827,8 +8827,8 @@ permissions: RrWw""")
             logging.info("\n*** PROPPATCH collection user1@domain.tld -> not found")
             self._proppatch_calendar_color(path_shared_r_user, login="user1@domain.tld:user1@pw", color="#FFFFFF", check=404)
 
-    def test_sharing_api_map_user_group_by_local(self) -> None:
-        """share-by-map API usage tests related user group by local."""
+    def test_sharing_api_map_user_group_by_local_with_htgroup(self) -> None:
+        """share-by-map API usage tests related user group by local with htgroup."""
         self.configure({"auth": {"type": "htpasswd",
                                  "htpasswd_filename": self.htpasswd_file_path,
                                  "htpasswd_encryption": "plain"},
