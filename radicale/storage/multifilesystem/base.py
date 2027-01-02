@@ -80,6 +80,7 @@ class StorageBase(storage.BaseStorage):
     _use_cache_subfolder_for_synctoken: bool
     _use_mtime_and_size_for_item_cache: bool
     _cache_sync_token: bool
+    _cache_uid: bool
     _debug_cache_actions: bool
     _folder_umask: str
     _config_umask: int
@@ -104,6 +105,7 @@ class StorageBase(storage.BaseStorage):
             "storage", "use_mtime_and_size_for_item_cache")
         self._cache_sync_token = configuration.get(
             "storage", "cache_sync_token")
+        self._cache_uid = configuration.get("storage", "cache_uid")
         self._folder_umask = configuration.get(
             "storage", "folder_umask")
         self._debug_cache_actions = configuration.get(
@@ -127,7 +129,7 @@ class StorageBase(storage.BaseStorage):
             path = path.replace(self._get_collection_root_folder(), self._get_collection_cache_folder())
         elif (self._use_cache_subfolder_for_history is True) and (subfolder == "history"):
             path = path.replace(self._get_collection_root_folder(), self._get_collection_cache_folder())
-        elif (self._use_cache_subfolder_for_synctoken is True) and (subfolder == "sync-token"):
+        elif (self._use_cache_subfolder_for_synctoken is True) and (subfolder in ("sync-token", "uid")):
             path = path.replace(self._get_collection_root_folder(), self._get_collection_cache_folder())
         return os.path.join(path, folder, subfolder)
 

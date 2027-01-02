@@ -24,6 +24,7 @@ Uses one folder per collection and one file per collection entry.
 
 """
 
+import contextlib
 import os
 import sys
 import time
@@ -53,6 +54,7 @@ MTIME_NS_TEST: int = 999999999999
 # The remembered sync token is trusted while the collection directory keeps
 # its mtime, so two changes must not be able to carry the same one.  This is
 # the resolution below which that is assumed to hold (ns).  See ctag.py.
+# The remembered UIDs (uid.py) need the same.
 MTIME_NS_MAX_FOR_SYNC_TOKEN_CACHE: int = 10000000  # 10 ms
 
 
@@ -88,7 +90,20 @@ class Collection(
                 continue
             if item is not None and item.uid == uid:
                 return True
-        return super().has_uid(uid)
+        if not self._storage._cache_uid:
+            return super().has_uid(uid)
+        uids = self._load_uids()
+        if uids is not None:
+            hrefs = [href for href, uid_ in uids.items() if uid_ == uid]
+            if not hrefs:
+                return False
+            for href in hrefs:
+                with contextlib.suppress(ValueError):
+                    item = self._get(href, verify_href=False)
+                    if item is not None and item.uid == uid:
+                        return True
+            # An item file was edited in place, don't trust the list.
+        return uid in self._walk_uids().values()
 
     @property
     def path(self) -> str:
@@ -267,6 +282,16 @@ class Storage(
                 "the item mtime resolution is %d ns" % mtime_ns_precision)
             self._cache_sync_token = False
         logger.info("Storage cache for the sync token: %s", self._cache_sync_token)
+        if self._cache_uid and (
+                mtime_ns_precision is None or
+                mtime_ns_precision >= MTIME_NS_MAX_FOR_SYNC_TOKEN_CACHE):
+            logger.info(
+                "Storage cache for the UIDs disabled: %s",
+                "the item mtime resolution test was not successful"
+                if mtime_ns_precision is None else
+                "the item mtime resolution is %d ns" % mtime_ns_precision)
+            self._cache_uid = False
+        logger.info("Storage cache for the UIDs: %s", self._cache_uid)
         logger.debug("Storage cache action logging: %s", self._debug_cache_actions)
         if self._use_cache_subfolder_for_item is True or self._use_cache_subfolder_for_history is True or self._use_cache_subfolder_for_synctoken is True:
             logger.info("Storage cache subfolder: %r", self._get_collection_cache_folder())

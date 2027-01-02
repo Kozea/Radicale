@@ -31,11 +31,12 @@ from radicale.storage.multifilesystem.cache import CollectionPartCache
 from radicale.storage.multifilesystem.ctag import CollectionPartCtag
 from radicale.storage.multifilesystem.get import CollectionPartGet
 from radicale.storage.multifilesystem.history import CollectionPartHistory
+from radicale.storage.multifilesystem.uid import CollectionPartUid
 
 
 class CollectionPartUpload(CollectionPartCtag, CollectionPartGet,
                            CollectionPartCache, CollectionPartHistory,
-                           CollectionBase):
+                           CollectionPartUid, CollectionBase):
 
     def upload(self, href: str, item: radicale_item.Item
                ) -> Tuple[radicale_item.Item, Optional[radicale_item.Item]]:
@@ -43,6 +44,7 @@ class CollectionPartUpload(CollectionPartCtag, CollectionPartGet,
             raise pathutils.UnsafePathError(href)
         path = pathutils.path_to_filesystem(self._filesystem_path, href, self._is_collision_free)
         old_item = self._get(href, verify_href=False)
+        uids = self._take_uids()
         try:
             with self._atomic_write(path, newline="") as fo:  # type: ignore
                 f = cast(TextIO, fo)
@@ -71,6 +73,7 @@ class CollectionPartUpload(CollectionPartCtag, CollectionPartGet,
         uploaded_item = self._get(href, verify_href=False)
         if uploaded_item is None:
             raise RuntimeError("Storage modified externally")
+        self._put_uids(uids, {href: uploaded_item.uid})
         return uploaded_item, old_item
 
     def _upload_all_nonatomic(self, items: Iterable[radicale_item.Item],

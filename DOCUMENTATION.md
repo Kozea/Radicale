@@ -2119,6 +2119,22 @@ Notes:
 * the remembered token is dropped by every write
 * a change made behind Radicale's back is noticed through the modification time of the collection folder, so the cache is only used when that time is kept apart finely enough; this is measured at startup, and the cache is turned off when it is not
 
+##### cache_uid
+
+_(>= 3.9.5)_
+
+Remember the UIDs of the items of a collection instead of reading all items whenever a new one is stored (improves speed)
+
+An event or contact may only be stored if no other one in the collection has the same UID. Without this option every item is read to check that, so adding an event takes longer the more events a calendar has.
+
+Default: `False`
+
+Notes:
+* turn it on only after checking the mtime precision of the used filesystem
+* the list is stored in the collection folder and updated by every write; servers that share the folder also share the list, and the option can be turned on for only some of them
+* with `use_cache_subfolder_for_synctoken` the list is stored in the subfolder `collection-cache` too, so the same note about multi-instance setups applies
+* files added or removed without Radicale are noticed through the modification time of the collection folder, as with `cache_sync_token`; an item file that is edited in place to get another UID is not noticed
+
 ##### filesystem_fsync
 
 Sync file system after each write

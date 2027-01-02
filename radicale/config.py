@@ -653,6 +653,10 @@ DEFAULT_CONFIG_SCHEMA: types.CONFIG_SCHEMA = OrderedDict([
             "value": "False",
             "help": "remember the sync token of a collection instead of deriving it on every request (improves speed; only used when the filesystem keeps collection mtimes apart, see the startup check)",
             "type": bool}),
+        ("cache_uid", {
+            "value": "False",
+            "help": "remember the UIDs of the items of a collection instead of reading all items to store a new one (improves speed; only used when the filesystem keeps collection mtimes apart, see the startup check)",
+            "type": bool}),
         ("folder_umask", {
             "value": "",
             "help": "umask for folder creation (empty: system default)",

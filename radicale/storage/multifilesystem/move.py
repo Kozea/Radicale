@@ -37,6 +37,10 @@ class StoragePartMove(StorageBase):
         assert item.href
         move_from = pathutils.path_to_filesystem(item.collection._filesystem_path, item.href, self._is_collision_free)
         move_to = pathutils.path_to_filesystem(to_collection._filesystem_path, to_href, self._is_collision_free)
+        same_collection = (item.collection._filesystem_path ==
+                           to_collection._filesystem_path)
+        uids = item.collection._take_uids()
+        to_uids = uids if same_collection else to_collection._take_uids()
         try:
             os.replace(move_from, move_to)
         except OSError as e:
@@ -70,6 +74,11 @@ class StoragePartMove(StorageBase):
         to_collection._clean_history()
         if item.collection._filesystem_path != to_collection._filesystem_path:
             item.collection._clean_history()
+        if same_collection:
+            to_collection._put_uids(uids, {item.href: None, to_href: item.uid})
+        else:
+            item.collection._put_uids(uids, {item.href: None})
+            to_collection._put_uids(to_uids, {to_href: item.uid})
 
     def move_collection(self, collection: storage.BaseCollection,
                         to_path: str) -> None:
