@@ -443,7 +443,10 @@ class BaseSharing:
             with open(tmp_path, mode, newline=newline,
                       encoding=None if "b" in mode else self._encoding) as tmp:
                 if exists:
-                    shutil.copymode(path, tmp_path)
+                    # not possible on e.g. VFAT or NTFS, where files have no
+                    # permissions of their own
+                    with contextlib.suppress(OSError):
+                        shutil.copymode(path, tmp_path)
                 yield tmp
                 tmp.flush()
                 if self.configuration.get("storage", "filesystem_fsync"):

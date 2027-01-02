@@ -18,13 +18,14 @@
 
 import contextlib
 import csv
+import errno
 import os
 import pickle
 import sys
 
 import pytest
 
-from radicale import sharing
+from radicale import pathutils, sharing
 from radicale.tests import BaseTest
 
 
@@ -80,12 +81,36 @@ class TestSharingAtomicWrite(BaseTest):
     def test_csv_mode_is_kept(self) -> None:
         path = os.path.join(self.colpath, "sharing.csv")
         database = self._load("csv", path)
-        os.chmod(path, 0o600)
+        try:
+            os.chmod(path, 0o600)
+        except PermissionError:
+            pytest.skip("file system has no permissions")
+        if os.stat(path).st_mode & 0o777 != 0o600:
+            pytest.skip("file system has no permissions")
         assert self._create(database, "a")["status"] == "success"
         assert os.stat(path).st_mode & 0o777 == 0o600
 
-    @pytest.mark.skipif(sys.platform == "win32", reason="needs symlinks")
+    @pytest.mark.parametrize("database_type", ["csv", "files"])
+    def test_file_system_without_permissions(
+            self, monkeypatch, database_type) -> None:
+        """VFAT and NTFS can refuse to change the mode of a file."""
+        database = self._load(database_type)
+        assert self._create(database, "a")["status"] == "success"
+
+        def chmod(*args, **kwargs) -> None:
+            raise PermissionError(errno.EPERM, "Operation not permitted")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "chmod", chmod)
+            assert database.database_update_sharing(
+                ShareType="map", PathOrToken="/user/a/",
+                Permissions="rw")["status"] == "success"
+        row, = self._load(database_type).database_list_sharing(ShareType="map")
+        assert row["Permissions"] == "rw"
+
     def test_csv_symlink_is_kept(self) -> None:
+        if not pathutils.path_supports_symlink(self.colpath):
+            pytest.skip("file system has no symlinks")
         folder = os.path.join(self.colpath, "elsewhere")
         os.mkdir(folder)
         link = os.path.join(self.colpath, "sharing.csv")
