@@ -301,8 +301,10 @@ class BaseTest:
         assert not isinstance(response, int)
         return response
 
-    def _propfind_privileges(self, path: str, login) -> list[str]:
-        response = self._propfind_allprop(path, login)
+    def _propfind_privileges(self, path: str, login, check=207) -> list[str]:
+        response = self._propfind_allprop(path, login, check)
+        if not response:
+            return []
         status, prop = response["D:current-user-privilege-set"]
         logging.debug("prop: %r", prop)
         privileges = prop.findall(xmlutils.make_clark("D:privilege"))
