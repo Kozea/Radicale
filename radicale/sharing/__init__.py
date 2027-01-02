@@ -16,16 +16,21 @@
 # along with Radicale.  If not, see <http://www.gnu.org/licenses/>.
 
 import base64
+import contextlib
+import errno
 import io
 import json
 import logging
+import os
 import re
+import shutil
 import socket
 import uuid
 from csv import DictWriter
 from datetime import datetime
 from http import client
-from typing import Any, Sequence, Union
+from tempfile import TemporaryDirectory
+from typing import IO, Any, Iterator, Optional, Sequence, Union
 
 from radicale import (config, group, httputils, item, pathutils, rights,
                       storage, types, utils)
@@ -420,6 +425,30 @@ class BaseSharing:
                                 User: str) -> dict:
         """ delete sharing """
         return {"status": "not-implemented"}
+
+    @contextlib.contextmanager
+    def _atomic_write(self, path: str, mode: str = "w",
+                      newline: Optional[str] = None) -> Iterator[IO[Any]]:
+        """Write a database file so that a crash leaves the old or the new one."""
+        # keep a symlink and replace the file it points to
+        path = os.path.realpath(path)
+        exists = os.path.exists(path)
+        if exists and not os.access(path, os.W_OK):
+            raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), path)
+        parent_dir, name = os.path.split(path)
+        # Do not use mkstemp because it creates with permissions 0o600
+        with TemporaryDirectory(
+                prefix=".Radicale.tmp-", dir=parent_dir) as tmp_dir:
+            tmp_path = os.path.join(tmp_dir, name)
+            with open(tmp_path, mode, newline=newline,
+                      encoding=None if "b" in mode else self._encoding) as tmp:
+                if exists:
+                    shutil.copymode(path, tmp_path)
+                yield tmp
+                tmp.flush()
+                if self.configuration.get("storage", "filesystem_fsync"):
+                    pathutils.fsync(tmp.fileno())
+            os.replace(tmp_path, path)
 
     # *** functions called by cli ***
     def verify(self) -> bool:

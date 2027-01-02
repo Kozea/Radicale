@@ -288,7 +288,7 @@ class Sharing(sharing.BaseSharing):
                 if logger.isEnabledFor(logging.DEBUG):
                     logger.trace("sharing/%s/create: store share-config: %r into file %r", ShareType, row, sharing_config_file)
                 # write file
-                with open(sharing_config_file, "wb") as fb:
+                with self._atomic_write(sharing_config_file, "wb") as fb:
                     pickle.dump((version, row), fb)
                 if logger.isEnabledFor(logging.DEBUG):
                     logger.trace("sharing/*/create: share-config file stored: %r", sharing_config_file)
@@ -362,7 +362,7 @@ class Sharing(sharing.BaseSharing):
 
             try:
                 # write file
-                with open(sharing_config_file, "wb") as fb:
+                with self._atomic_write(sharing_config_file, "wb") as fb:
                     pickle.dump((version, row), fb)
                 if logger.isEnabledFor(logging.DEBUG):
                     logger.trace("sharing/%s/create: share-config file stored: %r", ShareType, sharing_config_file)
