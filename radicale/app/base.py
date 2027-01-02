@@ -355,6 +355,8 @@ class Access:
 
     def check(self, permission: str,
               item: Optional[types.CollectionOrItem] = None) -> bool:
+        if logger.isEnabledFor(logging.DEBUG):
+            logger.trace("Access/check: permission=%r item=%r self.permissions=%r self.parent_permissions=%r self.path=%r self.parent_path=%r", permission, item, self.permissions, self.parent_permissions, self.path, self.parent_path)
         if permission not in rights.INTERNAL_PERMISSIONS_ITEM:
             raise ValueError("Invalid permission argument: %r" % permission)
         if not item:
