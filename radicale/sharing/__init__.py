@@ -1135,6 +1135,22 @@ class BaseSharing:
                 logger.warning("%s: missing PathMapped", api_info)
                 return httputils.bad_request("Missing PathMapped")
 
+            if Permissions is None:
+                if ShareType == "token":
+                    Permissions = self.default_permissions_create_token
+                elif ShareType == "map":
+                    Permissions = self.default_permissions_create_map
+                else:
+                    # default
+                    Permissions = "r"
+            else:
+                Permissions = str(Permissions)
+                if Conversion == "bday":
+                    # bday is read-only and not supporting "Ee"
+                    if rights.intersect(Permissions, "Eew"):
+                        logger.warning("%s: PathMapped=%r Permissions=%r not supported for Conversion=%r", api_info, PathMapped, Permissions, Conversion)
+                        return httputils.bad_request("Permissions are not supported for conversion: %r" % Permissions)
+
             # check access Permissions
             access = Access(self._rights, user, user_groups, PathMapped, None)
             if not access.check("r"):
@@ -1169,22 +1185,6 @@ class BaseSharing:
                 for entry in Properties:
                     if entry not in OVERLAY_PROPERTIES_WHITELIST[property_whitelist]:
                         return httputils.bad_request("Property not supported to overlay for %r: %r" % (property_whitelist, entry))
-
-            if Permissions is None:
-                if ShareType == "token":
-                    Permissions = self.default_permissions_create_token
-                elif ShareType == "map":
-                    Permissions = self.default_permissions_create_map
-                else:
-                    # default
-                    Permissions = "r"
-            else:
-                Permissions = str(Permissions)
-                if Conversion == "bday":
-                    # bday is read-only and not supporting "Ee"
-                    if rights.intersect(Permissions, "Eew"):
-                        logger.warning("%s: PathMapped=%r Permissions=%r not supported for Conversion=%r", api_info, PathMapped, Permissions, Conversion)
-                        return httputils.bad_request("Permissions are not supported for conversion: %r" % Permissions)
 
             if Enabled is None:
                 Enabled = False # security by default
