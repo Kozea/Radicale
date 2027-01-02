@@ -2308,7 +2308,7 @@ class TestCovAppSharing(BaseTest):
 
     def _map(self, mapped, token, user="user", permissions="r",
              owner_login="owner:ownerpw", user_login="user:userpw",
-             properties=None, conversion=None):
+             properties=None, conversion=None, check=200):
         payload = {
             "User": user,
             "PathMapped": mapped,
@@ -2321,7 +2321,9 @@ class TestCovAppSharing(BaseTest):
             payload["Properties"] = properties
         if conversion:
             payload["Conversion"] = conversion
-        body = self._api("map", "create", payload, owner_login)
+        body = self._api("map", "create", payload, owner_login, check)
+        if check != 200:
+            return
         assert "success" in body
         self._api("map", "enable", {"PathOrToken": token}, owner_login)
         self._api("map", "enable", {"PathOrToken": token}, user_login)
