@@ -47,6 +47,7 @@
 * Fix: sharing: deny paths not starting with / (anyhow not supported and causing exception)
 * Fix: sharing: clear user_groups for mapped shares (avoid sharing collections permitted by group access with rights/from_file as not resolvable in case group/from_auth)
 * Adjust: sharing: deny requested share permissions out of RrWw if not permitted for owner (early block on create/update, upfront of access check on request)
+* Fix: a crash or a full disk while a share is changed no longer empties or cuts off the sharing database (types `csv` and `files`). It is written to a temporary file first, which then replaces the old one
 
 ## 3.9.4
 * Add: GitHub Actions dependency audit on pushes to master and a daily schedule
