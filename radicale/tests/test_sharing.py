@@ -4116,6 +4116,404 @@ permissions: RrWw""")
             privileges_P = self._propfind_privileges(path_share, login="user1:user1pw")
             assert "D:write-properties" in privileges_P
 
+    def test_sharing_api_permissions_dedicated_rights(self) -> None:
+        """sharing API usage tests related to dedicated rights permissions."""
+        rights_file_path = os.path.join(self.colpath, "rights")
+        with open(rights_file_path, "w") as f:
+            f.write("""\
+[default-collection]
+user: .+
+collection: {user}
+permissions: RrWw
+[owner1-r]
+user: owner1
+collection: {user}/cal-r(/.*)?
+permissions: r
+[owner1-w]
+user: owner1
+collection: {user}/cal-w(/.*)?
+permissions: w
+[owner1-rw]
+user: owner1
+collection: {user}/cal-rw(/.*)?
+permissions: rw
+[owner1-i]
+user: owner1
+collection: {user}/cal-i(/.*)?
+permissions: i
+""")
+
+        self.configure({"auth": {"type": "htpasswd",
+                                 "htpasswd_filename": self.htpasswd_file_path,
+                                 "htpasswd_encryption": "plain"},
+                        "sharing": {
+                                    "type": "csv",
+                                    "permit_create_map": True,
+                                    "permit_create_token": True,
+                                    "collection_by_map": "True",
+                                    "collection_by_token": "True"},
+                        "logging": {"request_header_on_debug": "False",
+                                    "response_content_on_debug": "True",
+                                    "rights_rule_doesnt_match_on_debug": "True",
+                                    "request_content_on_debug": "True"},
+                        "rights": {
+                                    "type": "owner_only", # for preparation
+                                    "file": rights_file_path,
+                        },
+                        })
+
+        json_dict: dict
+
+        path_user1_r = "/user1/owner-cal-r.ics/"
+        path_user1_w = "/user1/owner-cal-w.ics/"
+        path_user1_i = "/user1/owner-cal-i.ics/"
+        path_user1_wnr = "/user1/owner-cal-wnr.ics/"
+        path_user2_r = "/user2/owner-cal-r.ics/"
+        path_user2_w = "/user2/owner-cal-w.ics/"
+        path_user2_rnw = "/user2/owner-cal-rnw.ics/"
+        path_owner1_r = "/owner1/cal-r/"
+        path_owner1_w = "/owner1/cal-w/"
+        path_owner1_rw = "/owner1/cal-rw/"
+        path_owner1_i = "/owner1/cal-i/"
+
+        logging.info("\n*** prepare")
+        self.mkcalendar(path_owner1_r, login="owner1:owner1pw")
+        self.mkcalendar(path_owner1_w, login="owner1:owner1pw")
+        self.mkcalendar(path_owner1_rw, login="owner1:owner1pw")
+        self.mkcalendar(path_owner1_i, login="owner1:owner1pw")
+
+        # activate rights file
+        self.configure({"rights": {"type": "from_file"}})
+
+        for db_type in list(filter(lambda item: item != "none", sharing.INTERNAL_TYPES)):
+            logging.info("\n*** test: %s", db_type)
+            self.configure({"sharing": {"type": db_type}})
+
+            # create map checks
+            json_dict = {}
+
+            logging.info("\n*** create map owner1->user1 r->r -> 200")
+            json_dict['PathMapped'] = path_owner1_r
+            json_dict['PathOrToken'] = path_user1_r.replace(".ics", "-" + db_type + ".ics")
+            json_dict['Permissions'] = "r"
+            json_dict['User'] = "user1"
+            _, headers, answer = self._sharing_api_json("map", "create", check=200, login="owner1:owner1pw", json_dict=json_dict)
+
+            logging.info("\n*** create map owner1->user2 w->r -> 403")
+            json_dict['PathMapped'] = path_owner1_w
+            json_dict['PathOrToken'] = path_user2_r.replace(".ics", "-" + db_type + ".ics")
+            json_dict['Permissions'] = "r"
+            json_dict['User'] = "user2"
+            _, headers, answer = self._sharing_api_json("map", "create", check=403, login="owner1:owner1pw", json_dict=json_dict)
+
+            logging.info("\n*** create map owner1->user2 w->w -> 200")
+            json_dict['PathMapped'] = path_owner1_w
+            json_dict['PathOrToken'] = path_user2_w.replace(".ics", "-" + db_type + ".ics")
+            json_dict['Permissions'] = "w"
+            json_dict['User'] = "user2"
+            _, headers, answer = self._sharing_api_json("map", "create", check=200, login="owner1:owner1pw", json_dict=json_dict)
+
+            logging.info("\n*** create map owner1->user2 rw->r -> 200")
+            json_dict['PathMapped'] = path_owner1_rw
+            json_dict['PathOrToken'] = path_user2_rnw.replace(".ics", "-" + db_type + ".ics")
+            json_dict['Permissions'] = "r"
+            json_dict['User'] = "user2"
+            _, headers, answer = self._sharing_api_json("map", "create", check=200, login="owner1:owner1pw", json_dict=json_dict)
+
+            logging.info("\n*** create map owner1->user1 rw->w -> 200")
+            json_dict['PathMapped'] = path_owner1_rw
+            json_dict['PathOrToken'] = path_user1_wnr.replace(".ics", "-" + db_type + ".ics")
+            json_dict['Permissions'] = "w"
+            json_dict['User'] = "user1"
+            _, headers, answer = self._sharing_api_json("map", "create", check=200, login="owner1:owner1pw", json_dict=json_dict)
+
+            logging.info("\n*** create map owner1->user1 i->r -> 403")
+            json_dict['PathMapped'] = path_owner1_i
+            json_dict['PathOrToken'] = path_user1_r.replace(".ics", "-" + db_type + ".ics")
+            json_dict['Permissions'] = "r"
+            json_dict['User'] = "user1"
+            _, headers, answer = self._sharing_api_json("map", "create", check=403, login="owner1:owner1pw", json_dict=json_dict)
+
+            logging.info("\n*** create map owner1->user1 i->w -> 403")
+            json_dict['PathMapped'] = path_owner1_i
+            json_dict['PathOrToken'] = path_user1_w.replace(".ics", "-" + db_type + ".ics")
+            json_dict['Permissions'] = "w"
+            json_dict['User'] = "user1"
+            _, headers, answer = self._sharing_api_json("map", "create", check=403, login="owner1:owner1pw", json_dict=json_dict)
+
+            logging.info("\n*** create map owner1->user1 i->i -> 200")
+            json_dict['PathMapped'] = path_owner1_i
+            json_dict['PathOrToken'] = path_user1_i.replace(".ics", "-" + db_type + ".ics")
+            json_dict['Permissions'] = "i"
+            json_dict['User'] = "user1"
+            _, headers, answer = self._sharing_api_json("map", "create", check=200, login="owner1:owner1pw", json_dict=json_dict)
+
+            logging.info("\n*** update map owner1->user1 i->r -> 403")
+            json_dict['Permissions'] = "r"
+            _, headers, answer = self._sharing_api_json("map", "update", check=403, login="owner1:owner1pw", json_dict=json_dict)
+
+    def test_sharing_api_permissions_changed_rights(self) -> None:
+        """sharing API usage tests related to dedicated rights permissions."""
+        rights_file_path = os.path.join(self.colpath, "rights")
+        # rights with flipped/reduced permissions compared to owner_only
+        with open(rights_file_path, "w") as f:
+            f.write("""\
+[default-collection]
+user: .+
+collection: {user}
+permissions: RrWw
+[owner1-r]
+user: owner1
+collection: {user}/cal-r(/.*)?
+permissions: w
+[owner1-w]
+user: owner1
+collection: {user}/cal-w(/.*)?
+permissions: r
+[owner1-rnw]
+user: owner1
+collection: {user}/cal-rnw(/.*)?
+permissions: w
+[owner1-wnr]
+user: owner1
+collection: {user}/cal-wnr(/.*)?
+permissions: r
+""")
+
+        self.configure({"auth": {"type": "htpasswd",
+                                 "htpasswd_filename": self.htpasswd_file_path,
+                                 "htpasswd_encryption": "plain"},
+                        "sharing": {
+                                    "type": "csv",
+                                    "permit_create_map": True,
+                                    "permit_create_token": True,
+                                    "collection_by_map": "True",
+                                    "collection_by_token": "True"},
+                        "logging": {"request_header_on_debug": "False",
+                                    "response_content_on_debug": "True",
+                                    "rights_rule_doesnt_match_on_debug": "True",
+                                    "request_content_on_debug": "True"},
+                        "rights": {
+                                    "type": "owner_only", # for preparation
+                                    "file": rights_file_path,
+                        },
+                        })
+
+        json_dict: dict
+
+        path_user1_r = "/user1/owner-cal-r.ics/"
+        path_user1_w = "/user1/owner-cal-w.ics/"
+        path_user1_rnw = "/user1/owner-cal-rnw.ics/"
+        path_user1_wnr = "/user1/owner-cal-wnr.ics/"
+        path_owner1_r = "/owner1/cal-r/"
+        path_owner1_w = "/owner1/cal-w/"
+        path_owner1_rnw = "/owner1/cal-rnw/"
+        path_owner1_wnr = "/owner1/cal-wnr/"
+
+        logging.info("\n*** prepare")
+        self.mkcalendar(path_owner1_r, login="owner1:owner1pw")
+        self.mkcalendar(path_owner1_w, login="owner1:owner1pw")
+        self.mkcalendar(path_owner1_rnw, login="owner1:owner1pw")
+        self.mkcalendar(path_owner1_wnr, login="owner1:owner1pw")
+
+        for db_type in list(filter(lambda item: item != "none", sharing.INTERNAL_TYPES)):
+            self.configure({"rights": {"type": "owner_only"}})
+
+            logging.info("\n*** test: %s", db_type)
+            self.configure({"sharing": {"type": db_type}})
+
+            # create map checks
+            json_dict = {}
+
+            logging.info("\n*** create map owner1->user1 r->r -> 200")
+            json_dict['PathMapped'] = path_owner1_r
+            json_dict['PathOrToken'] = path_user1_r.replace(".ics", "-" + db_type + ".ics")
+            json_dict['Permissions'] = "r"
+            json_dict['User'] = "user1"
+            json_dict['Enabled'] = True
+            json_dict['Hidden'] = False
+            _, headers, answer = self._sharing_api_json("map", "create", check=200, login="owner1:owner1pw", json_dict=json_dict)
+            _, headers, answer = self._sharing_api_json("map", "enable", check=200, login="user1:user1pw", json_dict=json_dict)
+            _, headers, answer = self._sharing_api_json("map", "unhide", check=200, login="user1:user1pw", json_dict=json_dict)
+
+            logging.info("\n*** create map owner1->user1 w->w -> 200")
+            json_dict['PathMapped'] = path_owner1_w
+            json_dict['PathOrToken'] = path_user1_w.replace(".ics", "-" + db_type + ".ics")
+            json_dict['Permissions'] = "w"
+            json_dict['User'] = "user1"
+            json_dict['Enabled'] = True
+            json_dict['Hidden'] = False
+            _, headers, answer = self._sharing_api_json("map", "create", check=200, login="owner1:owner1pw", json_dict=json_dict)
+            _, headers, answer = self._sharing_api_json("map", "enable", check=200, login="user1:user1pw", json_dict=json_dict)
+            _, headers, answer = self._sharing_api_json("map", "unhide", check=200, login="user1:user1pw", json_dict=json_dict)
+
+            logging.info("\n*** create map owner1->user1 rw->r -> 200")
+            json_dict['PathMapped'] = path_owner1_rnw
+            json_dict['PathOrToken'] = path_user1_rnw.replace(".ics", "-" + db_type + ".ics")
+            json_dict['Permissions'] = "r"
+            json_dict['User'] = "user1"
+            json_dict['Enabled'] = True
+            json_dict['Hidden'] = False
+            _, headers, answer = self._sharing_api_json("map", "create", check=200, login="owner1:owner1pw", json_dict=json_dict)
+            _, headers, answer = self._sharing_api_json("map", "enable", check=200, login="user1:user1pw", json_dict=json_dict)
+            _, headers, answer = self._sharing_api_json("map", "unhide", check=200, login="user1:user1pw", json_dict=json_dict)
+
+            logging.info("\n*** create map owner1->user1 rw->w -> 200")
+            json_dict['PathMapped'] = path_owner1_wnr
+            json_dict['PathOrToken'] = path_user1_wnr.replace(".ics", "-" + db_type + ".ics")
+            json_dict['Permissions'] = "w"
+            json_dict['User'] = "user1"
+            json_dict['Enabled'] = True
+            json_dict['Hidden'] = False
+            _, headers, answer = self._sharing_api_json("map", "create", check=200, login="owner1:owner1pw", json_dict=json_dict)
+            _, headers, answer = self._sharing_api_json("map", "enable", check=200, login="user1:user1pw", json_dict=json_dict)
+            _, headers, answer = self._sharing_api_json("map", "unhide", check=200, login="user1:user1pw", json_dict=json_dict)
+
+            logging.info("\n*** PROPFIND/privileges item as owner (r/owner_only)")
+            privileges_list = self._propfind_privileges(path_owner1_r, login="owner1:owner1pw")
+            assert "D:read" in privileges_list
+            assert "D:write-content" in privileges_list
+            assert "D:write-properties" in privileges_list
+            assert "D:write" in privileges_list
+            assert "D:all" in privileges_list
+
+            # activate rights file
+            self.configure({"rights": {"type": "from_file"}})
+
+            logging.info("\n*** PROPFIND/privileges item as owner (r/rights_from_file)")
+            privileges_list = self._propfind_privileges(path_owner1_r, login="owner1:owner1pw", check=403)
+
+            logging.info("\n*** PROPFIND/privileges item as user1 (r/rights from sharing)")
+            privileges_list = self._propfind_privileges(path_user1_r.replace(".ics", "-" + db_type + ".ics"), login="user1:user1pw", check=403)
+
+            logging.info("\n*** PROPFIND/privileges item as owner (w/rights_from_file)")
+            privileges_list = self._propfind_privileges(path_owner1_w, login="owner1:owner1pw", check=207)
+
+            logging.info("\n*** PROPFIND/privileges item as user1 (w/rights from sharing)")
+            privileges_list = self._propfind_privileges(path_user1_w.replace(".ics", "-" + db_type + ".ics"), login="user1:user1pw", check=403)
+
+    def test_sharing_api_permissions_group_rights(self) -> None:
+        """sharing API usage tests related to dedicated group permissions."""
+        rights_file_path = os.path.join(self.colpath, "rights")
+        with open(rights_file_path, "w") as f:
+            f.write("""\
+[group-editors]
+groups = editors
+collection = {user}/cal(/.*)?
+permissions = RrWw
+
+[owner1-readonly]
+user = owner1
+collection = owner1(/.*)?
+permissions = RrM
+
+[user1-readonly]
+user = user1
+collection = user1(/.*)?
+permissions = Rr
+""")
+
+        htgroup_file_path_owner_user = os.path.join(self.colpath, ".htgroup_owner_user")
+        with open(htgroup_file_path_owner_user, "w") as f:
+            f.write("""\
+editors:owner1 user1
+""")
+
+        htgroup_file_path_owner = os.path.join(self.colpath, ".htgroup_owner")
+        with open(htgroup_file_path_owner, "w") as f:
+            f.write("""\
+editors:owner1
+""")
+
+        htgroup_file_path_user = os.path.join(self.colpath, ".htgroup_user")
+        with open(htgroup_file_path_user, "w") as f:
+            f.write("""\
+editors:user1
+""")
+
+        self.configure({"auth": {"type": "htpasswd",
+                                 "htpasswd_filename": self.htpasswd_file_path,
+                                 "htpasswd_encryption": "plain"},
+                        "group": {"type": "htgroup",
+                                  "htgroup_filename": htgroup_file_path_owner_user},
+                        "sharing": {
+                                    "type": "csv",
+                                    "permit_create_map": True,
+                                    "permit_create_token": True,
+                                    "collection_by_map": "True",
+                                    "collection_by_token": "True"},
+                        "logging": {"request_header_on_debug": "False",
+                                    "response_content_on_debug": "True",
+                                    "rights_rule_doesnt_match_on_debug": "True",
+                                    "request_content_on_debug": "True"},
+                        "rights": {
+                                    "type": "owner_only", # for preparation
+                                    "file": rights_file_path,
+                        },
+                        })
+
+        json_dict: dict
+
+        path_owner1 = "/owner1/cal/"
+        path_user1 = "/user1/shared/"
+
+        logging.info("\n*** prepare")
+        self.mkcalendar(path_owner1, login="owner1:owner1pw")
+
+        # activate rights file
+        self.configure({"rights": {"type": "from_file"}})
+
+        event = get_file_content("event1.ics")
+        path = os.path.join(path_owner1, "event1.ics")
+        self.put(path, event, login="owner1:owner1pw")
+
+        for db_type in list(filter(lambda item: item != "none", sharing.INTERNAL_TYPES)):
+            path_user1_shared = path_user1.replace("shared/", "shared-" + db_type + "/")
+
+            logging.info("\n*** test: %s", db_type)
+            self.configure({"sharing": {"type": db_type}})
+
+            self.configure({"group": {"htgroup_filename": htgroup_file_path_owner_user}})
+
+            # create map checks
+            json_dict = {}
+
+            logging.info("\n*** create map owner1->user1 rw -> 200")
+            json_dict['PathMapped'] = path_owner1
+            json_dict['PathOrToken'] = path_user1_shared
+            json_dict['Permissions'] = "rw"
+            json_dict['User'] = "user1"
+            json_dict['Enabled'] = True
+            json_dict['Hidden'] = False
+            _, headers, answer = self._sharing_api_json("map", "create", check=200, login="owner1:owner1pw", json_dict=json_dict)
+            _, headers, answer = self._sharing_api_json("map", "enable", check=200, login="user1:user1pw", json_dict=json_dict)
+            _, headers, answer = self._sharing_api_json("map", "unhide", check=200, login="user1:user1pw", json_dict=json_dict)
+
+            logging.info("\n*** put as user1 (member of group, but share, not inheriting group permissions) -> 403")
+            event = get_file_content("event2.ics")
+            path = os.path.join(path_user1_shared, "event2.ics")
+            self.put(path, event, login="user1:user1pw", check=403)
+
+            self.configure({"group": {"htgroup_filename": htgroup_file_path_owner}})
+
+            logging.info("\n*** put as user1 (no longer member of group) -> 403")
+            event = get_file_content("event3.ics")
+            path = os.path.join(path_user1_shared, "event3.ics")
+            self.put(path, event, login="user1:user1pw", check=403)
+
+            logging.info("\n*** put as owner1 (member of group) -> 201")
+            event = get_file_content("event3.ics")
+            path = os.path.join(path_owner1, "event3.ics")
+            self.put(path, event, login="owner1:owner1pw", check=201)
+            self.delete(path, login="owner1:owner1pw", check=200)
+
+            self.configure({"group": {"htgroup_filename": htgroup_file_path_user}})
+
+            logging.info("\n*** put as owner1 (no longer member of group) -> 403")
+            event = get_file_content("event3.ics")
+            path = os.path.join(path_owner1, "event3.ics")
+            self.put(path, event, login="owner1:owner1pw", check=403)
+
     def test_sharing_api_permissions_map_update(self) -> None:
         """sharing API: changing User or PathMapped of a map needs the create permission."""
         rights_file_path = os.path.join(self.colpath, "rights")
